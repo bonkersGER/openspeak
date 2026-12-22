@@ -24,7 +24,7 @@ verschickst.
       weiter. Diese Warnung ist erwartet, solange OpenSpeak nicht signiert ist.
 - [ ] 1.2 „Für alle Benutzer“ installieren. OpenSpeak startet am Ende und hat ein deutsches
       Fenster.
-- [ ] 1.3 Beim ersten Gespräch fragt Windows **nicht** nach der Firewall.
+- [ ] 1.3 In einem privaten Netz: Beim ersten Gespräch fragt Windows **nicht** nach der Firewall.
 - [ ] 1.4 *Einstellungen*: Unten links steht die richtige Version.
 
 ## 2. Sprache mit echten Geräten

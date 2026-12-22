@@ -31,6 +31,13 @@ function Install([string]$Mode, [string]$Folder, [string]$Log, [string[]]$Extra 
     return $process.ExitCode
 }
 
+# Not the output of netsh, which depends on the language of Windows.
+function Test-Networks([string]$Program, [string]$When) {
+    $networks = @(Get-NetFirewallRule -DisplayName OpenSpeak -ErrorAction SilentlyContinue | Where-Object {
+        ($_ | Get-NetFirewallApplicationFilter).Program -eq $Program } | ForEach-Object { "$($_.Profile)" })
+    Test-That (($networks -join '; ') -eq 'Domain, Private') "firewall rule only for private and company networks $When"
+}
+
 function Test-Mode([string]$Mode) {
     Write-Host "--- $Mode"
     $hive = if ($Mode -eq 'ALLUSERS') { 'HKLM:' } else { 'HKCU:' }
@@ -62,6 +69,12 @@ function Test-Mode([string]$Mode) {
         Test-That (Test-Path $shortcut) 'has a start menu entry'
         $rule = (netsh advfirewall firewall show rule name=OpenSpeak verbose | Out-String) -like "*$program*"
         Test-That ($rule -eq ($Mode -eq 'ALLUSERS')) "firewall rule only for all users"
+        if ($Mode -eq 'ALLUSERS') {
+            Test-Networks $program 'after installing'
+            # The rule of older versions, for all networks, which an update replaces.
+            netsh advfirewall firewall delete rule name=OpenSpeak "program=$program" | Out-Null
+            netsh advfirewall firewall add rule name=OpenSpeak dir=in action=allow protocol=udp "program=$program" enable=yes | Out-Null
+        }
 
         $policy = "$hive\Software\OpenSpeak\Policy"
         Test-That ((Get-ItemProperty $policy -ErrorAction SilentlyContinue).NoUpdateCheck -eq 1) 'without update check when asked'
@@ -84,6 +97,7 @@ function Test-Mode([string]$Mode) {
         if ($Mode -eq 'ALLUSERS') {
             $rules = (netsh advfirewall firewall show rule name=OpenSpeak verbose | Select-String -SimpleMatch $program).Count
             Test-That ($rules -eq 1) 'still with one firewall rule'
+            Test-Networks $program 'after an update'
         }
 
         $uninstall = Start-Process (Join-Path $folder 'unins000.exe') -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'

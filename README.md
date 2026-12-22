@@ -286,7 +286,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-client.ps1
 **Installer for Windows**, after the client. It downloads Inno Setup into `.tools` and writes
 `client\build\installer\OpenSpeak-Setup-<version>.exe`. It installs only for the current user by
 default, so that updates need no administrator rights; "for all users" needs them and adds a
-firewall rule. Updates keep the choice of the first installation. `/VERYSILENT` installs without
+firewall rule for private and company networks, not for public ones. Updates keep the choice of
+the first installation. `/VERYSILENT` installs without
 questions, with `/CURRENTUSER` or `/ALLUSERS`. The client asks GitHub once a day for a newer
 release, downloads it in the background after checking the SHA-256 checksum that GitHub gives for
 it, and offers to install it now or when OpenSpeak is closed. A server that needs a newer client

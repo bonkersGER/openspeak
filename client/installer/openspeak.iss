@@ -75,9 +75,11 @@ Root: HKA; Subkey: "Software\Classes\openspeak\shell\open\command"; ValueType: s
 
 [Run]
 ; Without the rule, other computers in the network cannot reach OpenSpeak directly, for
-; example to send files. Removed first, so that updates do not add it twice.
+; example to send files. Only in private and company networks, not in a public one such as the
+; Wi-Fi of a hotel. Removed first, so that updates do not add it twice and replace the rule of
+; older versions, which was for all networks.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""OpenSpeak"" program=""{app}\openspeak.exe"""; Flags: runhidden; Check: IsAdminInstallMode
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""OpenSpeak"" dir=in action=allow protocol=udp program=""{app}\openspeak.exe"" enable=yes"; StatusMsg: "{cm:Firewall}"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""OpenSpeak"" dir=in action=allow protocol=udp program=""{app}\openspeak.exe"" profile=domain,private enable=yes"; StatusMsg: "{cm:Firewall}"; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "{app}\openspeak.exe"; Description: "{cm:LaunchProgram,OpenSpeak}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; /RESTARTAPP: OpenSpeak updated itself and comes back afterwards.
 Filename: "{app}\openspeak.exe"; Flags: nowait runasoriginaluser; Check: HasSwitch('/RESTARTAPP')
