@@ -167,19 +167,26 @@ struct FakeWeb : QTcpServer {
         return QStringLiteral("http://127.0.0.1:%1%2").arg(serverPort()).arg(path);
     }
     /// A release with an installer, whose checksum is `announced` or the real one.
-    void publish(const QString& version, const QByteArray& installer, const QByteArray& announced = {}) {
+    void publish(const QString& version, const QByteArray& installer, const QByteArray& announced = {},
+                 const QByteArray& signature = {}) {
         const auto name = QStringLiteral("OpenSpeak-Setup-%1.exe").arg(version);
         files[QStringLiteral("/") + name] = {200, installer};
         const auto hash =
             announced.isEmpty() ? QCryptographicHash::hash(installer, QCryptographicHash::Sha256) : announced;
+        QString more;
+        if (!signature.isEmpty()) {
+            const auto file = QStringLiteral("/%1.sig").arg(name);
+            files[file] = {200, signature};
+            more = QString::fromUtf8(json(", {'name': '%1.sig', 'browser_download_url': '%2'}")).arg(name, url(file));
+        }
         const auto release = QString::fromUtf8(json(
             "{'tag_name': 'v%1', 'html_url': 'https://example.org/v%1', 'body': '- **Schneller** als vorher', "
             "'assets': [{'name': '%2', "
-            "'size': %3, 'browser_download_url': '%4', 'digest': 'sha256:%5'}]}"));
+            "'size': %3, 'browser_download_url': '%4', 'digest': 'sha256:%5'}%6]}"));
         files[QStringLiteral("/latest")] = {
             200, release.arg(version, name)
                      .arg(installer.size())
-                     .arg(url(QStringLiteral("/") + name), QString::fromLatin1(hash.toHex()))
+                     .arg(url(QStringLiteral("/") + name), QString::fromLatin1(hash.toHex()), more)
                      .toUtf8()};
     }
 };
@@ -1705,6 +1712,7 @@ private Q_SLOTS:
         qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
         Window w;
         qunsetenv("OPENSPEAK_UPDATE_URL");
+        w.updates().setKeys({});
         auto* bar = w.get<QWidget>("updateBar");
         QVERIFY(!bar->isVisible());
 
@@ -1814,6 +1822,7 @@ private Q_SLOTS:
         qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
         Window w;
         qunsetenv("OPENSPEAK_UPDATE_URL");
+        w.updates().setKeys({});
         QSettings{}.setValue(QStringLiteral("updates/skipped"), QStringLiteral("9.0.0"));
 
         // A server that needs a newer client says which; the update comes even if it was skipped.
@@ -1833,9 +1842,68 @@ private Q_SLOTS:
         QCOMPARE(needed.size(), 1);
     }
 
+    void updatesNeedASignature() {
+        FakeWeb web;
+        // From scripts/sign-update.sh, with a key that only this test has used, for this version.
+        const QByteArray key = "BSJlaUFYBcS5m76sdDztj03qfbomlGf5gbHKsMw4rYw=";
+        const QByteArray signature =
+            "U6aa6KCpPgATNDnY5bZykKkJ959yynAnSr8RSQB/F6Esusi/f+rKlTZ+Ga58qbjrD0wW7qS4Fs6cFjKANUCMCA==";
+        const auto version = QStringLiteral("9.1.0");
+        const QByteArray installer(64 * 1024, 'a');
+        const QByteArray otherKey = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=";
+        Updates updates{web.url(QStringLiteral("/latest")), QStringLiteral("0.1.0")};
+        QSignalSpy available{&updates, &Updates::available};
+        QSignalSpy downloaded{&updates, &Updates::downloaded};
+        QSignalSpy downloadFailed{&updates, &Updates::downloadFailed};
+        const auto fetch = [&](const QByteArrayList& keys) {
+            updates.setKeys(keys);
+            const auto before = available.size();
+            updates.check(true);
+            QTRY_COMPARE(available.size(), before + 1);
+            updates.download(available.last().first().value<Release>());
+        };
+
+        web.publish(version, installer, {}, signature);
+        fetch({key});
+        QTRY_COMPARE(downloaded.size(), 1);
+        // One key may take over from another.
+        web.publish(version, installer, {}, signature + "\n");
+        fetch({otherKey, key});
+        QTRY_COMPARE(downloaded.size(), 2);
+        QCOMPARE(downloadFailed.size(), 0);
+
+        fetch({otherKey});
+        QTRY_COMPARE(downloadFailed.size(), 1);
+        web.publish(version, installer);
+        fetch({key});
+        QTRY_COMPARE(downloadFailed.size(), 2);
+        // An old installer that is offered as a new one, and another installer.
+        web.publish(QStringLiteral("9.2.0"), installer, {}, signature);
+        fetch({key});
+        QTRY_COMPARE(downloadFailed.size(), 3);
+        web.publish(version, QByteArray(64 * 1024, 'b'), {}, signature);
+        fetch({key});
+        QTRY_COMPARE(downloadFailed.size(), 4);
+        // The signature is announced but cannot be had.
+        web.publish(version, installer, {}, signature);
+        web.files.erase(QStringLiteral("/OpenSpeak-Setup-9.1.0.exe.sig"));
+        fetch({key});
+        QTRY_COMPARE(downloadFailed.size(), 5);
+        QCOMPARE(downloaded.size(), 2);
+        QVERIFY(!updates.downloading());
+
+        // Without a key, a signature is not needed.
+        web.publish(version, installer);
+        fetch({});
+        QTRY_COMPARE(downloaded.size(), 3);
+        QCOMPARE(downloadFailed.size(), 5);
+        removeOldInstallers();
+    }
+
     void changedInstallersAreRefused() {
         FakeWeb web;
         Updates updates{web.url(QStringLiteral("/latest")), QStringLiteral("0.1.0")};
+        updates.setKeys({});
         QSignalSpy available{&updates, &Updates::available};
         QSignalSpy upToDate{&updates, &Updates::upToDate};
         QSignalSpy checkFailed{&updates, &Updates::checkFailed};

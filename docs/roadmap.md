@@ -93,8 +93,8 @@ The order puts technical risk first. Each step should leave something usable.
   watcher with a slow connection sees a picture that stalls, and the server does not adapt it.
 - A shared screen needs a lot of bandwidth at the server, see `--max-screen-kbps`. There is a limit
   per screen, but none for all of them together.
-- Updates come from the releases on GitHub. Until the installer is signed, only GitHub's checksum
-  vouches for a download.
+- Updates come from the releases on GitHub. Until the installer is signed or a key for updates is
+  built in ([Signing updates](signing-updates.md)), only GitHub's checksum vouches for a download.
 - People cannot register themselves. They change their password in the web interface.
 - The Linux client passes the automatic tests, but nobody has used it with a screen and a sound
   card yet. It has no global keys for push-to-talk and whispering. Capturing screens has not been tried

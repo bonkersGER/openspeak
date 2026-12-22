@@ -300,7 +300,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 The version is set in `client/CMakeLists.txt` and `server/Cargo.toml`. A tag `v<version>` makes GitHub Actions publish
 a release with the installer; its notes are the version's part of [CHANGELOG.md](CHANGELOG.md),
 which the client shows under "What is new?". The installer is not signed yet, so Windows warns about an unknown
-publisher; with a certificate, `OPENSPEAK_SIGN` signs it, see the script.
+publisher; with a certificate, `OPENSPEAK_SIGN` signs it, see the script. Apart from that, updates can have a
+signature of their own that the client checks, see [Signing updates](docs/signing-updates.md).
 
 **Client on Linux** (tested on Ubuntu 24.04; global push-to-talk does not work there yet). The
 first run downloads Qt and builds all other dependencies, too:
@@ -373,6 +374,7 @@ update_translations` in `client/` and translate the new entries in `client/app/i
 - [HTTP API](docs/api.md)
 - [Bots](docs/bots.md)
 - [Monitoring](docs/monitoring.md)
+- [Signing updates](docs/signing-updates.md)
 - [Testing the Windows client by hand](docs/testing-windows.md) (German)
 - [Roadmap](docs/roadmap.md)
 

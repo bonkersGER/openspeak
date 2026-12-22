@@ -172,7 +172,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          sparse-checkout: CHANGELOG.md
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/sign-update.sh
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -180,12 +182,27 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: openspeak-streamdeck
+      # Does nothing until there is a key, see docs/signing-updates.md.
+      - name: Sign the installer
+        env:
+          UPDATE_KEY: ${{ secrets.OPENSPEAK_UPDATE_KEY }}
+        run: |
+          if [ -z "$UPDATE_KEY" ]; then echo "there is no key, so the installer is not signed"; exit 0; fi
+          key=$(mktemp)
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          bash scripts/sign-update.sh "$key" OpenSpeak-Setup-*.exe
+          rm "$key"
       # The notes are the version's part of CHANGELOG.md, which the client shows as "what is new".
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # "true" if somebody signs the installer by hand and publishes the draft afterwards.
+          SIGN_BY_HAND: ${{ vars.OPENSPEAK_SIGN_BY_HAND }}
         run: |
           awk -v version="${TAG#v}" '/^## /{inside = ($2 == version); next} inside' CHANGELOG.md > notes.md
           test -s notes.md || { echo "::error::CHANGELOG.md says nothing about ${TAG#v}"; exit 1; }
-          gh release create "$TAG" OpenSpeak-Setup-*.exe OpenSpeak-*-symbols.zip OpenSpeak-StreamDeck-*.streamDeckPlugin --repo "$GITHUB_REPOSITORY" --title "OpenSpeak ${TAG#v}" --notes-file notes.md
+          draft=()
+          if [ "$SIGN_BY_HAND" = true ]; then draft=(--draft); fi
+          # With the .sig of the installer, if there is one.
+          gh release create "$TAG" OpenSpeak-Setup-*.exe* OpenSpeak-*-symbols.zip OpenSpeak-StreamDeck-*.streamDeckPlugin --repo "$GITHUB_REPOSITORY" --title "OpenSpeak ${TAG#v}" --notes-file notes.md "${draft[@]}"

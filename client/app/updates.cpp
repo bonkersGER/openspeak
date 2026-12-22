@@ -15,6 +15,11 @@
 #include <QStandardPaths>
 #include <QVersionNumber>
 
+#include <algorithm>
+#include <string>
+
+#include "core/signature.hpp"
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 // After windows.h.
@@ -30,6 +35,7 @@ namespace {
 constexpr auto kSource = "https://api.github.com/repos/bonkersGER/openspeak/releases/latest";
 constexpr qint64 kMaxAnswer = 1024 * 1024;
 constexpr qint64 kMaxInstaller = 512 * 1024 * 1024;
+constexpr qint64 kMaxSignature = 1024;
 constexpr qsizetype kMaxNotes = 20000;
 constexpr int kTimeoutMs = 30000;
 
@@ -66,6 +72,12 @@ QNetworkRequest request(const QUrl& url) {
     return request;
 }
 
+/// What the signature of an installer is for. With the version, so that nobody can offer an old
+/// installer as a new one. The same text as in scripts/sign-update.sh.
+std::string signedText(const Release& release) {
+    return "openspeak update v1\n" + release.version.toStdString() + "\n" + release.sha256.toHex().toStdString();
+}
+
 }  // namespace
 
 bool isNewer(const QString& version, const QString& current) {
@@ -92,9 +104,12 @@ std::optional<Release> parseRelease(const QByteArray& json) {
     release.notes = object.value(QLatin1StringView{"body"}).toString().left(kMaxNotes).trimmed();
     static const QRegularExpression installer{QStringLiteral(R"(^OpenSpeak-Setup-[0-9.]+\.exe$)")};
     static const QRegularExpression digest{QStringLiteral(R"(^sha256:([0-9a-fA-F]{64})$)")};
-    for (const auto& value : object.value(QLatin1StringView{"assets"}).toArray()) {
+    const auto assets = object.value(QLatin1StringView{"assets"}).toArray();
+    QString name;
+    for (const auto& value : assets) {
         const auto asset = value.toObject();
-        if (!installer.match(asset.value(QLatin1StringView{"name"}).toString()).hasMatch())
+        name = asset.value(QLatin1StringView{"name"}).toString();
+        if (!installer.match(name).hasMatch())
             continue;
         const auto hash = digest.match(asset.value(QLatin1StringView{"digest"}).toString());
         const QUrl url{asset.value(QLatin1StringView{"browser_download_url"}).toString()};
@@ -106,6 +121,12 @@ std::optional<Release> parseRelease(const QByteArray& json) {
             release.size = size;
         }
         break;
+    }
+    for (const auto& value : assets) {
+        const auto asset = value.toObject();
+        const QUrl url{asset.value(QLatin1StringView{"browser_download_url"}).toString()};
+        if (asset.value(QLatin1StringView{"name"}).toString() == name + QStringLiteral(".sig") && allowed(url))
+            release.signature = url;
     }
     return release;
 }
@@ -195,6 +216,12 @@ QUrl Updates::defaultSource() {
     return QUrl{configured.isEmpty() ? QString::fromLatin1(kSource) : configured};
 }
 
+QByteArrayList Updates::defaultKeys() {
+    // While there is none, only the checksum from GitHub is checked. With one or more, every
+    // update needs a signature. How to make a key: docs/signing-updates.md
+    return {};
+}
+
 Updates::Updates(QUrl source, QString current, QObject* parent)
     : QObject{parent}, network_{new QNetworkAccessManager{this}}, source_{std::move(source)}, current_{std::move(current)} {}
 
@@ -244,6 +271,10 @@ void Updates::download(const Release& release) {
     if (release.installer.isEmpty())
         return;
     cancelDownload();  // Of another version, which is not the newest any more.
+    if (!keys_.isEmpty() && release.signature.isEmpty()) {
+        Q_EMIT downloadFailed(tr("it is not signed by the publisher of OpenSpeak"));
+        return;
+    }
     const auto folder = downloads();
     if (!folder.mkpath(QStringLiteral("."))) {
         Q_EMIT downloadFailed(tr("there is no room for it on this computer"));
@@ -257,7 +288,39 @@ void Updates::download(const Release& release) {
         return;
     }
     hash_ = std::make_unique<QCryptographicHash>(QCryptographicHash::Sha256);
-    download_ = network_->get(request(release.installer));
+    if (keys_.isEmpty())
+        downloadInstaller();
+    else
+        downloadSignature();
+}
+
+/// First, as there is no need for the installer if its checksum is not signed.
+void Updates::downloadSignature() {
+    download_ = network_->get(request(release_.signature));
+    connect(download_, &QNetworkReply::downloadProgress, download_, [reply = download_.data()](qint64 bytes, qint64) {
+        if (bytes > kMaxSignature)
+            reply->abort();
+    });
+    connect(download_, &QNetworkReply::finished, this, [this] {
+        if (download_->error() != QNetworkReply::NoError) {
+            failDownload(download_->errorString());
+            return;
+        }
+        const auto signature = download_->readAll().trimmed().toStdString();
+        const auto text = signedText(release_);
+        if (std::ranges::none_of(keys_, [&](const QByteArray& key) {
+                return validSignature(key.toStdString(), text, signature);
+            })) {
+            failDownload(tr("it is not signed by the publisher of OpenSpeak"));
+            return;
+        }
+        download_->deleteLater();
+        downloadInstaller();
+    });
+}
+
+void Updates::downloadInstaller() {
+    download_ = network_->get(request(release_.installer));
     connect(download_, &QNetworkReply::readyRead, this, [this] {
         const auto data = download_->readAll();
         if (file_->size() + data.size() > release_.size) {

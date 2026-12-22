@@ -70,6 +70,7 @@ public:
     /// Asks whether there is a newer version. Only a check that was `asked` for reports failures
     /// and offers a version that was skipped.
     void checkForUpdates(bool asked);
+    Updates& updates() { return updates_; }
     /// What starts a downloaded installer; tests replace it. True if it started. With `restart`,
     /// it also ends the program, and the installer starts it again afterwards.
     void setInstaller(std::function<bool(const QString& path, bool restart)> install) { install_ = std::move(install); }

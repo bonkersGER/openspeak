@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -8,6 +9,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 class QCryptographicHash;
 class QFile;
@@ -24,6 +26,7 @@ struct Release {
     QUrl installer;      ///< Empty if there is none that can be checked.
     QByteArray sha256;   ///< Of the installer.
     qint64 size = 0;     ///< Of the installer.
+    QUrl signature;      ///< Of version and checksum, see docs/signing-updates.md. Empty if there is none.
 };
 
 /// Whether `version` comes after `current`. Both look like "1.2.3", with or without "v".
@@ -50,6 +53,8 @@ class Updates : public QObject {
 public:
     /// GitHub's latest release of OpenSpeak, or OPENSPEAK_UPDATE_URL for tests.
     static QUrl defaultSource();
+    /// The public keys that updates are signed with, in Base64. Any one of them will do.
+    static QByteArrayList defaultKeys();
 
     /// `source` answers like GitHub. Only https is used, or http on this computer.
     explicit Updates(QUrl source, QString current, QObject* parent = nullptr);
@@ -62,6 +67,8 @@ public:
     void download(const Release& release);
     void cancelDownload();
     bool downloading() const { return download_ != nullptr; }
+    /// Without keys, nobody but the source vouches for an installer. Tests bring their own.
+    void setKeys(QByteArrayList keys) { keys_ = std::move(keys); }
 
 Q_SIGNALS:
     void available(const openspeak::app::Release& release, bool asked);
@@ -72,12 +79,15 @@ Q_SIGNALS:
     void downloadFailed(const QString& reason);
 
 private:
+    void downloadSignature();
+    void downloadInstaller();
     void finishDownload();
     void failDownload(const QString& reason);
 
     QNetworkAccessManager* network_;
     QUrl source_;
     QString current_;
+    QByteArrayList keys_ = defaultKeys();
     QPointer<QNetworkReply> check_;
     QPointer<QNetworkReply> download_;
     Release release_;
