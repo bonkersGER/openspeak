@@ -20,7 +20,8 @@ struct IceServer {
 /// Sends or receives a file, or a folder with everything in it, over a WebRTC data channel:
 /// directly between the two clients if they can reach each other, in the local network first, and
 /// through the relay of the server otherwise. Either way it is encrypted between the two, and the
-/// server never stores it. The receiver checks a SHA-256 of all of it at the end.
+/// server never stores it. The receiver checks a SHA-256 of all of it at the end. On Windows, every
+/// file that arrives is marked as coming from the internet, as browsers do it.
 class FileTransfer {
 public:
     enum class Direction { Send, Receive };

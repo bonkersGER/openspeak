@@ -92,6 +92,18 @@ std::string utf8(const std::filesystem::path& path) {
     return {text.begin(), text.end()};
 }
 
+/// Notes on Windows that the file came from somebody else, as browsers do: then Windows asks before
+/// it starts an unknown program, and Office opens documents protected. Disks that cannot keep the
+/// note, such as those with FAT, get the file without it.
+void markAsReceived([[maybe_unused]] const std::filesystem::path& file) {
+#ifdef _WIN32
+    auto note = file;
+    note += L":Zone.Identifier";
+    std::ofstream out{note, std::ios::binary | std::ios::trunc};
+    out << "[ZoneTransfer]\r\nZoneId=3\r\n";
+#endif
+}
+
 const char* nameOf(rtc::Candidate::Type type) {
     switch (type) {
     case rtc::Candidate::Type::Host:
@@ -415,7 +427,12 @@ struct FileTransfer::Impl : std::enable_shared_from_this<Impl> {
             std::filesystem::create_directories(file.parent_path(), ignored);
         out.open(file, std::ios::binary | std::ios::trunc);
         left = current < sizes.size() ? sizes[current] : size;
-        return out.is_open();
+        if (!out.is_open())
+            return false;
+        // From the start, so that no moment and no early end leaves a file without it. Not before
+        // opening, which would remove it again. It stays when the file gets its final name.
+        markAsReceived(file);
+        return true;
     }
 
     void verify(const std::string& expected) {
