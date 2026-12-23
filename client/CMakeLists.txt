@@ -105,6 +105,12 @@ if(OPENSPEAK_APP)
     list(APPEND targets openspeak_ui openspeak openspeak-app-tests)
 endif()
 
+# Below, both systems get what makes a memory error harder to use for somebody who sends broken
+# voice, pictures or files: jumps and returns only go where they should, and tables with addresses
+# cannot be written. Not together with the sanitizer, which finds such errors itself.
+include(CheckPIESupported)
+check_pie_supported(LANGUAGES CXX)
+
 foreach(target IN LISTS targets)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 $<$<CONFIG:Release>:/Z7>)
@@ -113,6 +119,15 @@ foreach(target IN LISTS targets)
             # The libraries from vcpkg are built without it, and must agree on the containers.
             target_compile_definitions(${target} PRIVATE _DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
             target_link_options(${target} PRIVATE /INCREMENTAL:NO /DEBUG)
+        else()
+            target_compile_options(${target} PRIVATE /sdl $<$<CONFIG:Release>:/guard:cf>)
+            # libvpx leaves broken pictures with longjmp. The libraries from vcpkg are built without
+            # /guard:cf, so the linker does not know where such jumps may go, and Windows would end
+            # the program: nolongjmp leaves them unchecked.
+            target_link_options(${target} PRIVATE $<$<CONFIG:Release>:/guard:cf,nolongjmp>)
+            if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "ARM")
+                target_link_options(${target} PRIVATE $<$<CONFIG:Release>:/CETCOMPAT>)
+            endif()
         endif()
         target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
     else()
@@ -120,6 +135,12 @@ foreach(target IN LISTS targets)
         if(OPENSPEAK_SANITIZE)
             target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
             target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+            # Some distributions already set another level, and it only works with optimization.
+            target_compile_options(${target} PRIVATE -fstack-protector-strong
+                "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>")
+            target_link_options(${target} PRIVATE -Wl,-z,relro,-z,now)
         endif()
     endif()
 endforeach()
