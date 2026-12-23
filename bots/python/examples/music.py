@@ -9,8 +9,13 @@
 Needs ffmpeg, and the permissions to speak and write in its channel; OPENSPEAK_CHANNEL names
 the channel to wait in. Only files in the music folder can be played, so that nobody can make
 the bot read anything else. OPENSPEAK_MUSIC_LINKS=1 also allows !play https://…, such as radio.
-Then everybody in the channel can make this computer open any address, also of devices in its
-own network. Play only what you are allowed to play to others.
+Then everybody on the server can make this computer open addresses on the internet. Links to this
+computer or into a private network are refused, but a website can still lead ffmpeg there. Better
+name the hosts that may be played, also some in your own network:
+
+    OPENSPEAK_MUSIC_HOSTS=radio.example.org,192.168.1.20
+
+Play only what you are allowed to play to others.
 """
 
 import asyncio
@@ -20,7 +25,7 @@ from pathlib import Path
 
 from websockets.exceptions import ConnectionClosed
 
-from openspeak_bot import Bot, BotError, PlayerError
+from openspeak_bot import Bot, BotError, PlayerError, check_link
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("music")
@@ -31,6 +36,8 @@ FOLDER = Path(os.environ.get("OPENSPEAK_MUSIC", "music")).resolve()
 SOUNDS = {".mp3", ".ogg", ".opus", ".flac", ".wav", ".m4a", ".aac", ".wma"}
 MAX_QUEUE = 50
 LINKS = os.environ.get("OPENSPEAK_MUSIC_LINKS") == "1"
+# Without any, every host on the internet.
+HOSTS = {h.strip() for h in os.environ.get("OPENSPEAK_MUSIC_HOSTS", "").split(",") if h.strip()} or None
 
 queue: list[tuple[str, str]] = []  # (what to play, how to call it)
 now_playing: str | None = None
@@ -109,6 +116,12 @@ async def play(message, arguments):
             return
         if not arguments.lower().startswith(("http://", "https://")):
             await message.reply("Only http and https links.")
+            return
+        try:
+            await check_link(arguments, HOSTS)
+        except PlayerError as problem:
+            log.warning("refused the link %r of %s: %s", arguments, message.author_name, problem)
+            await message.reply("This link cannot be played here.")
             return
         queue.append((arguments, arguments))
     else:

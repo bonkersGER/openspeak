@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "examples")]
 
-from openspeak_bot import Bot, BotError, PlayerError  # noqa: E402
+from openspeak_bot import Bot, BotError, PlayerError, check_link  # noqa: E402
 from openspeak_bot.player import Player, ffmpeg_program, ogg_packets, source_arguments  # noqa: E402
 
 import ed25519  # noqa: E402
@@ -190,6 +190,86 @@ class LinkTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(Player(listener).play(f"{self.address}/slow.wav"), 15)
         early = [t for t in listener.times if t - listener.times[0] < 0.4]
         self.assertLess(len(early), 40, "at most 0.2 s ahead")
+
+
+def resolves_to(*addresses: str):
+    """Every name has these addresses, without asking anybody."""
+    found = [(socket.AF_INET6 if ":" in a else socket.AF_INET, socket.SOCK_STREAM, 0, "", (a, 0))
+             for a in addresses]
+    return mock.patch.object(socket, "getaddrinfo", return_value=found)
+
+
+class ForeignLinkTest(unittest.IsolatedAsyncioTestCase):
+    """Links that people write in the chat. Needs neither a server nor ffmpeg."""
+
+    def music(self, **environment: str):
+        environment = {"OPENSPEAK_ADDRESS": "127.0.0.1:1", "OPENSPEAK_BOT_KEY": "key", "OPENSPEAK_TLS": "0",
+                       "OPENSPEAK_MUSIC_HOSTS": "", **environment}
+        with mock.patch.dict(os.environ, environment):
+            return importlib.reload(importlib.import_module("music"))
+
+    async def test_links_into_the_own_network_are_refused(self):
+        # Addresses are not looked up anywhere.
+        for refused in ("http://127.0.0.1/", "http://127.0.0.1:9870/a.mp3", "http://10.0.0.1/",
+                        "http://172.16.0.1/", "https://192.168.1.1/", "http://169.254.169.254/",
+                        "http://100.64.0.1/", "http://0.0.0.0/", "http://224.0.0.1/", "http://[::1]/",
+                        "http://[::ffff:192.168.1.1]/", "http://[fd00::1]/", "http://user@127.0.0.1/",
+                        "http://example.org@127.0.0.1/", "http://127.0.0.1#@example.org/"):
+            with self.assertRaises(PlayerError, msg=refused):
+                await check_link(refused)
+        await check_link("http://1.1.1.1/radio")
+        await check_link("https://[2606:4700:4700::1111]:8443/radio")
+
+    async def test_every_address_of_a_name_counts(self):
+        with resolves_to("1.1.1.1", "2606:4700:4700::1111"):
+            await check_link("https://radio.example.org/stream")
+        for inside in ("192.168.1.1", "::1", "fe80::1"):
+            with resolves_to("1.1.1.1", inside), self.assertRaises(PlayerError, msg=inside):
+                await check_link("https://radio.example.org/stream")
+        with mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror("no such name")):
+            with self.assertRaises(PlayerError):
+                await check_link("https://radio.example.org/stream")
+
+    async def test_what_is_no_web_link_is_refused(self):
+        with resolves_to("1.1.1.1"):
+            for refused in ("", "music.mp3", "file:///etc/passwd", "ftp://example.org/a.mp3", "http://",
+                            "http:///a", "http://[::1", "http://example.org:port/", "http://example.org/a b",
+                            "http://exam\nple.org/"):
+                with self.assertRaises(PlayerError, msg=refused):
+                    await check_link(refused)
+
+    async def test_with_a_list_only_its_hosts_are_allowed(self):
+        with mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("asked for no reason")):
+            hosts = ["Radio.example.org", "192.168.1.20"]
+            await check_link("https://radio.EXAMPLE.org:8000/stream", hosts)
+            await check_link("http://192.168.1.20/", hosts)
+            for refused in ("http://example.org/", "http://radio.example.org.example.net/", "http://192.168.1.2/"):
+                with self.assertRaises(PlayerError, msg=refused):
+                    await check_link(refused, hosts)
+            with self.assertRaises(PlayerError):
+                await check_link("https://radio.example.org/", [])
+
+    async def test_the_music_bot_checks_links(self):
+        music = self.music(OPENSPEAK_MUSIC_LINKS="1")
+        message = mock.Mock(author_name="Anna", reply=mock.AsyncMock())
+        with mock.patch.object(music, "start_queue"):
+            with self.assertLogs("music", "WARNING") as log:
+                await music.play(message, "http://192.168.1.1:22/")
+            message.reply.assert_awaited_once_with("This link cannot be played here.")
+            self.assertIn("192.168.1.1", log.output[0])
+            self.assertEqual(music.queue, [])
+            with resolves_to("1.1.1.1"):
+                await music.play(message, "https://radio.example.org/stream")
+            message.reply.assert_awaited_with("Playing: https://radio.example.org/stream")
+            self.assertEqual(len(music.queue), 1)
+
+    async def test_the_music_bot_can_be_limited_to_some_hosts(self):
+        music = self.music(OPENSPEAK_MUSIC_LINKS="1", OPENSPEAK_MUSIC_HOSTS="radio.example.org, 192.168.1.20")
+        message = mock.Mock(author_name="Anna", reply=mock.AsyncMock())
+        with mock.patch.object(music, "start_queue"), self.assertLogs("music", "WARNING"):
+            await music.play(message, "http://192.168.1.20/stream")
+            await music.play(message, "https://example.org/stream")
+        self.assertEqual([source for source, _ in music.queue], ["http://192.168.1.20/stream"])
 
 
 class ConnectionTest(unittest.IsolatedAsyncioTestCase):

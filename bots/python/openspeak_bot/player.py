@@ -4,13 +4,16 @@ that on to the bot's channel like speech."""
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import os
 import re
 import shutil
+import socket
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, AsyncIterator
+from typing import TYPE_CHECKING, AsyncIterator, Collection
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from .bot import Bot
@@ -49,6 +52,43 @@ def source_arguments(source: str | os.PathLike[str]) -> list[str]:
     if not path.is_file():
         raise PlayerError(f"no such file: {path}")
     return ["-protocol_whitelist", "file", "-i", f"file:{path}"]
+
+
+def _on_the_internet(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_global and not ip.is_multicast
+
+
+async def check_link(link: str, hosts: Collection[str] | None = None) -> None:
+    """For links that come from other people: raises `PlayerError` for those that lead to this
+    computer or into a private network. With `hosts`, only links to these are allowed, wherever
+    they are.
+
+    This looks at the link alone. ffmpeg asks for the address of the name again, and follows
+    redirects and playlists to other places by itself."""
+    # Python leaves these out when it reads a link, ffmpeg does not.
+    if not link.isprintable() or " " in link:
+        raise PlayerError("this is no link: it has spaces or invisible characters")
+    try:
+        parts = urlsplit(link)
+        host, port = parts.hostname, parts.port
+    except ValueError as error:
+        raise PlayerError(f"this is no link: {error}") from None
+    if parts.scheme not in ("http", "https") or not host:
+        raise PlayerError("only http and https links can be played")
+    if hosts is not None:
+        if host not in {h.lower() for h in hosts}:
+            raise PlayerError(f"{host} is not among the allowed hosts")
+        return
+    try:
+        # Also turns other spellings, such as 127.1 or 0x7f000001, into the address they mean.
+        found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as error:
+        raise PlayerError(f"cannot find {host}: {error}") from None
+    addresses = {entry[4][0] for entry in found}
+    if not addresses or not all(map(_on_the_internet, addresses)):
+        raise PlayerError(f"{host} is not on the internet: {', '.join(sorted(addresses))}")
 
 
 async def ogg_packets(stream: asyncio.StreamReader) -> AsyncIterator[bytes]:

@@ -88,6 +88,11 @@ await bot.play("jingle.ogg")  # elsewhere: waits until it has ended
 - `bot.play()` stops whatever plays and starts the new source. Links must be http or https,
   anything else is a file. ffmpeg would read many more kinds of addresses, some of which read
   other files, so the library refuses them.
+- Links that come from other people should go through `await check_link(link)` first. It raises
+  `PlayerError` for those that lead to the bot's own computer or into a private network. With
+  `check_link(link, hosts)` only the hosts in the list are allowed, wherever they are.
+- What a `PlayerError` says is for the log of the bot, not for the chat: it names the full path of
+  a file and what ffmpeg found.
 - `bot.player` pauses (`pause()`, `resume()`), stops (`stop()`) and sets the `volume` (1 is
   unchanged, 0 silent, 2 the most). `playing`, `paused` and `position` tell what it does.
 - Music is sent in stereo at 128 kbit/s, to everybody in the channel. Everybody can still set
@@ -98,8 +103,18 @@ await bot.play("jingle.ogg")  # elsewhere: waits until it has ended
 [examples/music.py](../bots/python/examples/music.py) is a music bot with a queue: `!play` with
 part of a file name from its music folder, `!queue`, `!skip`, `!pause`, `!resume`,
 `!stop` and `!volume 50`. It only plays files from its folder, so that nobody can make it read
-anything else. `OPENSPEAK_MUSIC_LINKS=1` also allows links, such as radio: then everybody in the
-channel can make the bot's computer open any address, also of devices in its own network.
+anything else. `OPENSPEAK_MUSIC_LINKS=1` also allows links, such as radio. Everybody on the server can
+then make the bot's computer open addresses on the internet, as commands work in private messages,
+too.
+
+- Links to the bot's own computer or into a private network are refused. `check_link` only looks at
+  the link itself, though: ffmpeg asks for the address of the name once more, and follows redirects
+  and playlists wherever they lead. Devices with a public address, as is usual with IPv6, look like
+  any other on the internet.
+- `OPENSPEAK_MUSIC_HOSTS=radio.example.org,192.168.1.20` therefore names the hosts that may be
+  played, and no others. A radio in the own network needs it.
+- If people you do not know can write to the bot and you want to allow any link, run it where it
+  does not reach your network, such as in a container or behind a firewall rule.
 
 ## In other languages
 
