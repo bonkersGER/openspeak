@@ -50,8 +50,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Webcams need less than screens; this is their limit unless the screen's is lower.
 const MAX_CAMERA_KBPS: u32 = 2500;
 /// Addresses one session may send from in its life. Each stays known until the end, so that
-/// somebody could fill the memory. A client has one, and another each time its network changes;
-/// beyond, it has to connect again.
+/// somebody could fill the memory. A client has one, and another each time its network changes.
+/// Beyond, new ones are not heard: somebody on the way may repeat a request of the client from
+/// anywhere, which must not end the session. A client that really moved once more is lost after 15
+/// seconds without a request from an address it is known at, and connects again.
 const MAX_ADDRESSES: usize = 16;
 /// Pieces of work handled in one turn before what they caused is sent.
 const WORK_PER_TURN: usize = 64;
@@ -553,8 +555,7 @@ impl Shard {
                     return;
                 };
                 if self.by_address.values().filter(|s| **s == session).count() >= MAX_ADDRESSES {
-                    info!(session, "too many addresses");
-                    self.lose(session);
+                    debug!(session, "too many addresses, not listening to {source}");
                     return;
                 }
                 self.by_address.insert(source, session);
@@ -1079,5 +1080,80 @@ fn drive_peer(peer: &mut Peer, outbox: &mut Outbox, now: Instant) -> Result<Vec<
                 _ => {}
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ADVERTISED: &str = "127.0.0.1:9871";
+
+    async fn shard() -> (Shard, mpsc::UnboundedReceiver<MediaEvent>) {
+        let (events, lost) = mpsc::unbounded_channel();
+        let shard = Shard::new(ShardSetup {
+            index: 0,
+            socket: Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap()),
+            advertised: ADVERTISED.parse().unwrap(),
+            max_screen_kbps: 0,
+            directory: Arc::new(Directory::new(1)),
+            shards: Peers { work: vec![mpsc::unbounded_channel().0] },
+            waiting: Arc::default(),
+            events,
+            stats: Arc::default(),
+        });
+        (shard, lost)
+    }
+
+    /// The first request a client sends to find its way to the server.
+    fn connection_request(shard: &mut Shard, session: SessionId, from: SocketAddr) -> Vec<u8> {
+        let mut rtc = Rtc::builder().set_rtp_mode(true).build(Instant::now());
+        rtc.add_local_candidate(Candidate::host(from, "udp").unwrap());
+        let mut sdp = rtc.sdp_api();
+        sdp.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+        let (offer, pending) = sdp.apply().unwrap();
+        let offer = Offer { sdp: offer.to_sdp_string(), screen_sound_slots: 0 };
+        let answer = shard.connect(session, &offer).unwrap();
+        let answer = str0m::change::SdpAnswer::from_sdp_string(&answer).unwrap();
+        rtc.sdp_api().accept_answer(pending, answer).unwrap();
+        let mut now = Instant::now();
+        for _ in 0..100 {
+            match rtc.poll_output().unwrap() {
+                Output::Transmit(t) => return t.contents.to_vec(),
+                Output::Timeout(at) => {
+                    now = now.max(at);
+                    rtc.handle_input(Input::Timeout(now)).unwrap();
+                }
+                Output::Event(_) => {}
+            }
+        }
+        panic!("the client sends nothing");
+    }
+
+    #[tokio::test]
+    async fn repeated_requests_from_elsewhere_do_not_end_a_session() {
+        let (mut shard, mut lost) = shard().await;
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = socket.local_addr().unwrap();
+        let request = connection_request(&mut shard, 1, client);
+        shard.handle_datagram(&request, client);
+        assert_eq!(shard.by_address.get(&client), Some(&1));
+
+        // Somebody on the way has seen the request and sends it again from many addresses.
+        for port in 1..=100 {
+            shard.handle_datagram(&request, SocketAddr::new("192.0.2.9".parse().unwrap(), port));
+        }
+        assert!(lost.try_recv().is_err(), "the session has ended");
+        assert!(shard.peers.contains_key(&1));
+        assert_eq!(shard.by_address.len(), MAX_ADDRESSES);
+        // The client is still answered where it is.
+        assert_eq!(shard.by_address.get(&client), Some(&1));
+        shard.outbox = Outbox::default();
+        shard.handle_datagram(&request, client);
+        shard.outbox.send(&shard.socket).await;
+        let mut answer = [0; 512];
+        let received = socket.recv_from(&mut answer);
+        tokio::time::timeout(Duration::from_secs(5), received).await.unwrap().unwrap();
+        assert_eq!(answer[..2], [1, 1], "a binding success response");
     }
 }

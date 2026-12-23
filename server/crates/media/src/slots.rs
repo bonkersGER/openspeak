@@ -29,6 +29,10 @@ const RTP_CLOCK_PER_MS: u128 = 48;
 /// number and guess the rest: after larger gaps they could guess wrong, and would not be able to
 /// decrypt anything in this slot any more.
 pub const MAX_GAP: u64 = 1000;
+/// The time from one number to the next at the quickest pace a speaker may have, 120 a second.
+/// Those who leap ahead again and again would otherwise get as far as [`MAX_GAP`] with each
+/// packet, and a listener who loses a few dozen in a row could guess wrong after all.
+const PACE: Duration = Duration::from_micros(8333);
 
 /// Outgoing RTP numbering for a forwarded packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +75,16 @@ struct Slot {
     source: Option<Source>,
     /// Highest sequence number sent, and what went with it.
     last: Option<Last>,
+    /// When a speaker at the quickest pace would get to that number. Only counts if later than now.
+    due: Option<Instant>,
+}
+
+impl Slot {
+    /// Packets missing in a row that count as loss now: less if numbers are ahead of their time.
+    fn most_missing(&self, now: Instant) -> u64 {
+        let ahead = self.due.map_or(Duration::ZERO, |due| due.saturating_duration_since(now));
+        MAX_GAP.saturating_sub(ahead.as_micros().div_ceil(PACE.as_micros()) as u64)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -118,12 +132,13 @@ impl SlotMap {
         let slot = &mut self.slots[index];
 
         let idle = slot.last.map(|l| now.saturating_duration_since(l.at));
+        let most_missing = slot.most_missing(now);
         let restarted = match slot.source {
             Some(s) => {
                 let out = seq as i64 + s.seq_offset;
                 (s.speaker, s.stretch) != (speaker, stretch)
                     || idle.is_some_and(|d| d >= REBASE_AFTER)
-                    || slot.last.is_some_and(|l| out > (l.seq + MAX_GAP) as i64)
+                    || slot.last.is_some_and(|l| out > (l.seq + most_missing.max(1)) as i64)
             }
             None => true,
         };
@@ -160,6 +175,8 @@ impl SlotMap {
         }
         let out_ts = timestamp.wrapping_add(source.ts_offset);
         if slot.last.is_none_or(|l| out_seq > l.seq) {
+            let numbers = slot.last.map_or(1, |l| out_seq - l.seq);
+            slot.due = Some(slot.due.map_or(now, |due| due.max(now)) + PACE * numbers as u32);
             slot.last = Some(Last { seq: out_seq, timestamp: out_ts, at: now });
         }
         Some(Rewritten { slot: index, seq: out_seq, timestamp: out_ts, restarted })
@@ -300,6 +317,30 @@ mod tests {
         }
         let gap = m.rewrite(1, false, 0, (1 << 40) + MAX_GAP, 1920, t + 4 * FRAME).unwrap();
         assert_eq!((gap.restarted, gap.seq), (false, last + MAX_GAP), "this is loss");
+    }
+
+    #[test]
+    fn leaping_again_and_again_does_not_get_far() {
+        let (mut m, t) = (map(1), Instant::now());
+        let first = m.rewrite(1, false, 0, 1, 0, t).unwrap().seq;
+        let mut last = first;
+        // For three seconds, each packet as far ahead as loss may be.
+        for i in 1..=300 {
+            let at = t + Duration::from_millis(10) * i;
+            let out = m.rewrite(1, false, 0, 1 + u64::from(i) * MAX_GAP, 480 * i, at).unwrap();
+            assert!(out.seq > last, "numbers are never used twice");
+            last = out.seq;
+        }
+        assert!(last - first < 2 * MAX_GAP, "{}", last - first);
+        // After speaking normally for a while, loss is loss again.
+        let mut at = t + Duration::from_secs(3);
+        let mut seq = 1 + 300 * MAX_GAP;
+        for _ in 0..1000 {
+            (at, seq) = (at + FRAME, seq + 1);
+            last = m.rewrite(1, false, 0, seq, 0, at).unwrap().seq;
+        }
+        let out = m.rewrite(1, false, 0, seq + 500, 0, at + 500 * FRAME / 100).unwrap();
+        assert_eq!((out.restarted, out.seq), (false, last + 500));
     }
 
     #[test]
