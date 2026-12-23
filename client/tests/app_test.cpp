@@ -757,6 +757,7 @@ private Q_SLOTS:
         // Answers questions as a person would, and counts those about certificates.
         int asked = 0, declined = 0;
         bool decline = false;
+        QString shown;
         QTimer answer;
         connect(&answer, &QTimer::timeout, &a, [&] {
             for (auto* box : a.findChildren<QMessageBox*>()) {
@@ -764,6 +765,7 @@ private Q_SLOTS:
                     continue;
                 if (decline && box->objectName() == QStringLiteral("linkKeyBox")) {
                     ++declined;
+                    shown = box->informativeText();
                     box->button(QMessageBox::Cancel)->click();
                     return;
                 }
@@ -814,6 +816,7 @@ private Q_SLOTS:
         decline = true;
         QVERIFY(!a.openLink(link));
         QCOMPARE(declined, 1);
+        QCOMPARE(shown.remove(u' '), key);
         QCOMPARE(trustedCertificate(address), QString(43, u'A'));
         QCOMPARE(a.connection().state(), Connection::State::Offline);
         // Confirmed, it settles it.
@@ -835,6 +838,46 @@ private Q_SLOTS:
         a.get<QPushButton>("connect")->click();
         QTRY_VERIFY_WITH_TIMEOUT(a.error().contains(QStringLiteral("changed")), 10000);
         QCOMPARE(trustedCertificate(address), QString(43, u'B'));
+    }
+
+    void newKeysAreShownAndNotTrustedByDefault() {
+        Window a;
+        // Declines to join, and otherwise takes what the Enter key would.
+        QString asked, shown;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &a, [&] {
+            for (auto* box : a.findChildren<QMessageBox*>()) {
+                if (!box->isVisible())
+                    continue;
+                asked = box->objectName();
+                shown = box->informativeText();
+                if (auto* no = box->button(QMessageBox::No))
+                    return no->click();
+                if (auto* chosen = box->defaultButton())
+                    return chosen->click();
+            }
+        });
+        answer.start(50);
+
+        // The key of a link to a new server is part of the question, and forgotten with a no.
+        const ServerAddress address{QStringLiteral("127.0.0.1:%1").arg(port_), true, {}};
+        const auto link = QStringLiteral("openspeak://%1").arg(address.host);
+        QVERIFY(!a.openLink(link + u'#' + QString(43, u'A')));
+        QVERIFY2(shown.endsWith(QStringLiteral("\nAAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAA")),
+                 qPrintable(shown));
+        QVERIFY(trustedCertificate(address).isEmpty());
+        // Without a key, or without encryption, there is nothing to show.
+        QVERIFY(!a.openLink(link));
+        QVERIFY(shown.isEmpty());
+        QVERIFY(!a.openLink(link + QStringLiteral("?tls=0#") + QString(43, u'A')));
+        QVERIFY(shown.isEmpty());
+
+        // At the first connection without a link, trusting takes a decision.
+        a.login(address, QStringLiteral("Anna"), QStringLiteral("pw"));
+        QTRY_COMPARE_WITH_TIMEOUT(asked, QStringLiteral("trustBox"), 10000);
+        QTRY_COMPARE(a.connection().state(), Connection::State::Offline);
+        QCOMPARE(shown.remove(u' ').size(), 43);
+        QVERIFY(trustedCertificate(address).isEmpty());
     }
 
     void serversDoNotPassForOthers() {

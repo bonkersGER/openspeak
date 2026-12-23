@@ -37,10 +37,20 @@ namespace {
 
 /// A message that may hold what others chose, such as names: never read as HTML.
 QMessageBox::StandardButton showPlain(QWidget* parent, QMessageBox::Icon icon, const QString& title,
-                                      const QString& text, QMessageBox::StandardButtons buttons) {
+                                      const QString& text, QMessageBox::StandardButtons buttons,
+                                      const QString& details = {}) {
     QMessageBox box{icon, title, text, buttons, parent};
     box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(details);
     return static_cast<QMessageBox::StandardButton>(box.exec());
+}
+
+/// The key of a certificate in groups of four letters, which are easier to compare.
+QString grouped(const QString& fingerprint) {
+    QString text;
+    for (qsizetype i = 0; i < fingerprint.size(); i += 4)
+        text += (i ? QStringLiteral(" ") : QString{}) + fingerprint.mid(i, 4);
+    return text;
 }
 
 }  // namespace
@@ -419,8 +429,15 @@ bool MainWindow::openLink(const QString& link) {
             connected ? tr("Leave %1 and join %2?")
                             .arg(QString::fromStdString(connection_.server().serverName), address->host)
                       : tr("Join the server %1? You have not been there before.").arg(address->host);
+        // Whoever comes by a link is not asked about the key again, so it is shown here.
+        QString key;
+        if (!address->fingerprint.isEmpty() && trustedCertificate(*address).isEmpty() &&
+            address->url().startsWith(QStringLiteral("wss:")))
+            key = tr("The link brings the key that this server must have. It is only as trustworthy as "
+                     "whoever gave you the link:") +
+                  u'\n' + grouped(address->fingerprint);
         if (showPlain(this, QMessageBox::Question, tr("Join server"), question,
-                      QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+                      QMessageBox::Yes | QMessageBox::No, key) != QMessageBox::Yes)
             return false;
     }
     // A link may bring a key, which is trusted on its own only for a server not met before.
@@ -448,6 +465,7 @@ bool MainWindow::askToTrustLink(const ServerAddress& address) {
                     QMessageBox::NoButton, this};
     box.setObjectName("linkKeyBox");
     box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(grouped(address.fingerprint));
     auto* trust = box.addButton(tr("Trust the new key"), QMessageBox::AcceptRole);
     box.setDefaultButton(box.addButton(QMessageBox::Cancel));
     box.exec();
@@ -459,21 +477,18 @@ bool MainWindow::askToTrustLink(const ServerAddress& address) {
 }
 
 void MainWindow::askToTrust(const ServerAddress& server, const QString& fingerprint) {
-    // Groups of four letters are easier to compare.
-    QString grouped;
-    for (qsizetype i = 0; i < fingerprint.size(); i += 4)
-        grouped += (i ? QStringLiteral(" ") : QString{}) + fingerprint.mid(i, 4);
     QMessageBox box{QMessageBox::Question, tr("Trust this server?"),
                     tr("This is the first connection to %1. It encrypts with a certificate it made "
                        "for itself. To be sure it is the right server, compare this key with the one "
                        "on the overview page of its web interface or in its log:")
                         .arg(server.host),
                     QMessageBox::NoButton, this};
+    box.setObjectName("trustBox");
     box.setTextFormat(Qt::PlainText);
-    box.setInformativeText(grouped);
+    box.setInformativeText(grouped(fingerprint));
     auto* trust = box.addButton(tr("Trust and connect"), QMessageBox::AcceptRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(trust);
+    // As in the other questions about trust. The Enter key that connected could answer it otherwise.
+    box.setDefaultButton(box.addButton(QMessageBox::Cancel));
     box.exec();
     if (box.clickedButton() == trust) {
         connectPage_->showError({});

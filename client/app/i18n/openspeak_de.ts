@@ -806,6 +806,10 @@
         <translation>Dem Server %1 beitreten? Du warst noch nie dort.</translation>
     </message>
     <message>
+        <source>The link brings the key that this server must have. It is only as trustworthy as whoever gave you the link:</source>
+        <translation>Der Link bringt den Schlüssel mit, den dieser Server haben muss. Er ist nur so vertrauenswürdig wie die Person, von der du den Link hast:</translation>
+    </message>
+    <message>
         <source>Join server</source>
         <translation>Server beitreten</translation>
     </message>
