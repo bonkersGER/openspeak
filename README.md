@@ -162,7 +162,7 @@ docker logs openspeak   # shows the password of the account "admin"
 ```
 
 `<version>` is that of the [latest release](https://github.com/bonkersGER/openspeak/releases/latest)
-without the `v`, such as `0.1.36`. There is also `latest`, but then the server changes whenever Docker
+without the `v`, such as `0.1.37`. There is also `latest`, but then the server changes whenever Docker
 happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
 start it with the new version: everything the server keeps is in the volume.
 

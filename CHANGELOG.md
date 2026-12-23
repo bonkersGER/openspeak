@@ -5,6 +5,12 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.37
 
+Guests can join in the browser, without installing anything. Old and new versions still work together, but
+joining in the browser needs the new server. The address of the server now leads there instead of to the web
+interface, so please read the part for administrators before you update a server. If your OpenSpeak says
+“TLS initialization failed” when it looks for updates, please download the installer from the release page
+once and start it, as described under 0.1.35.
+
 - **Joining in the browser:** Guests can talk, listen and write without installing anything. They type the
   address of the server into Edge, Chrome or Firefox, such as `192.0.2.10:9870`, accept the warning
   about the certificate once and enter a name. Screens, webcams, files, whispering and push-to-talk in a game

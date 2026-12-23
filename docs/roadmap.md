@@ -37,6 +37,7 @@ The order puts technical risk first. Each step should leave something usable.
    - looks that are alike, menus for the devices, channels for some groups or with a password (done, 0.1.34)
    - updates that leave nothing of the old version behind (done, 0.1.35)
    - the keys of the Stream Deck share only the window in front (done, 0.1.36)
+   - nothing flashes up when the settings open (done, 0.1.37)
    - screen sharing with people in the same channel (done)
    - AFK detection: shown to others, moves to an AFK channel and back (done)
    - file transfer directly between clients, with the server as encrypted relay (done)
@@ -69,7 +70,7 @@ The order puts technical risk first. Each step should leave something usable.
    Foundation, with VP9 on the processor when that is not possible or somebody watching cannot
    show H.264 (done, not yet tried on real graphics cards). Then: handing pictures to the graphics
    card without copying them through memory.
-8. **Web client** (built, not yet tried with real microphones): talking, listening and writing in
+8. **Web client** (done in 0.1.37, not yet tried with real microphones): talking, listening and writing in
    the browser, without installing anything; the server brings the page along. Maybe later: a volume for
    each person, watching shared screens, phones. See [webclient-plan.md](webclient-plan.md).
 9. **Webcams** (done in 0.1.9, not yet tried with real cameras): showing one's webcam in a
