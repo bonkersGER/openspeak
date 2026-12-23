@@ -1,8 +1,9 @@
-"""Tells when the C++ libraries of the client are out of date.
+"""Tells when the C++ libraries of the client, or that of the Python bots, are out of date.
 
 cargo audit and npm audit know nothing of vcpkg and Qt. This fails if a library has a known
 security hole, is no longer supported, lacks a correction that has been out for a month, or if
-nobody has renewed the libraries for a quarter of a year. Other new versions are only listed.
+nobody has renewed the libraries for a quarter of a year. Other new versions are only listed. For
+the bots, whose library everybody installs with pip, only known security holes count.
 
 FFmpeg is left out: it comes with Qt, which chooses its version, and only sees the pictures of
 one's own webcam.
@@ -14,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
@@ -66,8 +68,8 @@ def tagged(repository: str, tag: str) -> str:
     return commits[-1]  # The commit itself comes after the object of an annotated tag.
 
 
-def holes(name: str, version: str, commit: str) -> None:
-    found = [hole["id"] for hole in fetch("https://api.osv.dev/v1/query", {"commit": commit}).get("vulns", [])]
+def holes(name: str, version: str, query: dict[str, object]) -> None:
+    found = [hole["id"] for hole in fetch("https://api.osv.dev/v1/query", query).get("vulns", [])]
     print(f"{name} {version}: {', '.join(found) or 'no known holes'}")
     if found:
         error(f"{name} {version} has known security holes: {', '.join(found)}")
@@ -87,6 +89,16 @@ def supported(name: str, version: str) -> None:
             error(text) if waiting > MAX_WAIT else print(f"::warning::{text}")
         return
     error(f"endoflife.date does not know {name} {cycle}")
+
+
+def bots() -> None:
+    """The oldest version that pip leaves in place, and the newest, which it installs otherwise."""
+    project = tomllib.loads((ROOT / "bots" / "python" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    for dependency in project["dependencies"]:
+        name, oldest = dependency.split(">=")
+        newest = fetch(f"https://pypi.org/pypi/{name}/json")["info"]["version"]
+        for version in (oldest, newest):
+            holes(name, version, {"package": {"name": name, "ecosystem": "PyPI"}, "version": version})
 
 
 def main() -> int:
@@ -111,7 +123,7 @@ def main() -> int:
             if mine != version:
                 error(f"client/vcpkg-overlay/{name} has version {mine}, but the baseline {version}")
             version = mine
-        holes(name, version, tagged(repository, tag.format(version)))
+        holes(name, version, {"commit": tagged(repository, tag.format(version))})
         if newest[name]["baseline"] != version:
             print(f"::notice::{name} {newest[name]['baseline']} is out, OpenSpeak uses {version}")
 
@@ -120,13 +132,14 @@ def main() -> int:
     datachannel = json.loads((OVERLAY / "libdatachannel" / "vcpkg.json").read_text(encoding="utf-8"))["version-semver"]
     wanted = fetch("https://api.github.com/repos/paullouisageneau/libdatachannel/contents/deps/usrsctp"
                    f"?ref=v{datachannel}")["sha"]
-    holes("usrsctp", commit[:9], commit)
+    holes("usrsctp", commit[:9], {"commit": commit})
     if commit != wanted:
         error(f"libdatachannel {datachannel} comes with usrsctp {wanted}, client/vcpkg-overlay/usrsctp has {commit}")
 
     supported("openssl", used["openssl"]["baseline"])
     presets = (ROOT / "client" / "CMakePresets.json").read_text(encoding="utf-8")
     supported("qt", re.search(r"/\.tools/qt/([0-9.]+)/", presets)[1])
+    bots()
     return 1 if errors else 0
 
 
