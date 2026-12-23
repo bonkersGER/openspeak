@@ -18,6 +18,7 @@ const eye = '<path d="M2 12C4.5 7.5 8 5.500 12 5.500S19.500 7.500 22 12C19.500 1
 const usual = "#1f6f78";
 const off = "#d13b36";
 const live = "#1c8a55";
+const already = "#d97706";
 const none = "#3b4445";
 
 const pictures = {
@@ -35,7 +36,7 @@ const pictures = {
   "screen-none": [none, share],
   "switch-on": [usual, swap],
   "switch-none": [none, swap],
-  "switch-same": [live, eye],
+  "switch-same": [already, eye],
 };
 
 const stroke = 'fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';

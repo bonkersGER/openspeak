@@ -37,7 +37,7 @@ Flüstern und Vorrang beim Sprechen. Der Aufbau lässt Platz dafür.
   nichts hört, sendet auch nichts.
 - Klappt etwas nicht, blinkt das gelbe Warndreieck des Stream Decks (`showAlert`).
 - **Wechseln** sieht danach aus wie vorher. Hat es geklappt, erscheint deshalb kurz ein Häkchen (`showOk`).
-  Wird das Fenster schon geteilt, erscheint kurz ein Auge auf Grün: Die anderen sehen es bereits, falsch
+  Wird das Fenster schon geteilt, erscheint kurz ein Auge auf Orange: Die anderen sehen es bereits, falsch
   ist nichts. Mit einem eigenen Bild auf der Taste sieht man das Auge nicht.
 - Wer einer Taste ein eigenes Bild gibt, sieht immer dieses; das Stream Deck lässt das Addon dann
   nichts anderes zeigen.
