@@ -3,6 +3,13 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.36
+
+- **Stream Deck:** The keys share only the window in front, never one behind it. OpenSpeak and the Stream
+  Deck software can be shared, too: if OpenSpeak is in front, others see your chats. If the window is
+  shared already, the key shows an orange eye for a moment, which needs the new plugin. Thanks to
+  davidh2k.
+
 ## 0.1.35
 
 Repairs the search for updates. If yours says “TLS initialization failed”, it cannot find this version
