@@ -1,7 +1,6 @@
-// Microphone, loudspeakers and the WebRTC connection between them and the server.
+// The WebRTC connection to the server: what the microphone hears goes out, what others say comes in.
 
-import type { Order } from "./gate.worklet";
-import gateUrl from "./gate.worklet.ts?worker&url";
+import type { Microphone } from "./microphone";
 import PausesWorker from "./pauses.worker.ts?worker";
 
 /// How many people can be heard at once, as in the desktop client.
@@ -23,55 +22,23 @@ export interface Said {
 
 export class Voice {
   onSpeaking: (said: Said) => void = () => {};
+  onReady: () => void = () => {};
   onLost: () => void = () => {};
 
   private readonly peer = new RTCPeerConnection();
-  private readonly audio = new AudioContext();
-  private stream: MediaStream | undefined;
-  private gate: AudioWorkletNode | undefined;
-  /// The microphone behind the gate.
-  private voice: MediaStreamTrack | undefined;
-  private worker: Worker | undefined;
+  private readonly worker = new PausesWorker();
   private slots: { receiver: RTCRtpReceiver; player: HTMLAudioElement; packet: number; at: number }[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  private talking = false;
-
-  get microphone() {
-    return this.stream !== undefined;
-  }
-
-  /// Asks for the microphone. Without one, or without the permission, one can only listen.
-  async open() {
-    // Not waited for: without a loudspeaker it may never start.
-    void this.audio.resume();
-    const wanted = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: wanted });
-    } catch (e) {
-      console.info("no microphone:", e);
-      return;
-    }
-    await this.audio.audioWorklet.addModule(gateUrl);
-    this.gate = new AudioWorkletNode(this.audio, "gate", { channelCount: 1, channelCountMode: "explicit" });
-    this.gate.port.onmessage = ({ data }) => {
-      this.talking = data as boolean;
-    };
-    const behind = new MediaStreamAudioDestinationNode(this.audio, { channelCount: 1 });
-    this.audio.createMediaStreamSource(this.stream).connect(this.gate).connect(behind);
-    this.voice = behind.stream.getAudioTracks()[0];
-  }
+  constructor(private readonly microphone: Microphone) {}
 
   /// The server takes one offer, so everything is in it from the start.
   async offer(): Promise<string> {
-    const { sender } = this.peer.addTransceiver(this.voice ?? "audio", { direction: "sendonly" });
-    if (this.gate) {
-      // The gate tells the worker itself: the page may be busy or slowed down in the background.
-      const { port1, port2 } = new MessageChannel();
-      this.worker = new PausesWorker();
-      sender.transform = new RTCRtpScriptTransform(this.worker, { gate: port2 }, [port2]);
-      this.gate.port.postMessage({ tell: port1 } satisfies Order, [port1]);
-    }
+    const { sender } = this.peer.addTransceiver(this.microphone.track, { direction: "sendonly" });
+    // The gate tells the worker itself: the page may be busy or slowed down in the background.
+    const { port1, port2 } = new MessageChannel();
+    sender.transform = new RTCRtpScriptTransform(this.worker, { gate: port2 }, [port2]);
+    this.microphone.order({ tell: port1 }, [port1]);
     for (let i = 0; i < SLOTS; i++) {
       const { receiver } = this.peer.addTransceiver("audio", { direction: "recvonly" });
       const player = new Audio();
@@ -84,6 +51,7 @@ export class Voice {
       .filter((c) => c.mimeType.toLowerCase() === "audio/opus");
     if (opus?.length) for (const line of this.peer.getTransceivers()) line.setCodecPreferences?.(opus);
     this.peer.onconnectionstatechange = () => {
+      if (this.peer.connectionState === "connected") this.onReady();
       if (this.peer.connectionState === "failed") this.onLost();
     };
     this.timer = setInterval(() => this.notice(), SPEAKING_INTERVAL);
@@ -95,11 +63,11 @@ export class Voice {
     await this.peer.setRemoteDescription({ type: "answer", sdp });
   }
 
-  setState(muted: boolean, deafened: boolean) {
-    const silent = muted || deafened;
-    this.gate?.port.postMessage({ muted: silent } satisfies Order);
-    for (const track of this.stream?.getTracks() ?? []) track.enabled = !silent;
-    for (const { player } of this.slots) player.muted = deafened;
+  setSound(deafened: boolean, volume: number) {
+    for (const { player } of this.slots) {
+      player.muted = deafened;
+      player.volume = volume;
+    }
   }
 
   close() {
@@ -107,9 +75,7 @@ export class Voice {
     this.peer.onconnectionstatechange = null;
     this.peer.close();
     for (const { player } of this.slots) player.srcObject = null;
-    for (const track of this.stream?.getTracks() ?? []) track.stop();
-    this.worker?.terminate();
-    void this.audio.close();
+    this.worker.terminate();
   }
 
   /// Finds out who is speaking. The server names them in every packet.
@@ -123,6 +89,6 @@ export class Voice {
     const others = this.slots.filter((s) => now - s.at < SPEAKING_TIMEOUT).flatMap((s) =>
       s.receiver.getContributingSources()
         .filter((c) => c.timestamp === s.packet && c.source > MARKS).map((c) => c.source));
-    this.onSpeaking({ self: this.talking, others });
+    this.onSpeaking({ self: this.microphone.talking, others });
   }
 }

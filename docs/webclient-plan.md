@@ -1,8 +1,8 @@
 # Plan: Webclient für OpenSpeak
 
-Stand: 23.12.2026, Version 0.1.36. Ersetzt den Plan vom 20.12.2026. Schritt 1 ist gebaut und mit
-künstlichem Ton geprüft; der Versuch mit echten Mikrofonen steht aus. Die Schritte 2 und 3 sind noch
-nicht angefangen.
+Stand: 23.12.2026, Version 0.1.36. Ersetzt den Plan vom 20.12.2026. Die Schritte 1 und 2 sind gebaut und
+mit künstlichem Ton geprüft; der Versuch mit echten Mikrofonen steht aus. Schritt 3 ist noch nicht
+angefangen.
 
 ## Ziel
 
@@ -134,6 +134,16 @@ die feste Schwelle von −45 dB als Vorgabe taugt.
 Alles aus der Tabelle oben, dazu verständliche Meldungen für die Fälle, die auf einer LAN-Party
 vorkommen: Mikrofon abgelehnt oder keines da, Name vergeben, Passwort falsch, Server voll, UDP gesperrt.
 Ohne Mikrofon kann man trotzdem zuhören.
+
+Gebaut am 23.12.2026. Was dabei zu wissen ist:
+
+- **Neu verbinden:** Das Mikrofon bleibt offen, nur die Verbindung wird neu aufgebaut, nach 1, 2, 5, 10
+  und dann alle 30 Sekunden. Danach ist man im selben Channel, genauso stummgeschaltet, und der Chat ist
+  noch da. Nach Kick, Bann oder Beitritt in einem zweiten Tab wird nicht neu verbunden.
+- **Private Gespräche** hängen an Name und Profil statt an der Sitzung, damit sie einen Abbruch überstehen.
+- **Kein Wiedergabegerät:** Firefox startet den Ton nicht, wenn Lautsprecher und Kopfhörer fehlen, und dann
+  hört einen auch niemand. Die Seite sagt das nach drei Sekunden.
+- **Voreinstellung des Reglers** ist −45 dB wie im Windows-Client.
 
 ### 3. Ausliefern
 

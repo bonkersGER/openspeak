@@ -13,15 +13,20 @@ declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
 
-/// Told by the page: whether the microphone is muted, and where else to say when the gate opens.
+/// Told by the page.
 export interface Order {
+  /// Lets nothing through, whatever is heard.
   muted?: boolean;
+  /// What opens the gate: a level from this many dB on, or whether a key is held.
+  open?: number | boolean;
+  /// Where else to say when it opens, instead of the one before.
   tell?: MessagePort;
 }
 
-/// As in the desktop client: RMS level relative to full scale, and how long to stay open after the voice.
-const THRESHOLD_DB = -45;
+/// How long to stay open after the voice, and after the key, which many let go too early. As in the desktop
+/// client.
 const HANGOVER_SECONDS = 0.3;
+const RELEASE_SECONDS = 0.2;
 /// Long enough to measure a level, short enough not to notice.
 const FRAME_SECONDS = 0.01;
 /// How much later the sound comes out: the frame that opened the gate, and time for the news to arrive.
@@ -41,15 +46,18 @@ class Gate extends AudioWorkletProcessor {
   private volume = 0;
   private open = false;
   private muted = false;
-  private readonly listeners = [this.port];
+  /// Nothing before the page has said what.
+  private opener: number | boolean = false;
+  private listener: MessagePort | undefined;
 
   constructor() {
     super();
     this.port.onmessage = ({ data }) => {
-      const { muted, tell } = data as Order;
+      const { muted, open, tell } = data as Order;
       if (muted !== undefined) this.muted = muted;
+      if (open !== undefined) this.opener = open;
       if (tell) {
-        this.listeners.push(tell);
+        this.listener = tell;
         tell.postMessage(this.open); // Somebody may be speaking already.
       }
     };
@@ -77,12 +85,15 @@ class Gate extends AudioWorkletProcessor {
     const seconds = this.samples / sampleRate;
     const level = 10 * Math.log10(Math.max(this.energy / this.samples, 1e-12));
     this.energy = this.samples = 0;
-    this.voice = level >= THRESHOLD_DB ? HANGOVER_SECONDS : Math.max(0, this.voice - seconds);
+    const [opens, lasts] = typeof this.opener === "boolean"
+      ? [this.opener, RELEASE_SECONDS] : [level >= this.opener, HANGOVER_SECONDS];
+    this.voice = opens ? lasts : Math.max(0, this.voice - seconds);
     this.sending = this.voice > 0 && !this.muted ? TAIL_SECONDS : Math.max(0, this.sending - seconds);
     const open = this.sending > 0;
     if (open === this.open) return;
     this.open = open;
-    for (const port of this.listeners) port.postMessage(open);
+    this.port.postMessage(open);
+    this.listener?.postMessage(open);
   }
 }
 
