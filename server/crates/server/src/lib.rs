@@ -25,21 +25,28 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State, WebSocketUpgrade};
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST, LOCATION, ORIGIN};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_TYPE, HOST, LOCATION, ORIGIN, STRICT_TRANSPORT_SECURITY,
+};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use openspeak_media::{MediaEvent, MediaHandle};
+use openspeak_protocol::ErrorCode;
 use subtle::ConstantTimeEq;
 use tokio::net::UdpSocket;
 
+use crate::refusal::refuse;
 use crate::server::Server;
 pub use crate::server::{Config, FileRelay, new_bot_key};
 
 /// Large enough for any SDP offer, small enough to be harmless.
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+/// 30 days from every visit on. Longer would only make it harder to go back.
+const ONLY_HTTPS: HeaderValue = HeaderValue::from_static("max-age=2592000");
 
 /// Starts the media plane on `socket` and returns the HTTP application. It has to be
 /// served with [`ConnectInfo`], as bans and login limits need the client's address.
@@ -49,6 +56,9 @@ pub async fn app(
     advertised: SocketAddr,
 ) -> anyhow::Result<Router> {
     let (media, mut events) = MediaHandle::start(socket, advertised, config.max_screen_kbps);
+    // Not with a certificate the server made, which has a fingerprint: browsers warn about it, and
+    // after this nobody could tell them to go on.
+    let hsts = config.hsts && config.tls.as_ref().is_some_and(|tls| tls.fingerprint().is_none());
     let server = Server::start(config, media).await?;
 
     let sampled = Arc::downgrade(&server);
@@ -69,14 +79,17 @@ pub async fn app(
         }
     });
 
-    Ok(Router::new()
+    let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/metrics", get(metrics))
         .route("/ws", get(upgrade))
         .nest("/api/v1", api::routes())
         .merge(web::routes())
-        .layer(middleware::from_fn(require_encryption))
-        .with_state(server))
+        .layer(middleware::from_fn(require_encryption));
+    if hsts {
+        router = router.layer(middleware::from_fn(only_https));
+    }
+    Ok(router.with_state(server))
 }
 
 /// Whether a request came in without encryption from another machine. Only clients from before
@@ -92,12 +105,27 @@ async fn require_encryption(request: Request, next: Next) -> Response {
     if !plain(&request) || request.uri().path() == "/ws" {
         return next.run(request).await;
     }
+    // A script has sent its password or key in the clear by now. Sent on, it would work, and
+    // nobody would notice that it does so every time.
+    if request.uri().path().starts_with("/api/") {
+        return refuse(ErrorCode::InvalidRequest, "this server only takes https").into_response();
+    }
     let host = request.headers().get(HOST).and_then(|h| h.to_str().ok());
     let Some(host) = host.filter(|h| !h.contains(['/', '@', '\\'])) else {
         return (StatusCode::BAD_REQUEST, "this server only takes https\n").into_response();
     };
     let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
     (StatusCode::PERMANENT_REDIRECT, [(LOCATION, format!("https://{host}{path}"))]).into_response()
+}
+
+/// Tells browsers that they may never use http for this name again. They only believe it over https.
+async fn only_https(request: Request, next: Next) -> Response {
+    let encrypted = matches!(request.extensions().get(), Some(tls::Encrypted(true)));
+    let mut response = next.run(request).await;
+    if encrypted {
+        response.headers_mut().insert(STRICT_TRANSPORT_SECURITY, ONLY_HTTPS);
+    }
+    response
 }
 
 async fn upgrade(

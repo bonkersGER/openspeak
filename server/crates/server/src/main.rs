@@ -49,6 +49,11 @@ struct Args {
     /// PEM private key
     #[arg(long, env = "OPENSPEAK_TLS_KEY", requires = "tls_cert")]
     tls_key: Option<PathBuf>,
+    /// Tells browsers to only use https for the name of this server, for 30 days after each visit;
+    /// together with --tls-cert. This goes for every port of that name, so also for other services
+    /// there, and nobody gets past a certificate that has expired
+    #[arg(long, env = "OPENSPEAK_HSTS", requires = "tls_cert")]
+    hsts: bool,
     /// No encryption here, only for a reverse proxy in front that encrypts. Clients refuse
     /// servers they reach without encryption
     #[arg(long, env = "OPENSPEAK_NO_TLS", conflicts_with = "tls_cert")]
@@ -439,6 +444,7 @@ async fn main() -> anyhow::Result<()> {
         tls: tls.clone(),
         public_hosts: args.public_hosts,
         refuse_old_logins: args.refuse_old_logins,
+        hsts: args.hsts,
     };
     if let Some(store) = config.store.clone().filter(|_| args.backup_keep > 0) {
         let folder = args.backup_folder.unwrap_or_else(|| store.folder().join("backups"));

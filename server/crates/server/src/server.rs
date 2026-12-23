@@ -127,6 +127,8 @@ pub struct Config {
     pub public_hosts: Vec<String>,
     /// Refuses profiles that do not prove which server they see: clients from before 0.1.31.
     pub refuse_old_logins: bool,
+    /// Tells browsers to only use https. Only with a certificate that the server did not make.
+    pub hsts: bool,
 }
 
 /// Where clients find their public address and, if `ports` are given, a relay, so that they can

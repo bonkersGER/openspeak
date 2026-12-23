@@ -24,6 +24,9 @@ curl --insecure --pinnedpubkey 'sha256//<key>' https://voice.example.org:9870/ap
 Tokens are valid for 12 hours, until the password or the authenticator app changes, or the
 server restarts. The body of a request has to arrive within 15 seconds, except for `/restore`.
 
+From other computers, the API only takes `https`. A request over `http` gets status 400 and is not
+sent on, as the password or token in it was already readable for others on the way.
+
 | Request | Body | Permission |
 |---|---|---|
 | `POST /login` | `name`, `password`, `code` (for accounts with an authenticator app) | |

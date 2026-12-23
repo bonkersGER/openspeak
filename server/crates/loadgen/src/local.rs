@@ -34,6 +34,7 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     tls: None,
                     public_hosts: vec![],
                     refuse_old_logins: false,
+                    hsts: false,
                     stats_interval: Duration::from_secs(10),
                 };
                 let app = openspeak_server::app(config, udp, media).await?;

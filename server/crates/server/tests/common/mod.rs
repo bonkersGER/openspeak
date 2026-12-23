@@ -65,6 +65,7 @@ pub async fn start_server_config(
         tls: None,
         public_hosts: vec![],
         refuse_old_logins: false,
+        hsts: false,
         stats_interval: std::time::Duration::from_secs(10),
     };
     change(&mut config);

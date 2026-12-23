@@ -172,14 +172,16 @@ It can be changed in the web interface, too; from then on only that one counts.
   which the overview of the web interface shows as well. Clients that come by that link trust the
   server right away; others are asked once and shown the key to compare, and from then on
   refuse a server whose key changed. Browsers warn once about the certificate, and plain `http`
-  goes on to `https`.
+  goes on to `https`, except for the [API](docs/api.md), which refuses it.
 - With a certificate of an authority, such as Let's Encrypt, use `--tls-cert cert.pem --tls-key
   key.pem`: clients then trust it without asking. The server notices within a minute when the files
-  are renewed. Behind a reverse proxy that encrypts,
-  `--no-tls` together with `--trusted-proxy <address of the proxy>`: without it, everybody seems to
-  come from the proxy, and all share the limits for logins and new profiles. Several proxies in a row
-  are given separated by commas. The proxy has to pass on the address of the client in
-  `X-Forwarded-For`. Also name the address that people connect to with
+  are renewed. With `--hsts` browsers that were there once only use `https` for that name from then
+  on (`Strict-Transport-Security`), also for other services on the same name.
+- Behind a reverse proxy that encrypts, use `--no-tls` together with `--trusted-proxy <address of the
+  proxy>`: without it, everybody seems to come from the proxy, and all share the limits for logins and
+  new profiles. Several proxies in a row are given separated by commas. The proxy has to pass on the address
+  of the client in `X-Forwarded-For`. Let nobody but the proxy reach the port of the server, as it
+  cannot tell whether others come without encryption. Also name the address that people connect to with
   `--public-host voice.example.org`: the server then refuses logins that another server passes on.
   Clients only connect without encryption on the same computer, and clients older
   than 0.1.6 are told to update.

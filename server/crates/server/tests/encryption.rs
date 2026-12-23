@@ -52,17 +52,18 @@ async fn first_message(url: String) -> Option<ServerMessage> {
     }
 }
 
+fn pem(what: &str, der: &[u8]) -> String {
+    use base64::Engine;
+    let text = base64::engine::general_purpose::STANDARD.encode(der);
+    format!("-----BEGIN {what}-----\n{text}\n-----END {what}-----\n")
+}
+
 /// As Certbot does while the server runs.
 #[tokio::test]
 async fn renewed_certificate_files_are_read() {
     let folder = std::env::temp_dir().join(format!("openspeak-tls-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (certificate, key) = (folder.join("cert.pem"), folder.join("key.pem"));
-    let pem = |what: &str, der: &[u8]| {
-        use base64::Engine;
-        let text = base64::engine::general_purpose::STANDARD.encode(der);
-        format!("-----BEGIN {what}-----\n{text}\n-----END {what}-----\n")
-    };
     let write = |second: u64| {
         let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
         let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + second);
@@ -110,15 +111,64 @@ async fn old_clients_from_elsewhere_learn_which_version_encrypts() {
 async fn browsers_from_elsewhere_go_on_to_https() {
     let (_, _, remote) = start().await;
     let Some(remote) = remote else { return };
-    let mut stream = TcpStream::connect(remote).await.unwrap();
+    let answer = get(TcpStream::connect(remote).await.unwrap(), "/admin/?x=1").await;
+    assert!(answer.starts_with("http/1.1 308"), "{answer}");
+    assert!(answer.contains("location: https://voice.example:9870/admin/?x=1"), "{answer}");
+}
+
+/// What a server answers over this connection, in lower case.
+async fn get(mut stream: impl common::Io, path: &str) -> String {
     let request =
-        "GET /admin/?x=1 HTTP/1.1\r\nHost: voice.example:9870\r\nConnection: close\r\n\r\n";
+        format!("GET {path} HTTP/1.1\r\nHost: voice.example:9870\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut answer = String::new();
     timeout(WAIT, stream.read_to_string(&mut answer)).await.unwrap().unwrap();
-    let answer = answer.to_ascii_lowercase();
-    assert!(answer.starts_with("http/1.1 308"), "{answer}");
-    assert!(answer.contains("location: https://voice.example:9870/admin/?x=1"), "{answer}");
+    answer.to_ascii_lowercase()
+}
+
+/// Sent on to https, they would work, and nobody would notice the password in the clear.
+#[tokio::test]
+async fn scripts_from_elsewhere_have_to_use_https_for_the_api() {
+    let (_, local, remote) = start().await;
+    // On the same machine, tests and tools may go without. This one is not logged in.
+    let here = get(TcpStream::connect(local).await.unwrap(), "/api/v1/me").await;
+    assert!(here.starts_with("http/1.1 401"), "{here}");
+
+    let Some(remote) = remote else { return };
+    let answer = get(TcpStream::connect(remote).await.unwrap(), "/api/v1/me").await;
+    assert!(answer.starts_with("http/1.1 400"), "{answer}");
+    assert!(answer.contains("invalid_request") && answer.contains("https"), "{answer}");
+    assert!(!answer.contains("location:"), "{answer}");
+}
+
+#[tokio::test]
+async fn browsers_only_learn_to_use_https_with_a_certificate_they_trust() {
+    const HEADER: &str = "strict-transport-security: max-age=";
+    let folder = std::env::temp_dir().join(format!("openspeak-hsts-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (certificate, key) = (folder.join("cert.pem"), folder.join("key.pem"));
+    let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    std::fs::write(&certificate, pem("CERTIFICATE", made.cert.der())).unwrap();
+    std::fs::write(&key, pem("PRIVATE KEY", &made.signing_key.serialize_der())).unwrap();
+    let given = Tls::from_files(&certificate, &key).await.unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    let own = Tls::new(&Identity::make(None).unwrap(), true).await.unwrap();
+
+    for (tls, hsts, expected) in [(&given, true, true), (&given, false, false), (&own, true, false)]
+    {
+        let server = start_server_config(None, None, |config| {
+            config.tls = Some(tls.clone());
+            config.hsts = hsts;
+        })
+        .await;
+        for path in ["/healthz", "/admin/"] {
+            let answer = get(encrypted_stream(server).await, path).await;
+            assert_eq!(answer.contains(HEADER), expected, "{hsts}: {answer}");
+            // Browsers ignore it over http.
+            let plain = get(TcpStream::connect(server).await.unwrap(), path).await;
+            assert!(!plain.contains(HEADER), "{plain}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -224,7 +274,7 @@ async fn encrypted_clients_get_in_with_the_certificate_of_the_server() {
 }
 
 /// An encrypted connection to this server, whatever its certificate.
-async fn encrypted(address: SocketAddr) -> Signaling {
+async fn encrypted_stream(address: SocketAddr) -> Box<dyn common::Io> {
     let provider = Arc::new(crypto::aws_lc_rs::default_provider());
     let verifier = Remember { seen: Arc::default(), provider: provider.clone() };
     let config = ClientConfig::builder_with_provider(provider)
@@ -235,8 +285,11 @@ async fn encrypted(address: SocketAddr) -> Signaling {
         .with_no_client_auth();
     let tcp = TcpStream::connect(address).await.unwrap();
     let name = ServerName::from(address.ip());
-    let tls = TlsConnector::from(Arc::new(config)).connect(name, tcp).await.unwrap();
-    let stream: Box<dyn common::Io> = Box::new(tls);
+    Box::new(TlsConnector::from(Arc::new(config)).connect(name, tcp).await.unwrap())
+}
+
+async fn encrypted(address: SocketAddr) -> Signaling {
+    let stream = encrypted_stream(address).await;
     let url = format!("wss://{address}/ws");
     Signaling::over(tokio_tungstenite::client_async(url, stream).await.unwrap().0).await
 }
