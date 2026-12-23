@@ -89,6 +89,7 @@ both!(
     older_backups_get_the_rules_of_new_permissions,
     refused_logins_leave_nothing_behind,
     whoever_says_which_server_they_see_has_to_go_on,
+    being_muted_lasts_until_it_is_lifted,
     administrators_can_add_a_code_from_an_app,
     wrong_codes_lock_the_account_for_every_address,
     guessing_from_many_addresses_gets_slower_but_locks_nobody_out,
@@ -1889,6 +1890,59 @@ async fn the_web_interface_moderates_who_is_connected(kind: Kind) {
     for action in ["mute", "kick", "ban"] {
         assert!(actions.contains(&json!(action)), "{action} in {actions:?}");
     }
+}
+
+async fn being_muted_lasts_until_it_is_lifted(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let enter = async |server, name: &str| {
+        let mut ws = Signaling::open(server).await;
+        let (id, users) = welcome_of(ws.login(name, None).await);
+        let user = users.into_iter().find(|u| u.session_id == id).unwrap();
+        (ws, user)
+    };
+    let mute = async |api: &Api, id: u32, muted: bool| {
+        api.ok("PUT", &format!("/sessions/{id}/mute"), json!({ "muted": muted })).await;
+    };
+    let left = |m| matches!(m, ServerMessage::UserLeft { .. }).then_some(());
+
+    let (mut ben, _) = enter(server, "Ben").await;
+    let (anna, user) = enter(server, "Anna").await;
+    assert!(!user.silenced);
+    mute(&api, user.session_id, true).await;
+    // Leaving and coming back does not help, and nobody else is muted.
+    drop(anna);
+    ben.recv_until(left).await;
+    let (_anna, user) = enter(server, "Anna").await;
+    assert!(user.silenced);
+    let (_carl, carl) = enter(server, "Carl").await;
+    assert!(!carl.silenced);
+
+    // Neither does a restart, until a moderator lifts it.
+    let server = start_server_with(None, Some(db.open().await)).await;
+    let api = Api::login(server, "Admin").await;
+    let mut anna = Client::connect(server, "Anna").await;
+    let mut ben = Client::connect(server, "Ben").await;
+    assert_eq!(say(&mut anna, b"psst", [&mut ben]).await, [vec![]]);
+    mute(&api, anna.id, false).await;
+    let heard = say(&mut anna, b"hello", [&mut ben]).await;
+    assert_eq!(heard, [vec![(anna.id, b"hello".to_vec())]]);
+    drop(anna);
+    ben.ws.recv_until(left).await;
+    let (_anna, user) = enter(server, "Anna").await;
+    assert!(!user.silenced);
+
+    // Nothing stays behind when the profile goes.
+    mute(&api, user.session_id, true).await;
+    let path = format!("/accounts/{}", user.account_id.unwrap());
+    let muted = async || api.get("/backup").await["settings"].to_string().contains("silenced.");
+    assert!(muted().await);
+    api.ok("DELETE", &path, Value::Null).await;
+    assert!(!muted().await);
+    db.drop().await;
 }
 
 async fn how_many_may_connect_is_kept(kind: Kind) {

@@ -117,6 +117,8 @@ pub struct Account {
     /// A profile that has proven which server it sees when logging in. Without that it is not let in
     /// any more, as somebody else might be passing on the login.
     pub bound_login: bool,
+    /// Muted by a moderator: not heard, whatever they do, until somebody lifts it.
+    pub silenced: bool,
 }
 
 impl Account {
@@ -227,6 +229,11 @@ impl Access {
     /// Where users who are away are moved to, if anywhere.
     pub fn afk_channel(&self) -> Option<ChannelId> {
         self.channels.iter().find(|(_, c)| c.afk).map(|(id, _)| *id)
+    }
+
+    /// Whether a moderator muted this account.
+    pub fn silenced(&self, account: Option<AccountId>) -> bool {
+        account.and_then(|id| self.accounts.get(&id)).is_some_and(|a| a.silenced)
     }
 
     /// What a screen of this account may use: its own limit, otherwise the highest of its
@@ -480,8 +487,9 @@ impl Access {
             .map(|(id, _)| *id)
     }
 
-    /// The ban that keeps somebody out, if any. Addresses only count for guests: several
-    /// people may share one, and account holders are known by name.
+    /// The ban that keeps somebody out, if any. It holds the account or profile, not the address, as
+    /// several people may share one. An address only counts without an account, and with a database
+    /// everybody gets one.
     pub fn ban(&self, account: Option<AccountId>, ip: Option<IpAddr>) -> Option<&Ban> {
         let ip = ip.map(ip_key);
         let now = now();
@@ -552,6 +560,7 @@ mod tests {
             screen_kbps: None,
             two_factor: false,
             bound_login: false,
+            silenced: false,
         };
         let mut access = Access::open(&["Lobby".into(), "Private".into()], None);
         access.channels.get_mut(&PRIVATE).unwrap().inherit = false;
@@ -691,6 +700,7 @@ mod tests {
             screen_kbps: None,
             two_factor: false,
             bound_login: false,
+            silenced: false,
         };
         access.accounts.insert(MODERATOR, account);
         assert!(access.outranks(MODERATOR, Some(MEMBER)) && access.outranks(MODERATOR, None));

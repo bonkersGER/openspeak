@@ -63,7 +63,7 @@ Losing the media connection ends the session as well.
 | `move_user` | `session_id`, `channel_id` | |
 | `kick` | `session_id`, `reason` (optional) | |
 | `ban` | `session_id`, `reason`, `minutes` (both optional) | Forever without `minutes`, otherwise at least 1 |
-| `mute_user` | `session_id`, `muted` | Keeps somebody from being heard until they leave, or lets them be heard again |
+| `mute_user` | `session_id`, `muted` | Keeps somebody from being heard, also after they connect again, or lets them be heard again |
 | `get_channel_icons` | `icons`: [`icon` of a Channel or badge] | Each is answered with `channel_icon`, once per connection; unknown ones are not |
 
 `password` is the server password, if the server has one. `account_password` logs in to the

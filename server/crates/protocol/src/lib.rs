@@ -276,7 +276,8 @@ pub enum ClientMessage {
         #[serde(default)]
         minutes: Option<u32>,
     },
-    /// Keeps somebody from being heard, or lets them be heard again. Lasts until they leave.
+    /// Keeps somebody from being heard, or lets them be heard again. Lasts until it is lifted, also
+    /// after they connect again.
     MuteUser {
         session_id: SessionId,
         muted: bool,

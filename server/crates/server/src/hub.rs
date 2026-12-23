@@ -335,10 +335,9 @@ impl Hub {
         let former = state.former(&nickname, account_id, fingerprint.as_deref());
         self.admit(&state, &nickname, account_id, ip, former)?;
         // Connecting again does not help against a moderator.
-        let mut silenced = false;
+        let silenced = state.access.silenced(account_id);
         if let Some(old) = former {
             if let Some(session) = state.sessions.get(&old) {
-                silenced = session.user.silenced;
                 let _ = session.outbox.try_send(ServerMessage::Error {
                     code: REPLACED.code,
                     message: REPLACED.message.into_owned(),
@@ -573,19 +572,6 @@ impl Hub {
             _ => {}
         }
         self.settle(&mut state);
-    }
-
-    /// Muted by a moderator, whose permission has been checked. Lasts until they leave.
-    pub fn silence(&self, id: SessionId, silenced: bool) -> Result<(), Refusal> {
-        let mut state = self.lock();
-        let session = state.sessions.get_mut(&id).ok_or(UNKNOWN_USER)?;
-        if session.user.silenced == silenced {
-            return Ok(());
-        }
-        session.user.silenced = silenced;
-        self.update_route(&state, id);
-        self.broadcast(&mut state, &ServerMessage::UserSilenced { session_id: id, silenced });
-        Ok(())
     }
 
     /// To the AFK channel, if there is one. Not while sharing the screen: whoever shows it to
@@ -1144,6 +1130,12 @@ impl Hub {
                 session.user.admin = admin;
                 session.user.badges.clone_from(&badges);
                 changed.push(ServerMessage::UserBadges { session_id: *id, admin, badges });
+            }
+            // Those who are not heard any more, or again, get their new route below.
+            let silenced = access.silenced(session.user.account_id);
+            if session.user.silenced != silenced {
+                session.user.silenced = silenced;
+                changed.push(ServerMessage::UserSilenced { session_id: *id, silenced });
             }
         }
         for message in changed {

@@ -790,13 +790,14 @@ impl Server {
         Ok(())
     }
 
-    /// Keeps somebody from being heard until they leave, or lets them be heard again.
+    /// Keeps somebody from being heard, also after connecting again, or lets them be heard again.
     pub async fn mute_as(&self, actor: Actor, id: SessionId, muted: bool) -> Result<(), Refusal> {
         let person = self.hub.person(id)?;
         let change = Change::Mute { name: person.nickname, account_id: person.account_id, muted };
+        // The hub does it for every connection of the account.
         self.moderate(actor, change).await?;
         info!(session = id, ?actor, muted, "muted by a moderator");
-        self.hub.silence(id, muted)
+        Ok(())
     }
 
     /// Moves somebody to another channel. Recorded unless it is the own person.

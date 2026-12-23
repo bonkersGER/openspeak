@@ -162,9 +162,9 @@ It can be changed in the web interface, too; from then on only that one counts.
   `--relay-ports none` allows only direct transfers and `--no-files` turns files off.
 - Behind NAT or in a container, pass the public address with `--advertise-ip`.
 - In some setups Docker hides the addresses of clients: with Docker Desktop, without root rights,
-  and for IPv6 clients of a container that only has IPv4. Bans and the log then show the same address
-  of Docker's network for everybody, who share the limits for logins, and banning that address
-  locks everybody out. On Linux, `--network host` or IPv6 in Docker's network helps.
+  and for IPv6 clients of a container that only has IPv4. The log then shows the same address of
+  Docker's network for everybody, and all share the limits for logins and new profiles. On Linux,
+  `--network host` or IPv6 in Docker's network helps.
   The log warns when five or more people are connected and all seem to come from one private address.
 - **Everything is encrypted.** At its first start the server makes a certificate for itself,
   valid for ten years and renewed with the same key, kept in the database and in backups. It
@@ -177,9 +177,9 @@ It can be changed in the web interface, too; from then on only that one counts.
   key.pem`: clients then trust it without asking. The server notices within a minute when the files
   are renewed. Behind a reverse proxy that encrypts,
   `--no-tls` together with `--trusted-proxy <address of the proxy>`: without it, everybody seems to
-  come from the proxy, and limits for logins and bans do not work. Several proxies in a row are
-  given separated by commas. The proxy has to pass on the
-  address of the client in `X-Forwarded-For`. Also name the address that people connect to with
+  come from the proxy, and all share the limits for logins and new profiles. Several proxies in a row
+  are given separated by commas. The proxy has to pass on the address of the client in
+  `X-Forwarded-For`. Also name the address that people connect to with
   `--public-host voice.example.org`: the server then refuses logins that another server passes on.
   Clients only connect without encryption on the same computer, and clients older
   than 0.1.6 are told to update.

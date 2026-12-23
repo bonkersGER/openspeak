@@ -361,7 +361,7 @@ pub enum Change {
         account_id: Option<AccountId>,
         reason: String,
     },
-    /// Like `Kick`, only in the audit log: it lasts until the person leaves.
+    /// Kept with the account until it is lifted.
     Mute {
         name: String,
         account_id: Option<AccountId>,
@@ -1336,7 +1336,8 @@ fn account_name(access: &Access, id: AccountId) -> String {
 }
 
 impl Change {
-    /// Bans an account, and its address for guests, or only the address of a guest.
+    /// Bans an account. The address goes into the audit log, and counts for those without an
+    /// account, see [`Access::ban`].
     pub fn ban(
         name: String,
         account_id: Option<AccountId>,

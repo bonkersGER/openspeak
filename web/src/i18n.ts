@@ -228,8 +228,8 @@ const de = {
   "1 week": "1 Woche",
   "Lift ban": "Aufheben",
   "Optional, shown to the person": "Optional, wird der Person angezeigt",
-  "A ban holds the profile of a person, whatever name they use. Ban in the voice client or under Accounts.":
-    "Eine Sperre gilt für das Profil einer Person, egal welchen Namen sie nutzt. Sperren geht im Sprachprogramm oder unter Konten.",
+  "A ban holds the profile of a person, whatever name they use. It does not hold somebody who comes back with a new profile. Ban in the voice client or under Accounts.":
+    "Eine Sperre gilt für das Profil einer Person, egal welchen Namen sie nutzt. Wer mit einem neuen Profil wiederkommt, wird nicht aufgehalten. Sperren geht im Sprachprogramm oder unter Konten.",
   // Audit log
   When: "Wann",
   "Who did it": "Von wem",

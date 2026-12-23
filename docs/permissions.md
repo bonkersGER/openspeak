@@ -54,7 +54,7 @@ Accounts belong to any number of groups. A new database has the groups *Admin* (
 | `manage_accounts` | | Create, disable and delete accounts, reset passwords |
 | `manage_permissions` | | Groups, memberships, rules. Includes the ability to get any right |
 | `view_audit_log` | | Read the audit log |
-| `mute_users` | | Keep others from being heard until they leave, see below |
+| `mute_users` | | Keep others from being heard, see below |
 | `manage_server` | | Change the settings of the server. With `manage_permissions` also make and restore backups |
 
 ## How rules are combined
@@ -134,15 +134,19 @@ previous channel.
 
 ## Muting
 
-`mute_users` keeps somebody from being heard, whatever they do, until they leave the server or
-are allowed to speak again. Everybody sees it in the voice client and on the *Server* page of the
-web interface. To keep somebody quiet for longer, take `speak` away from them with a rule.
+`mute_users` keeps somebody from being heard, whatever they do, until they are allowed to speak
+again. The server keeps it with the profile or account, so it still holds after they connect again
+and after a restart. Everybody sees it in the voice client and on the *Server* page of the web
+interface. It can be lifted while the person is connected.
+
+Like a ban, it does not hold somebody who comes back with a new profile.
 
 ## Bans
 
 A ban holds the profile or account, whatever name the person uses, and nobody else at the same
-address. Somebody who deletes their profile can come back as a new one; on servers that should
-not allow that, give the rights to speak and write only to groups, and put people into them.
+address. It does not hold somebody who comes back with a new profile, which anybody can make. On
+servers that should not allow that, give the rights to speak and write only to groups, and put
+people into them.
 
 Behind a reverse proxy, set `--trusted-proxy`, so that the audit log shows the real addresses and
 limits count for each of them.

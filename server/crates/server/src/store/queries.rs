@@ -66,6 +66,7 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
         sqlx::query_as("SELECT name, value FROM setting WHERE name LIKE 'screen_kbps.%'")
             .fetch_all(&mut *db)
             .await?;
+    let silenced: BTreeSet<String> = settings_with(&mut *db, SILENCED).await?.into_keys().collect();
     let mut group_screen_kbps = BTreeMap::new();
     let mut account_screen_kbps = BTreeMap::new();
     for (name, value) in screen_limits {
@@ -108,6 +109,7 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
                     screen_kbps,
                     two_factor,
                     bound_login,
+                    silenced: silenced.contains(&silenced_name(id.cast_unsigned())),
                 };
                 (id.cast_unsigned(), account)
             })
@@ -167,11 +169,27 @@ fn screen_limit_of(name: &str) -> Option<Subject> {
     Some(Subject::Account(rest.strip_prefix("account.")?.parse().ok()?))
 }
 
-/// Forgets the screen limit of a group or account that goes away.
-async fn forget_screen_limit(db: &mut Conn, subject: Subject) -> Result<(), sqlx::Error> {
+/// Those muted by a moderator have a setting that starts with this and ends with their id.
+const SILENCED: &str = "silenced.account.";
+
+fn silenced_name(account: AccountId) -> String {
+    format!("{SILENCED}{account}")
+}
+
+/// Forgets the settings of a group or account that goes away.
+async fn forget_settings(db: &mut Conn, subject: Subject) -> Result<(), sqlx::Error> {
     if let Some(name) = screen_limit_name(&subject) {
-        sqlx::query("DELETE FROM setting WHERE name = $1").bind(name).execute(db).await?;
+        unset(&mut *db, name).await?;
     }
+    if let Subject::Account(id) = subject {
+        unset(db, silenced_name(id)).await?;
+    }
+    Ok(())
+}
+
+/// Removes a setting. That it is not there is fine: the result is the same.
+async fn unset(db: &mut Conn, name: String) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM setting WHERE name = $1").bind(name).execute(db).await?;
     Ok(())
 }
 
@@ -255,13 +273,20 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
             return created(id);
         }
         Change::Kick { .. }
-        | Change::Mute { .. }
         | Change::Move { .. }
         | Change::LockTwoFactor { .. }
         | Change::LogIn { .. }
         | Change::Announce { .. }
         | Change::DownloadBackup {}
         | Change::Restore { .. } => return Ok(None),
+        Change::Mute { account_id, muted, .. } => {
+            let Some(name) = account_id.map(silenced_name) else { return Err(NOT_FOUND) };
+            if *muted {
+                return set(db, &name, "1".to_owned()).await;
+            }
+            unset(db, name).await?;
+            return Ok(None);
+        }
         Change::SetServerName { name } => {
             return set(db, "server_name", name.clone()).await;
         }
@@ -285,9 +310,8 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
             let Some(name) = screen_limit_name(subject) else { return Err(NOT_FOUND) };
             match screen_kbps {
                 Some(kbps) => return set(db, &name, kbps.to_string()).await,
-                // Removing one that is not there is fine: the result is the same.
                 None => {
-                    sqlx::query("DELETE FROM setting WHERE name = $1").bind(name).execute(db).await?;
+                    unset(db, name).await?;
                     return Ok(None);
                 }
             }
@@ -322,7 +346,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(disabled)
         }
         Change::DeleteAccount { account_id } => {
-            forget_screen_limit(&mut *db, Subject::Account(*account_id)).await?;
+            forget_settings(&mut *db, Subject::Account(*account_id)).await?;
             sqlx::query("DELETE FROM account WHERE id = $1").bind(account_id.cast_signed())
         }
         Change::HandOver { account_id, profile_id } => {
@@ -332,7 +356,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                     .fetch_optional(&mut *db)
                     .await?;
             let Some((Some(key), bound)) = profile else { return Err(NOT_FOUND) };
-            forget_screen_limit(&mut *db, Subject::Account(*profile_id)).await?;
+            forget_settings(&mut *db, Subject::Account(*profile_id)).await?;
             // First, as keys are unique.
             sqlx::query("DELETE FROM account WHERE id = $1")
                 .bind(profile_id.cast_signed())
@@ -364,7 +388,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(name_key(name))
         }
         Change::DeleteGroup { group_id } => {
-            forget_screen_limit(&mut *db, Subject::Group(*group_id)).await?;
+            forget_settings(&mut *db, Subject::Group(*group_id)).await?;
             sqlx::query("DELETE FROM user_group WHERE id = $1").bind(group_id.cast_signed())
         }
         Change::RenameChannel { channel_id, name } => {

@@ -101,8 +101,8 @@ struct Args {
     #[arg(long, env = "OPENSPEAK_RELAY_PORTS", default_value = "9880-9979", value_parser = parse_ports)]
     relay_ports: Ports,
     /// IP address of a reverse proxy in front of this server, or several with commas between.
-    /// Its X-Forwarded-For header then tells where users come from; without this, banning one
-    /// guest bans them all
+    /// Its X-Forwarded-For header then tells where users come from. Without this, everybody
+    /// seems to come from the proxy, and all share the limits for logins and new profiles
     #[arg(long, env = "OPENSPEAK_TRUSTED_PROXY", value_delimiter = ',', value_parser = parse_proxy)]
     trusted_proxy: Vec<Option<IpAddr>>,
     /// Where a backup is kept every day, which holds all secrets of the server
@@ -475,7 +475,8 @@ async fn main() -> anyhow::Result<()> {
     if args.no_tls && trusted_proxies.is_empty() {
         warn!(
             "--no-tls without --trusted-proxy: behind a proxy, everybody seems to come from its \
-             address, so limits for logins and bans do not work; pass the address of the proxy"
+             address and shares its limits for logins and new profiles; pass the address of the \
+             proxy"
         );
     }
     if behind_proxy && config.public_hosts.is_empty() {

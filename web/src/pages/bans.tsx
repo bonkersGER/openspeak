@@ -12,7 +12,7 @@ export function Bans() {
     });
   return (
     <Page title={t("Bans")}>
-      <p className="quiet">{t("A ban holds the profile of a person, whatever name they use. Ban in the voice client or under Accounts.")}</p>
+      <p className="quiet">{t("A ban holds the profile of a person, whatever name they use. It does not hold somebody who comes back with a new profile. Ban in the voice client or under Accounts.")}</p>
       <ErrorNote>{error}</ErrorNote>
       <Loaded from={bans}>
         {(bans) => {
