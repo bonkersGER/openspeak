@@ -1,0 +1,9 @@
+# The Dockerfile names its base images with their checksum, so they stay as they are until somebody
+# changes it. This suggests the newest ones once a week, as a pull request that the Docker workflow
+# builds and tries.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

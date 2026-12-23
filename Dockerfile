@@ -1,12 +1,14 @@
 # The server with its web interface. See compose.yaml for how to run it.
-FROM node:26-trixie-slim AS web
+#
+# The checksums make every build start from the same images. .github/dependabot.yml renews them.
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY web ./
 RUN npm run build
 
-FROM rust:1.100-slim-trixie AS server
+FROM rust:1.100-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS server
 WORKDIR /src
 COPY server server
 COPY --from=web /src/web/dist web/dist
@@ -15,7 +17,7 @@ RUN cd server && cargo build --release --locked --package openspeak-server
 RUN mkdir /data
 
 # No shell and no package manager; runs as an ordinary user.
-FROM gcr.io/distroless/cc-debian13:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 LABEL org.opencontainers.image.title="OpenSpeak server" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=server /src/server/target/release/openspeak-server /usr/local/bin/
