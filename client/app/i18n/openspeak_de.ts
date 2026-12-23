@@ -2304,6 +2304,14 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Dein Mikrofon ist aus</translation>
     </message>
     <message>
+        <source>You are whispering</source>
+        <translation>Du flüsterst</translation>
+    </message>
+    <message>
+        <source>You are speaking</source>
+        <translation>Du sprichst</translation>
+    </message>
+    <message>
         <source>Your screen and camera are shared</source>
         <translation>Bildschirm und Kamera werden geteilt</translation>
     </message>

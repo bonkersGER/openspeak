@@ -134,6 +134,10 @@ private:
     ScreenWindow* newScreenWindow();
     void applySettings(const Settings& settings);
     void showState();
+    /// Whether we say something. Whoever always sends does so only while there is something to hear.
+    bool speaks();
+    /// Who hears that.
+    Tray::Speech speech();
     void showTitle();
     /// Notes the name of the server we are on in the list of servers.
     void nameServer();
@@ -147,6 +151,7 @@ private:
     Sounds sounds_;
     AwayDetector away_;
     Tray tray_;
+    QTimer speechTimer_;  ///< Tells the tray whether we speak, also while the window is closed.
     RemoteControl remote_;
     QPointer<QMessageBox> remoteBox_;  ///< While that is asked.
     std::function<std::optional<ScreenCapture::Source>()> inFront_ = [] { return ScreenCapture::inFront(); };

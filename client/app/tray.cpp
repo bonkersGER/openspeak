@@ -1,11 +1,49 @@
 #include "app/tray.hpp"
 
 #include <QApplication>
+#include <QHash>
+#include <QPainter>
+
+#include <algorithm>
+#include <utility>
 
 #include "app/connection.hpp"
 #include "app/icons.hpp"
 
 namespace openspeak::app {
+namespace {
+
+/// How long somebody still counts as speaking, so that the frame does not flicker between words.
+constexpr qint64 kPauseMs = 300;
+
+// The task bar has colors of its own, so these can be seen on light and dark.
+constexpr QColor kOff{0xe5, 0x48, 0x4d};
+constexpr QColor kSpeaking{0x3d, 0xe0, 0x8a};
+constexpr QColor kWhispering{0xa9, 0x7d, 0xff};
+
+/// The icon with a frame, which lies over its edge or, with `apart`, around it.
+QIcon framed(const QIcon& inside, const QColor& color, bool apart) {
+    static QHash<std::pair<qint64, QRgb>, QIcon> cache;
+    auto& result = cache[{inside.cacheKey(), color.rgb()}];
+    if (!result.isNull())
+        return result;
+    for (const int size : {16, 20, 24, 32, 40, 48}) {
+        QPixmap pixmap{size, size};
+        pixmap.fill(Qt::transparent);
+        QPainter painter{&pixmap};
+        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        const double width = std::max(2.0, size / 8.0), room = apart ? width : 0;
+        const auto symbol = inside.pixmap(QSize{size, size}, 1.0);
+        painter.drawPixmap(QRectF{room, room, size - 2 * room, size - 2 * room}, symbol, symbol.rect());
+        painter.setPen(QPen{color, width});
+        painter.drawRoundedRect(QRectF{width / 2, width / 2, size - width, size - width}, size * 0.22, size * 0.22);
+        painter.end();
+        result.addPixmap(pixmap);
+    }
+    return result;
+}
+
+}  // namespace
 
 Tray::Tray(Connection& connection, QObject* parent) : QObject{parent}, connection_{connection} {
     auto* open = menu_.addAction(tr("Open OpenSpeak"), this, &Tray::openRequested);
@@ -60,12 +98,26 @@ void Tray::tell(const QString& title, const QString& text) {
     Q_EMIT told(shortTitle, shortText);
 }
 
+void Tray::setSpeech(Speech speech) {
+    if (speech != Speech::None)
+        lastHeard_.start();
+    else if (speech_ != Speech::None && !lastHeard_.hasExpired(kPauseMs))
+        return;
+    if (speech_ == speech)
+        return;
+    speech_ = speech;
+    update();
+}
+
 void Tray::update() {
     const auto state = connection_.state();
     const bool reconnecting = state == Connection::State::Reconnecting;
     const bool onServer = state == Connection::State::Online || reconnecting;
     const bool deafened = onServer && connection_.deafened();
     const bool muted = onServer && (connection_.muted() || deafened);
+    // Nobody hears us then, also not the rest of what was said last.
+    if (muted || state != Connection::State::Online)
+        speech_ = Speech::None;
     for (auto* action : {muted_, deafened_})
         action->setEnabled(onServer);
     muted_->setChecked(muted);
@@ -74,13 +126,16 @@ void Tray::update() {
     stopSharing_->setVisible(sharing);
     stopCamera_->setVisible(camera);
 
-    // The task bar has colors of its own, so one that can be seen on light and dark.
-    static const QColor red{0xe5, 0x48, 0x4d};
-    icon_.setIcon(deafened  ? icon(QStringLiteral("headphones-off"), red)
-                  : muted   ? icon(QStringLiteral("microphone-off"), red)
-                  : sharing ? icon(QStringLiteral("screen"), red)
-                  : camera  ? icon(QStringLiteral("camera"), red)
-                            : QApplication::windowIcon());
+    auto symbol = deafened  ? icon(QStringLiteral("headphones-off"), kOff)
+                  : muted   ? icon(QStringLiteral("microphone-off"), kOff)
+                  : sharing ? icon(QStringLiteral("screen"), kOff)
+                  : camera  ? icon(QStringLiteral("camera"), kOff)
+                            : QApplication::windowIcon();
+    if (speech_ != Speech::None)
+        symbol = framed(symbol, speech_ == Speech::Whispering ? kWhispering : kSpeaking, sharing || camera);
+    // This is called for everything that happens on the server.
+    if (icon_.icon().cacheKey() != symbol.cacheKey())
+        icon_.setIcon(symbol);
     auto text = QStringLiteral("OpenSpeak");
     if (onServer)
         // Windows cuts off long ones, and what follows is more important.
@@ -91,13 +146,14 @@ void Tray::update() {
         text += u'\n' + tr("Sound and microphone are off");
     else if (muted)
         text += u'\n' + tr("Your microphone is off");
+    else if (speech_ != Speech::None)
+        text += u'\n' + (speech_ == Speech::Whispering ? tr("You are whispering") : tr("You are speaking"));
     if (sharing && camera)
         text += u'\n' + tr("Your screen and camera are shared");
     else if (sharing)
         text += u'\n' + tr("Your screen is shared");
     else if (camera)
         text += u'\n' + tr("Your camera is on");
-    // This is called for everything that happens on the server.
     if (icon_.toolTip() != text)
         icon_.setToolTip(text);
 }

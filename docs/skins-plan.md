@@ -1,6 +1,6 @@
 # Plan: Skins angleichen, Kanäle und Nutzer trennen, Tray zeigt das Sprechen
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 4 sind gebaut. Die Fehler sind mit dem echten
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 5 sind gebaut. Die Fehler sind mit dem echten
 Client nachgestellt. Die Bilder zeigen den echten Client, die Entwürfe darin sind Probefassungen
 außerhalb des Repos.
 
@@ -135,16 +135,17 @@ In allen Varianten steht rechts neu die Zahl der Leute im Kanal.
 - **C grünes Logo:** ruhig, bei 16 px aber leicht mit dem normalen Logo zu verwechseln.
 
 Regeln: Grün heißt, dass die anderen dich gerade hören. Ist Mikrofon oder Ton aus, bleibt das rote
-Symbol ohne Rahmen. Beim Flüstern ist der Rahmen violett wie in der Kanalliste.
+Symbol ohne Rahmen. Wen die Moderation stummgeschaltet hat oder wer im Kanal nicht sprechen darf,
+bekommt auch keinen. Beim Flüstern ist der Rahmen violett wie in der Kanalliste.
 
-- [ ] Die Prüfung „spricht gerade“ aus `main_window.cpp` (heute für AFK) in eine eigene Funktion
+- [x] Die Prüfung „spricht gerade“ aus `main_window.cpp` (heute für AFK) in eine eigene Funktion
       ziehen. Sie beachtet schon, dass bei Dauersenden erst ab der Schwelle gesprochen wird.
-- [ ] Alle 100 ms prüfen, solange man verbunden ist, auch bei geschlossenem Fenster. Der Rahmen bleibt
+- [x] Alle 100 ms prüfen, solange man verbunden ist, auch bei geschlossenem Fenster. Der Rahmen bleibt
       300 ms stehen, damit er zwischen Wörtern nicht flackert.
-- [ ] `Tray` bekommt `setSpeaking(...)`. Das Symbol wird nur gesetzt, wenn es sich ändert; heute
+- [x] `Tray` bekommt `setSpeaking(...)`. Das Symbol wird nur gesetzt, wenn es sich ändert; heute
       geschieht das bei jeder Meldung vom Server.
-- [ ] Hinweistext: „Du sprichst“ beziehungsweise „Du flüsterst“, auf Deutsch und Englisch.
-- [ ] Tests mit künstlichem Ton: sprechen, aufhören, stumm, flüstern, Dauersenden mit Stille, Teilen
+- [x] Hinweistext: „Du sprichst“ beziehungsweise „Du flüsterst“, auf Deutsch und Englisch.
+- [x] Tests mit künstlichem Ton: sprechen, aufhören, stumm, flüstern, Dauersenden mit Stille, Teilen
       und Sprechen, getrennt.
 
 **Fertig, wenn** die Tests grün sind und du es auf deinem PC gesehen hast. Windows 11 versteckt neue

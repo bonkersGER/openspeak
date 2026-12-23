@@ -213,13 +213,9 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     };
     connect(&updates_, &Updates::upToDate, this, checked);
     connect(&updates_, &Updates::available, this, checked);
-    away_.setBusy([this] {
-        // Whoever always sends is only speaking while there is something to hear.
-        const auto& engine = audio_.engine();
-        const bool speaks = engine.transmitting() && (settings_.gate.mode != TransmitMode::Continuous ||
-                                                      engine.microphoneDb() >= settings_.gate.thresholdDb);
-        return speaks || looksOn();
-    });
+    away_.setBusy([this] { return speaks() || looksOn(); });
+    speechTimer_.setInterval(100);
+    connect(&speechTimer_, &QTimer::timeout, this, [this] { tray_.setSpeech(speech()); });
     connect(&away_, &AwayDetector::changed, this, [this](bool away) {
         connection_.setAway(away);
         if (connection_.state() == Connection::State::Online)
@@ -1126,8 +1122,27 @@ void MainWindow::showUpdate(UpdateStep step, const QString& reason) {
     }
 }
 
+bool MainWindow::speaks() {
+    const auto& engine = audio_.engine();
+    return engine.transmitting() && (settings_.gate.mode != TransmitMode::Continuous ||
+                                     engine.microphoneDb() >= settings_.gate.thresholdDb);
+}
+
+Tray::Speech MainWindow::speech() {
+    const auto* self = connection_.self();
+    if (!self || self->silenced || !connection_.voiceReady() || !speaks())
+        return Tray::Speech::None;
+    if (audio_.engine().whispering())
+        return Tray::Speech::Whispering;
+    return connection_.can(permission::kSpeak, self->channelId) ? Tray::Speech::Speaking : Tray::Speech::None;
+}
+
 void MainWindow::showState() {
     const auto state = connection_.state();
+    if (state == Connection::State::Online)
+        speechTimer_.start();
+    else
+        speechTimer_.stop();
     // A server that worked goes to the top of the list.
     if (state == Connection::State::Online && !std::exchange(wasOnline_, true)) {
         settings_.remember(settings_.server);

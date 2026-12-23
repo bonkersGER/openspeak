@@ -203,6 +203,34 @@ struct Paster : MessageInput {
     using MessageInput::insertFromMimeData;
 };
 
+constexpr QColor kGreen{0x3d, 0xe0, 0x8a}, kViolet{0xa9, 0x7d, 0xff};
+
+/// The color of the frame around the icon in the notification area; none if it has no frame.
+QColor frameOf(const Tray& tray) {
+    const auto image = tray.currentIcon().pixmap(QSize{32, 32}, 1.0).toImage();
+    const auto edge = image.isNull() ? QColor{} : image.pixelColor(16, 1);
+    return edge == kGreen || edge == kViolet ? edge : QColor{};
+}
+
+/// Saves it in the sizes that Windows uses, on a light and a dark task bar.
+void trayPicture(const Tray& tray, const char* name) {
+    const auto folder = qEnvironmentVariable("OPENSPEAK_SCREENSHOTS");
+    if (folder.isEmpty())
+        return;
+    QPixmap sheet{200, 80};
+    QPainter painter{&sheet};
+    painter.fillRect(0, 0, 200, 40, QColor{0xee, 0xf1, 0xf5});
+    painter.fillRect(0, 40, 200, 40, QColor{0x1c, 0x1c, 0x1c});
+    int x = 10;
+    for (const int size : {16, 20, 24, 32}) {
+        for (const int y : {4, 44})
+            painter.drawPixmap(x, y, tray.currentIcon().pixmap(QSize{size, size}, 1.0));
+        x += size + 16;
+    }
+    painter.end();
+    sheet.save(QDir{folder}.filePath(QStringLiteral("tray-%1.png").arg(QLatin1StringView{name})));
+}
+
 struct Window : MainWindow {
     Window() : MainWindow{false} {
         // Each window is somebody else, with a profile of their own.
@@ -230,6 +258,16 @@ struct Window : MainWindow {
         get<QPushButton>("connect")->click();
     }
     QString error() { return get<QLabel>("error")->text(); }
+    /// Sound for the microphone, in blocks of 10 ms.
+    void speak(float volume, int blocks) {
+        std::vector<float> block(kSampleRate / 100);
+        for (int i = 0; i < blocks; ++i) {
+            for (std::size_t s = 0; s < block.size(); ++s)
+                block[s] = s / 50 % 2 == 0 ? volume : -volume;
+            audio().engine().capture(block);
+            QTest::qWait(10);
+        }
+    }
     QTreeWidgetItem* item(const QString& text) {
         const auto found = get<QTreeWidget>("tree")->findItems(text, Qt::MatchExactly | Qt::MatchRecursive);
         return found.isEmpty() ? nullptr : found.first();
@@ -725,6 +763,88 @@ private Q_SLOTS:
         QVERIFY(!w.connection().cameraOn() && !w.cameraCapture().running());
         QVERIFY(!stopCamera->isVisible());
         QCOMPARE(w.tray().toolTip(), before);
+    }
+
+    void trayShowsThatOneSpeaks() {
+        QApplication::setWindowIcon(QIcon{QStringLiteral(":/icons/openspeak.svg")});
+        // Always sends, which is no speaking as long as nothing is said.
+        auto settings = Settings::load();
+        settings.gate.mode = TransmitMode::Continuous;
+        settings.processing = {false, false, false};
+        settings.save();
+        Window a, b;
+        a.login(port_, QStringLiteral("Anna"));
+        b.login(port_, QStringLiteral("Ben"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.connection().voiceReady() && a.item(QStringLiteral("Ben")), 10000);
+        auto& tray = a.tray();
+        const auto idle = tray.currentIcon().cacheKey();
+        const auto quiet = tray.toolTip();
+        a.hide();  // That is when one needs it.
+
+        a.speak(0, 30);
+        QVERIFY(a.audio().engine().transmitting());
+        QCOMPARE(frameOf(tray), QColor{});
+        a.speak(0.3f, 30);
+        QCOMPARE(frameOf(tray), kGreen);
+        QVERIFY(tray.toolTip().startsWith(quiet) && tray.toolTip().contains(QStringLiteral("You are speaking")));
+        trayPicture(tray, "speaking");
+        // Not a change for the task bar whenever something happens on the server.
+        const auto shown = tray.currentIcon().cacheKey();
+        Q_EMIT a.connection().serverChanged();
+        QCOMPARE(tray.currentIcon().cacheKey(), shown);
+        // A pause between two words is none, but the end is.
+        tray.setSpeech(Tray::Speech::None);
+        QCOMPARE(frameOf(tray), kGreen);
+        QTRY_COMPARE(frameOf(tray), QColor{});
+        QCOMPARE(tray.currentIcon().cacheKey(), idle);
+        QCOMPARE(tray.toolTip(), quiet);
+
+        // Together with what is shared, which stays to be seen.
+        a.connection().startSharing({});
+        const auto sharing = tray.currentIcon().cacheKey();
+        QCOMPARE(frameOf(tray), QColor{});
+        a.speak(0.3f, 30);
+        QCOMPARE(frameOf(tray), kGreen);
+        QVERIFY(tray.currentIcon().cacheKey() != shown && tray.currentIcon().cacheKey() != sharing);
+        trayPicture(tray, "speaking-sharing");
+        a.connection().stopSharing();
+        QCOMPARE(tray.currentIcon().cacheKey(), shown);
+
+        // Off is off at once, whatever one says.
+        a.connection().setMuted(true);
+        QCOMPARE(frameOf(tray), QColor{});
+        a.speak(0.3f, 30);
+        QCOMPARE(frameOf(tray), QColor{});
+        trayPicture(tray, "muted");
+        a.connection().setMuted(false);
+        a.speak(0.3f, 30);
+        QCOMPARE(frameOf(tray), kGreen);
+        a.connection().setDeafened(true);
+        QCOMPARE(frameOf(tray), QColor{});
+        a.connection().setDeafened(false);
+
+        // Not everybody in the channel hears a whisper, and nobody one without a listener.
+        a.show();
+        a.connection().setWhisperToUser(b.connection().server().ownSessionId, true);
+        QTest::mousePress(a.get<QPushButton>("whisper"), Qt::LeftButton);
+        a.speak(0.3f, 80);
+        QCOMPARE(frameOf(tray), kViolet);
+        QVERIFY(tray.toolTip().contains(QStringLiteral("You are whispering")));
+        trayPicture(tray, "whispering");
+        b.connection().close();
+        QTRY_VERIFY(a.connection().whisperUsers().empty());
+        a.speak(0.3f, 80);
+        QCOMPARE(frameOf(tray), QColor{});
+        QTest::mouseRelease(a.get<QPushButton>("whisper"), Qt::LeftButton);
+
+        a.speak(0.3f, 80);
+        QCOMPARE(frameOf(tray), kGreen);
+        a.connection().close();
+        QCOMPARE(frameOf(tray), QColor{});
+        a.speak(0.3f, 30);
+        QCOMPARE(tray.currentIcon().cacheKey(), idle);
+        QVERIFY(!tray.toolTip().contains(QStringLiteral("speaking")));
+        QApplication::setWindowIcon({});
     }
 
     void closingQuitsByDefault() {
@@ -4083,6 +4203,21 @@ private Q_SLOTS:
         chef.connection().move(who(chef, "Gast"), 2);
         QTRY_COMPARE(who(chef, "Gast").channelId, 2u);
 
+        // The icon in the notification area says that others hear Anna only while they do.
+        anna.audio().engine().setGate({.mode = TransmitMode::Continuous});
+        anna.audio().engine().setProcessing({false, false, false});
+        anna.speak(0.3f, 30);
+        QCOMPARE(frameOf(anna.tray()), kGreen);
+        chef.connection().muteUser(who(chef, "Anna"), true);
+        QTRY_VERIFY(anna.connection().self()->silenced);
+        anna.speak(0.3f, 60);
+        QVERIFY(anna.audio().engine().transmitting());
+        QCOMPARE(frameOf(anna.tray()), QColor{});
+        chef.connection().muteUser(who(chef, "Anna"), false);
+        QTRY_VERIFY(!anna.connection().self()->silenced);
+        anna.speak(0.3f, 30);
+        QCOMPARE(frameOf(anna.tray()), kGreen);
+
         // A channel only some may enter, and one where only some may speak.
         std::uint32_t games = 0;
         for (const auto& [id, channel] : chef.connection().server().channels)
@@ -4097,6 +4232,9 @@ private Q_SLOTS:
         QCOMPARE(anna.menu(QStringLiteral("Spiele")).size(), 2);
         QTest::qWait(100);
         picture(anna, QStringLiteral("9-permissions"));
+        anna.speak(0.3f, 60);
+        QVERIFY(anna.audio().engine().transmitting());
+        QCOMPARE(frameOf(anna.tray()), QColor{});
 
         // Everybody sees who is an administrator.
         const auto badges = [](Window& w, const char* name) {
