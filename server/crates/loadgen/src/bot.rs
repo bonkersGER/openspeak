@@ -469,7 +469,7 @@ impl Connection {
             return Ok(());
         }
         self.moving(bot);
-        self.ws.send(Message::text(encode(&ClientMessage::Join { channel_id: channel }))).await?;
+        self.ws.send(Message::text(encode(&ClientMessage::join(channel)))).await?;
         Ok(())
     }
 

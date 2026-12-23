@@ -154,6 +154,10 @@ pub enum ClientMessage {
     },
     Join {
         channel_id: ChannelId,
+        /// Of the channel, or the one around it that needs it. Once is enough for as long as the
+        /// connection lasts and the password stays the same.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
     },
     /// SDP offer for the one media session of this connection.
     MediaOffer {
@@ -537,6 +541,10 @@ pub struct Channel {
     /// Names its picture: the SHA-256 of the file in hexadecimal. See `GetChannelIcons`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// A password leads into it, for those who may not join otherwise: its own, or that of the
+    /// channel around it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub password: bool,
 }
 
 /// A STUN server, and a TURN relay if `username` is given. Credentials expire after some hours.
@@ -628,6 +636,8 @@ pub enum ErrorCode {
     Flooding,
     /// The user changed the channel too often in a short time and stays where they are.
     TooManyChannelChanges,
+    /// Only after `Join`: the channel needs a password, and there was none or a wrong one.
+    ChannelPassword,
     Kicked,
     Banned,
     PermissionDenied,
@@ -676,6 +686,13 @@ pub fn decode<T: DeserializeOwned>(text: &str) -> Result<T, DecodeError> {
     Ok(serde_json::from_str(text)?)
 }
 
+impl ClientMessage {
+    /// To a channel that needs no password.
+    pub fn join(channel_id: ChannelId) -> Self {
+        Self::Join { channel_id, password: None }
+    }
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -686,9 +703,21 @@ mod tests {
 
     #[test]
     fn wire_format_is_stable() {
-        let text = encode(&ClientMessage::Join { channel_id: 3 });
+        let text = encode(&ClientMessage::join(3));
         assert_eq!(text, r#"{"v":2,"type":"join","data":{"channel_id":3}}"#);
-        assert_eq!(decode::<ClientMessage>(&text).unwrap(), ClientMessage::Join { channel_id: 3 });
+        assert_eq!(decode::<ClientMessage>(&text).unwrap(), ClientMessage::join(3));
+    }
+
+    #[test]
+    fn a_password_is_only_there_if_needed() {
+        let join = ClientMessage::Join { channel_id: 3, password: Some("abc".into()) };
+        let text = encode(&join);
+        assert_eq!(text, r#"{"v":2,"type":"join","data":{"channel_id":3,"password":"abc"}}"#);
+        assert_eq!(decode::<ClientMessage>(&text).unwrap(), join);
+        // Servers from before there were any do not say so.
+        let channel: Channel = serde_json::from_str(r#"{"id":1,"name":"Lobby"}"#).unwrap();
+        assert!(!channel.password);
+        assert!(!serde_json::to_string(&channel).unwrap().contains("password"));
     }
 
     #[test]

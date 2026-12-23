@@ -58,6 +58,8 @@ pub enum Entrance {
     /// To the web interface.
     Web,
     Bot,
+    /// Into a channel with its password.
+    Channel,
 }
 
 /// When the first failure within the window was and how many there are, by way in and address.
@@ -825,20 +827,61 @@ impl Server {
         Ok(())
     }
 
-    /// Moves somebody to another channel. Recorded unless it is the own person.
+    /// Lets somebody into a channel, with its password if they need that. Afterwards they need it
+    /// no more, until it changes or the connection ends.
+    pub async fn join(
+        &self,
+        id: SessionId,
+        channel_id: ChannelId,
+        password: Option<&str>,
+    ) -> Result<(), Refusal> {
+        // Trying without one is how old clients find out that they need one.
+        if let Some(password) = password.filter(|p| !p.is_empty())
+            && let Some((lock, hash)) = self.hub.lock_on(id, channel_id)
+        {
+            self.check_channel_password(id, lock, password, &hash).await?;
+            self.hub.open(id, lock, hash);
+        }
+        // Looks at everything again, as it may have changed in the meantime.
+        self.hub.join(id, channel_id)
+    }
+
+    async fn check_channel_password(
+        &self,
+        id: SessionId,
+        channel_id: ChannelId,
+        password: &str,
+        hash: &str,
+    ) -> Result<(), Refusal> {
+        let ip = self.hub.person(id)?.ip;
+        self.check_attempts(Entrance::Channel, ip)?;
+        // Counted in advance, as for accounts.
+        self.count_failure(Entrance::Channel, ip);
+        if !password::verify(password, Some(hash.to_owned())).await {
+            warn!(session = id, channel_id, %ip, "wrong password for a channel");
+            return Err(refuse(ErrorCode::ChannelPassword, "wrong password for this channel"));
+        }
+        self.forgive(Entrance::Channel, ip);
+        Ok(())
+    }
+
+    /// Moves somebody to another channel, for an account or its connection `by`. Recorded unless
+    /// it is the own person.
     pub async fn move_as(
         &self,
         actor: Actor,
+        by: Option<SessionId>,
         id: SessionId,
         channel_id: ChannelId,
     ) -> Result<(), Refusal> {
-        let by = match actor {
+        let account = match actor {
             Actor::Account(account) => Some(account),
             Actor::Console | Actor::Guest => None,
         };
+        let by = hub::Mover { account, session: by };
         if let Some(moved) = self.hub.check_move(by, id, channel_id)? {
-            let hub::Move { name, account_id, from, to, from_place, to_place } = moved;
-            let change = Change::Move { name, account_id, from, to, from_place, to_place };
+            let hub::Move { name, account_id, from, to, from_place, to_place, opened } = moved;
+            let change = Change::Move { name, account_id, from, to, from_place, to_place, opened };
             self.moderate(actor, change).await?;
             info!(session = id, ?actor, channel_id, "moved");
         }
@@ -933,8 +976,15 @@ impl Server {
             if failures.get(&(entrance, key)).is_some_and(|(since, count)| {
                 *count >= MAX_FAILURES * share && since.elapsed() < FAILURE_WINDOW
             }) {
-                let message = "too many failed logins, wait a minute";
-                return Err(refuse(ErrorCode::TooManyAttempts, message));
+                return Err(match entrance {
+                    Entrance::Channel => refuse(
+                        ErrorCode::TooManyAttempts,
+                        "too many wrong passwords, wait a minute",
+                    ),
+                    _ => {
+                        refuse(ErrorCode::TooManyAttempts, "too many failed logins, wait a minute")
+                    }
+                });
             }
         }
         Ok(())

@@ -315,7 +315,7 @@ async fn edit_server(
             user.read(&server, &[Permission::ManageServer], |_| ())?;
             let hash = match password.as_str() {
                 "" => None,
-                password => Some(password::hash_for_server(password).await?),
+                password => Some(password::hash_shared(password).await?),
             };
             user.change(&server, Change::SetServerPassword { hash }).await
         }
@@ -412,7 +412,7 @@ async fn move_session(
     Path(session_id): Path<SessionId>,
     Body(MoveTo { channel_id }): Body<MoveTo>,
 ) -> Result<StatusCode> {
-    server.move_as(Actor::Account(account), session_id, channel_id).await?;
+    server.move_as(Actor::Account(account), None, session_id, channel_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -901,6 +901,7 @@ async fn channels(State(server): Shared, user: User) -> Json<Value> {
                 "name": c.name,
                 "inherit": c.inherit,
                 "restricted": c.restricted,
+                "password": c.password_hash.is_some(),
                 "afk": c.afk,
                 "parent_id": c.parent,
                 "icon": c.icon,
@@ -959,6 +960,8 @@ struct NewAccess {
     /// Those that get into a restricted channel, all others lose it.
     #[serde(default)]
     groups: BTreeSet<GroupId>,
+    /// Lets others into a restricted channel. Empty for none, missing to keep it.
+    password: Option<String>,
 }
 
 /// All at once, so that the channel is not open in between.
@@ -966,9 +969,15 @@ async fn set_channel_access(
     State(server): Shared,
     user: User,
     Path(channel_id): Path<ChannelId>,
-    Body(NewAccess { access, groups }): Body<NewAccess>,
+    Body(NewAccess { access, groups, password }): Body<NewAccess>,
 ) -> Result<StatusCode> {
-    user.change(&server, Change::SetAccess { channel_id, access, groups }).await
+    // Hashing takes a while, which is not for everybody to ask for.
+    user.read(&server, &[Permission::ManagePermissions], |_| ())?;
+    let password = match password.as_deref() {
+        None | Some("") => password,
+        Some(new) => Some(password::hash_shared(new).await?),
+    };
+    user.change(&server, Change::SetAccess { channel_id, access, groups, password }).await
 }
 
 async fn delete_channel(

@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -454,6 +455,7 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
                     for name in ("Dice", "Greeter", "Radio", "Music")}
         cls.keys["Guard"] = cls.server_command(
             "account", "bot", "Guard", "--group", "Moderator").strip().splitlines()[-1]
+        cls.server_command("account", "add", "Boss", "--group", "Admin", answer="correct horse\n")
         cls.port = free_port()
         cls.server = None
 
@@ -463,9 +465,9 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
     @classmethod
-    def server_command(cls, *arguments: str) -> str:
+    def server_command(cls, *arguments: str, answer: str = "") -> str:
         return subprocess.run([PROGRAM, "--database-url", cls.database_url, *arguments],
-                              check=True, capture_output=True, text=True).stdout
+                              check=True, capture_output=True, text=True, input=answer).stdout
 
     @classmethod
     def start_server(cls):
@@ -564,6 +566,39 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(error["code"], "kicked")
             if reason:
                 self.assertIn(reason, error["message"])
+
+    async def test_enters_channels_with_their_password(self):
+        login = self.api("POST", "/login", {"name": "Boss", "password": "correct horse"})
+        channel = self.api("POST", "/channels", {"name": "Clan"}, login["token"])["id"]
+        self.api("PUT", f"/channels/{channel}/access",
+                 {"access": "restricted", "password": "sesame"}, login["token"])
+
+        bot = await self.started(self.example("dice", self.keys["Dice"]))
+        self.assertTrue(bot.channels[channel].password)
+        lobby = bot.me.channel_id
+        self.assertFalse(bot.channels[lobby].password)
+        moved = asyncio.Queue()
+
+        @bot.on_move
+        async def follow(user, _old):
+            await moved.put(user.channel_id)
+
+        with self.assertLogs("openspeak_bot", "WARNING") as told:
+            await bot.join(channel)
+            await bot.join(channel, "sesame")
+            self.assertEqual(await asyncio.wait_for(moved.get(), 10), channel)
+        self.assertIn("channel_password", " ".join(told.output))
+        # Once is enough.
+        for place in (lobby, channel):
+            await bot.join(place)
+            self.assertEqual(await asyncio.wait_for(moved.get(), 10), place)
+
+    def api(self, method: str, path: str, body: dict, token: str = "") -> dict:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/v1{path}", json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}, method=method)
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return json.loads(answer.read() or b"{}")
 
     async def test_connects_again_and_paces_messages(self):
         connections = []

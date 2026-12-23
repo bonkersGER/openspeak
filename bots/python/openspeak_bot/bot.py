@@ -108,6 +108,8 @@ class Channel:
     parent_id: int | None = None
     temporary: bool = False
     afk: bool = False
+    password: bool = False
+    """Whether a password leads into it, for those who may not join otherwise."""
 
     @classmethod
     def _of(cls, data: dict[str, Any]) -> Channel:
@@ -117,6 +119,7 @@ class Channel:
             parent_id=data.get("parent_id"),
             temporary=data.get("temporary", False),
             afk=data.get("afk", False),
+            password=data.get("password", False),
         )
 
 
@@ -295,8 +298,11 @@ class Bot:
     async def send_private(self, session_id: int, text: str) -> None:
         await self._send("send_private_message", session_id=session_id, text=text)
 
-    async def join(self, channel_id: int) -> None:
-        await self._send("join", channel_id=channel_id)
+    async def join(self, channel_id: int, password: str | None = None) -> None:
+        """Goes into a channel. Once the password of one is given, the server remembers it until the
+        connection ends or the password changes."""
+        given = {} if password is None else {"password": password}
+        await self._send("join", channel_id=channel_id, **given)
 
     async def move(self, session_id: int, channel_id: int) -> None:
         await self._send("move_user", session_id=session_id, channel_id=channel_id)

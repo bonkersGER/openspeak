@@ -69,6 +69,8 @@ bot.run()
   `bot.channel_named()`, `bot.user_named()` and `bot.users_in()`.
 - **What it can do**: `send()`, `send_private()`, `join()`, `move()` and `kick()`. The library
   paces messages so that the server does not refuse them.
+- **Channels with a password**: `bot.join(channel_id, "the password")`. `channel.password` tells
+  whether one leads in. Better, give the bot a group that may join, as it then needs none.
 - **Connection**: when it is lost, the bot connects again by itself, waiting longer each time up
   to a minute. It stops with `BotError` if its key is refused, or if it is kicked or banned.
 

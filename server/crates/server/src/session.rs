@@ -255,7 +255,9 @@ async fn handle(message: ClientMessage, server: &Server, id: SessionId) -> Resul
         }
         // Answered by the caller.
         ClientMessage::Ping { .. } | ClientMessage::GetChannelIcons { .. } => Ok(()),
-        ClientMessage::Join { channel_id } => server.hub.join(id, channel_id),
+        ClientMessage::Join { channel_id, password } => {
+            server.join(id, channel_id, password.as_deref()).await
+        }
         ClientMessage::SetState { muted, deafened, away } => {
             server.hub.set_state(id, muted, deafened, away);
             Ok(())
@@ -289,7 +291,7 @@ async fn handle(message: ClientMessage, server: &Server, id: SessionId) -> Resul
         }
         ClientMessage::DeleteChannel { channel_id } => server.delete_channel(id, channel_id).await,
         ClientMessage::MoveUser { session_id, channel_id } => {
-            server.move_as(server.actor_of(id)?, session_id, channel_id).await
+            server.move_as(server.actor_of(id)?, Some(id), session_id, channel_id).await
         }
         ClientMessage::Kick { session_id, reason } => server.kick(id, session_id, &reason).await,
         ClientMessage::MuteUser { session_id, muted } => {

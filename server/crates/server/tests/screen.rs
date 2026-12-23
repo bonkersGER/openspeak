@@ -284,7 +284,7 @@ async fn screens_stay_in_the_channel_they_were_shared_in() {
     // Going elsewhere ends sharing, wherever the viewers are.
     watch(&mut b, Some(a.id)).await;
     assert_eq!(watchers(&mut a).await, [b.id]);
-    a.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    a.ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(next_sharing(&mut a).await, (a.id, false));
     b.join(TALK).await;
     assert_eq!(show(&mut a, true, b"four", [&mut b]).await, [vec![]]);
@@ -293,7 +293,7 @@ async fn screens_stay_in_the_channel_they_were_shared_in() {
     share(&mut a, true).await;
     watch(&mut b, Some(a.id)).await;
     assert_eq!(watchers(&mut a).await, [b.id]);
-    b.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    b.ws.send(&ClientMessage::join(TALK)).await;
     drop(b);
     assert!(watchers(&mut a).await.is_empty());
 }

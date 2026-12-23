@@ -2,14 +2,15 @@
 // own `Conn` and the constants for what is written differently.
 
 /// Id, name, whether it inherits, whether it is restricted, parent, whether it is for those who are
-/// away, icon.
-type ChannelRow = (i32, String, bool, bool, Option<i32>, bool, Option<String>);
+/// away, icon, hash of the password.
+type ChannelRow = (i32, String, bool, bool, Option<i32>, bool, Option<String>, Option<String>);
 
 pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
-    let channels: Vec<ChannelRow> =
-        sqlx::query_as("SELECT id, name, inherit, restricted, parent_id, afk, icon FROM channel")
-            .fetch_all(&mut *db)
-            .await?;
+    let channels: Vec<ChannelRow> = sqlx::query_as(
+        "SELECT id, name, inherit, restricted, parent_id, afk, icon, password_hash FROM channel",
+    )
+    .fetch_all(&mut *db)
+    .await?;
     let groups: Vec<(i32, String, Option<String>)> =
         sqlx::query_as("SELECT id, name, icon FROM user_group").fetch_all(&mut *db).await?;
     type AccountRow =
@@ -82,9 +83,17 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
     Ok(Access {
         channels: channels
             .into_iter()
-            .map(|(id, name, inherit, restricted, parent, afk, icon)| {
-                let parent = parent.map(i32::cast_unsigned);
-                (id.cast_unsigned(), StoredChannel { name, inherit, restricted, parent, afk, icon })
+            .map(|(id, name, inherit, restricted, parent, afk, icon, password_hash)| {
+                let channel = StoredChannel {
+                    name,
+                    inherit,
+                    restricted,
+                    parent: parent.map(i32::cast_unsigned),
+                    afk,
+                    icon,
+                    password_hash,
+                };
+                (id.cast_unsigned(), channel)
             })
             .collect(),
         group_icons: groups
@@ -398,11 +407,14 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(name)
         }
         Change::SetInherit { channel_id, inherit } => {
-            sqlx::query("UPDATE channel SET inherit = $2, restricted = FALSE WHERE id = $1")
-                .bind(channel_id.cast_signed())
-                .bind(inherit)
+            sqlx::query(
+                "UPDATE channel SET inherit = $2, restricted = FALSE, password_hash = NULL
+                 WHERE id = $1",
+            )
+            .bind(channel_id.cast_signed())
+            .bind(inherit)
         }
-        Change::SetAccess { channel_id, access, groups } => {
+        Change::SetAccess { channel_id, access, groups, password } => {
             let channel = channel_id.cast_signed();
             sqlx::query("UPDATE channel SET inherit = $2, restricted = $3 WHERE id = $1")
                 .bind(channel)
@@ -410,6 +422,17 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(*access == ChannelAccess::Restricted)
                 .execute(&mut *db)
                 .await?;
+            let password = match access {
+                ChannelAccess::Restricted => password.as_deref(),
+                ChannelAccess::Open | ChannelAccess::Private => Some(""),
+            };
+            if let Some(hash) = password {
+                sqlx::query("UPDATE channel SET password_hash = $2 WHERE id = $1")
+                    .bind(channel)
+                    .bind(Some(hash).filter(|hash| !hash.is_empty()))
+                    .execute(&mut *db)
+                    .await?;
+            }
             if *access != ChannelAccess::Restricted {
                 return Ok(None);
             }
@@ -803,7 +826,8 @@ pub(super) async fn backup(db: &mut Conn) -> Result<Backup, sqlx::Error> {
         .into_iter()
         .collect();
     let channels: Vec<ChannelRow> = sqlx::query_as(
-        "SELECT id, name, inherit, restricted, parent_id, afk, icon FROM channel ORDER BY id",
+        "SELECT id, name, inherit, restricted, parent_id, afk, icon, password_hash
+         FROM channel ORDER BY id",
     )
     .fetch_all(&mut *db)
     .await?;
@@ -864,11 +888,12 @@ pub(super) async fn backup(db: &mut Conn) -> Result<Backup, sqlx::Error> {
             .collect(),
         channels: channels
             .into_iter()
-            .map(|(id, name, inherit, restricted, parent_id, afk, icon)| BackupChannel {
+            .map(|(id, name, inherit, restricted, parent_id, afk, icon, password_hash)| BackupChannel {
                 id,
                 name,
                 inherit,
                 restricted,
+                password_hash,
                 parent_id,
                 afk,
                 icon: encode_bytes(icon.and_then(|hash| icons.get(&hash).cloned())),
@@ -1001,6 +1026,7 @@ pub(super) async fn restore(
             .bind(&c.name)
             .bind(c.inherit)
             .bind(c.restricted)
+            .bind(&c.password_hash)
             .bind(c.afk)
             .execute(&mut *db)
             .await?;

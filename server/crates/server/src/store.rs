@@ -22,8 +22,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 use sqlx::types::Json;
 
 use crate::access::{
-    Access, Account, Ban, ChannelAccess, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, Rule,
-    StoredChannel, Subject, ip_key,
+    Access, Account, Ban, ChannelAccess, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Opened, Rate,
+    Rule, StoredChannel, Subject, Visitor, ip_key,
 };
 use crate::icon;
 use crate::refusal::{DENIED, NOT_FOUND, Refusal, refuse};
@@ -150,6 +150,9 @@ pub struct BackupChannel {
     /// Missing in backups from before channels could be restricted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restricted: bool,
+    /// Missing without a password. Only restricted channels have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_hash: Option<String>,
     pub parent_id: Option<i32>,
     pub afk: bool,
     /// A PNG; missing in backups from before channels had icons.
@@ -194,6 +197,10 @@ fn is_some<S: serde::Serializer>(value: &Option<Vec<u8>>, to: S) -> Result<S::Ok
 
 fn is_set<S: serde::Serializer>(value: &Option<String>, to: S) -> Result<S::Ok, S::Error> {
     to.serialize_bool(value.is_some())
+}
+
+fn is_filled<S: serde::Serializer>(value: &Option<String>, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_bool(value.as_ref().is_some_and(|v| !v.is_empty()))
 }
 
 fn encode_bytes(bytes: Option<Vec<u8>>) -> Option<String> {
@@ -326,6 +333,10 @@ pub enum Change {
         channel_id: ChannelId,
         access: ChannelAccess,
         groups: BTreeSet<GroupId>,
+        /// The hash of a new password for a restricted channel. Empty for none, missing to keep
+        /// what is there. The audit log only tells whether there is one now.
+        #[serde(skip_serializing_if = "Option::is_none", serialize_with = "is_filled")]
+        password: Option<String>,
     },
     /// Makes it the channel for users who are away, instead of the previous one.
     SetAfk {
@@ -389,6 +400,9 @@ pub enum Change {
         from_place: Option<ChannelId>,
         #[serde(skip)]
         to_place: Option<ChannelId>,
+        /// The channels the mover has opened with a password.
+        #[serde(skip)]
+        opened: Opened,
     },
     SetServerName {
         name: String,
@@ -979,8 +993,9 @@ mod pg {
             password_version, disabled, created_at, bot, key_hash, public_key, last_seen)
         OVERRIDING SYSTEM VALUE
         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), $8, $9, $10, to_timestamp($11))";
-    const RESTORE_CHANNEL: &str = "INSERT INTO channel (id, name, inherit, restricted, afk)
-        OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5)";
+    const RESTORE_CHANNEL: &str = "INSERT INTO channel (id, name, inherit, restricted,
+            password_hash, afk)
+        OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6)";
     const RESTORE_BAN: &str = "INSERT INTO ban (id, name, account_id, ip, reason, created_at,
             expires_at)
         OVERRIDING SYSTEM VALUE
@@ -1032,8 +1047,9 @@ mod lite {
     const RESTORE_ACCOUNT: &str = "INSERT INTO account (id, name, name_key, password_hash,
             password_version, disabled, created_at, bot, key_hash, public_key, last_seen)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
-    const RESTORE_CHANNEL: &str =
-        "INSERT INTO channel (id, name, inherit, restricted, afk) VALUES ($1, $2, $3, $4, $5)";
+    const RESTORE_CHANNEL: &str = "INSERT INTO channel (id, name, inherit, restricted,
+            password_hash, afk)
+        VALUES ($1, $2, $3, $4, $5, $6)";
     const RESTORE_BAN: &str = "INSERT INTO ban (id, name, account_id, ip, reason, created_at,
             expires_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)";
@@ -1149,7 +1165,7 @@ fn check(change: &Change, access: &Access) -> Result<(), Refusal> {
         Change::SetMessageRate { rate } | Change::SetChannelRate { rate } if !rate.valid() => {
             invalid("at most 1000 in 1 to 3600 seconds, or 0 for no limit")
         }
-        Change::SetAccess { channel_id, access: chosen, groups } => {
+        Change::SetAccess { channel_id, access: chosen, groups, password } => {
             let restricted = *chosen == ChannelAccess::Restricted;
             if !access.channels.contains_key(channel_id)
                 || !groups.iter().all(|id| access.groups.contains_key(id))
@@ -1159,6 +1175,8 @@ fn check(change: &Change, access: &Access) -> Result<(), Refusal> {
                 invalid("users arrive in the first channel, so it cannot be restricted")
             } else if !restricted && !groups.is_empty() {
                 invalid("only restricted channels are opened for groups")
+            } else if !restricted && password.as_ref().is_some_and(|p| !p.is_empty()) {
+                invalid("only restricted channels have a password")
             } else {
                 Ok(())
             }
@@ -1289,8 +1307,9 @@ pub(crate) fn allowed(actor: Actor, change: &Change, access: &Access) -> bool {
         Change::Unban { .. } => can(Ban),
         Change::Kick { account_id, .. } => can(Kick) && outranks(*account_id),
         Change::Mute { account_id, .. } => can(MuteUsers) && outranks(*account_id),
-        Change::Move { account_id: target, from_place, to_place, .. } => {
-            access.may_move(account, *target, *from_place, *to_place)
+        Change::Move { account_id: target, from_place, to_place, opened, .. } => {
+            let by = Visitor { account, opened: Some(opened) };
+            access.may_move(by, *target, *from_place, *to_place)
         }
         Change::SetServerName { .. }
         | Change::SetServerPassword { .. }

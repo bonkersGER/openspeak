@@ -409,7 +409,7 @@ impl Client {
     }
 
     pub async fn join(&mut self, channel_id: u32) {
-        self.ws.send(&ClientMessage::Join { channel_id }).await;
+        self.ws.send(&ClientMessage::join(channel_id)).await;
         self.await_own(|m| matches!(m, ServerMessage::UserMoved { .. })).await;
     }
 
@@ -428,7 +428,7 @@ impl Client {
         let (session_ids, channel_ids) = (session_ids.to_vec(), channel_ids.to_vec());
         self.ws.send(&ClientMessage::SetWhisper { id, session_ids, channel_ids }).await;
         // Asking for something impossible: the error comes after everything else.
-        self.ws.send(&ClientMessage::Join { channel_id: 99 }).await;
+        self.ws.send(&ClientMessage::join(99)).await;
         let first = self.ws.error().await;
         if first == ErrorCode::UnknownChannel {
             return None;

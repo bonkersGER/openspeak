@@ -44,7 +44,7 @@ Losing the media connection ends the session as well.
 | Type | Data | Meaning |
 |---|---|---|
 | `hello` | `nickname`, `password`, and `identity` or `account_password` or `bot_key`; `h264` if the client can show screens in H.264 | Log in with a profile, an account or as a bot, see [Profiles](#profiles) and [Bots](#bots) |
-| `join` | `channel_id` | Switch channel |
+| `join` | `channel_id`, optional `password` | Switch channel, see [Channels with a password](#channels-with-a-password) |
 | `set_state` | `muted`, `deafened`, `away` (optional) | Deafened implies not speaking. See [Away](#away) |
 | `media_offer` | `sdp`, optional `screen_sound_slots` | Once per connection. `screen_sound_slots` tells how many of the audio sections it receives in are for the sound of screens, see [Media](#media) |
 | `ping` | `id` | Answered at once with `pong`. Only for servers that say `ping` in `welcome` |
@@ -138,7 +138,8 @@ spaces become ordinary ones, so the nickname in `welcome` may differ from the on
 
 Channel: `id`, `name`, `temporary`, `parent_id` (the channel it is in, null on the top level; that
 one may come later in the list or disappear first), `afk` (where people who are away are moved
-to; true for at most one), `icon` (SHA-256 of its picture in hexadecimal; missing without one).
+to; true for at most one), `icon` (SHA-256 of its picture in hexadecimal; missing without one),
+`password` (true if a password leads into it, see [below](#channels-with-a-password); otherwise missing).
 Before a channel is removed, everybody in it is moved.
 
 `permissions` says what the receiver may do. It follows `welcome` and is repeated after changes.
@@ -152,7 +153,8 @@ Error codes: `unsupported_version`, `bad_message`, `not_authenticated`, `authent
 `invalid_nickname`, `nickname_in_use`, `server_full`, `unknown_channel`, `media_failed`,
 `account_required` (the nickname belongs to an account, a bot, a profile with groups or the server),
 `profile_required` (`hello` without `identity`, `account_password` or `bot_key`), `too_many_attempts`, `wrong_server` (the profile signed that it sees another server), `too_many_messages` (this text was not delivered), `flooding` (far too much of anything; the server closes the connection), `too_many_channel_changes` (`join` came too often;
-the user stays where they are), `kicked`, `banned`,
+the user stays where they are), `channel_password` (only after `join`: the channel needs a password,
+and there was none or a wrong one), `kicked`, `banned`,
 `permission_denied`, `invalid_request`, `name_taken`, `not_found`, `unavailable` (no database).
 After `kicked` and `banned` the server closes the connection, and clients must not reconnect on
 their own. Their `message` is the reason given by the moderator and may be empty.
@@ -171,6 +173,23 @@ With `unsupported_version` and `profile_required`, `error` also carries `client`
 OpenSpeak client that speaks this server's protocol, like `"0.1.1"`. A client reads it even when
 `v` is not its own, so it can say "this server needs OpenSpeak 0.1.1 or newer" and offer an update,
 or, if it is newer than that, that the server is the old one.
+
+## Channels with a password
+
+A channel with `password` lets in those who may join it anyway, such as members of its groups, and
+everybody else with its password. The password may belong to the channel around it: a channel that is
+not restricted itself is opened together with that.
+
+Clients ask for the password if `password` is true and `join` is missing in the `permissions` for the
+channel, and send it with `join`. If it is right, `permissions` follow, now with `join` and, for those
+who may move people, `move_users`; then comes the `user_moved`. From then on the connection needs
+the password no more, neither for this channel nor for those it opens, until it changes. Whoever is
+inside then stays, and needs the new one the next time. After connecting again, a client has to send
+the password again.
+
+Whoever may not join even with the password, because of a rule that denies it, gets
+`permission_denied`. After 10 wrong passwords within a minute, an address gets `too_many_attempts`
+until the minute is over; trying without one does not count.
 
 ## Text messages
 

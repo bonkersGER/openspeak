@@ -12,7 +12,7 @@ async fn set_away(client: &mut Client, away: bool) {
 /// Where the client has been moved to since the last call, in this order.
 async fn moves(client: &mut Client) -> Vec<u32> {
     // Asking for something impossible: the error comes after everything else.
-    client.ws.send(&ClientMessage::Join { channel_id: 99 }).await;
+    client.ws.send(&ClientMessage::join(99)).await;
     let me = client.id;
     let mut moves = vec![];
     client

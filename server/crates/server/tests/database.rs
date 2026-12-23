@@ -55,6 +55,9 @@ both!(
     moving_people_is_checked_and_recorded,
     whoever_gets_into_a_private_channel_moves_others_there,
     restricted_channels_are_for_some_groups,
+    passwords_open_channels_until_they_change,
+    whoever_knows_the_password_moves_others_there,
+    passwords_of_channels_cannot_be_guessed,
     changed_permissions_take_effect_at_once,
     nobody_can_raise_their_own_rights,
     subchannels_belong_to_the_channel_around_them,
@@ -474,7 +477,7 @@ async fn whoever_gets_into_a_private_channel_moves_others_there(kind: Kind) {
 
     // Administrators get in without any rule, even where nobody may.
     api.rule(json!({ "kind": "everyone" }), Some(TALK), "join", json!(false)).await;
-    admin.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    admin.ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(guest.recv_until(moved).await, (admin.id, TALK));
     admin.ws.send(&to(guest_id, LOBBY)).await;
     assert_eq!(guest.recv_until(moved).await, (guest_id, LOBBY));
@@ -503,7 +506,7 @@ async fn restricted_channels_are_for_some_groups(kind: Kind) {
         ServerMessage::Error { code, .. } => panic!("{code:?}"),
         _ => None,
     };
-    let join = |channel_id| ClientMessage::Join { channel_id };
+    let join = |channel_id| ClientMessage::join(channel_id);
     let path = format!("/channels/{TALK}/access");
     let only = |groups: &[&Value]| json!({ "access": "restricted", "groups": groups });
 
@@ -603,6 +606,284 @@ async fn restricted_channels_are_for_some_groups(kind: Kind) {
     db.drop().await;
 }
 
+fn with_password(channel_id: u32, password: &str) -> ClientMessage {
+    ClientMessage::Join { channel_id, password: Some(password.into()) }
+}
+
+/// The next move, unless something is refused before.
+fn next_move(message: ServerMessage) -> Option<(u32, u32)> {
+    match message {
+        ServerMessage::UserMoved { session_id, channel_id } => Some((session_id, channel_id)),
+        ServerMessage::Error { code, message, .. } => panic!("{code:?}: {message}"),
+        _ => None,
+    }
+}
+
+/// Lets everybody change channels as often as the test needs it.
+async fn without_channel_rate(api: &Api) {
+    api.ok("PATCH", "/server", json!({ "channel_rate": { "count": 0, "seconds": 1 } })).await;
+}
+
+async fn passwords_open_channels_until_they_change(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let id = account(&store, "Member", None).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    without_channel_rate(&api).await;
+    let clan = api.ok("POST", "/groups", json!({ "name": "Clan" })).await["id"].clone();
+    api.ok("PUT", &format!("/accounts/{id}/groups/{clan}"), Value::Null).await;
+    let den = json!({ "name": "Den", "parent_id": TALK });
+    let den = api.ok("POST", "/channels", den).await["id"].as_u64().unwrap();
+    let den = u32::try_from(den).unwrap();
+    let afk = api.ok("POST", "/channels", json!({ "name": "Away" })).await["id"].clone();
+    api.ok("PATCH", &format!("/channels/{afk}"), json!({ "afk": true })).await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    let path = format!("/channels/{TALK}/access");
+    let access = |password: &str| json!({ "access": "restricted", "password": password });
+
+    // A new password throws nobody out. Clients learn of it, also for what is inside.
+    guest.send(&ClientMessage::join(TALK)).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
+    api.ok("PUT", &path, access("sesame")).await;
+    for wanted in [TALK, den] {
+        let locked = |m| match m {
+            ServerMessage::ChannelChanged { channel } => Some((channel.id, channel.password)),
+            _ => None,
+        };
+        assert_eq!(guest.recv_until(locked).await, (wanted, true));
+    }
+    guest.send(&ClientMessage::join(LOBBY)).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, LOBBY));
+
+    // Coming back needs it, and once is enough. It also opens what is inside.
+    for wrong in [ClientMessage::join(TALK), with_password(TALK, ""), with_password(TALK, "Sesame")]
+    {
+        guest.send(&wrong).await;
+        assert_eq!(guest.error().await, ErrorCode::ChannelPassword, "{wrong:?}");
+    }
+    guest.send(&with_password(den, "sesame")).await;
+    let may_join = |m| match m {
+        ServerMessage::Permissions { channels, .. } => {
+            Some(channels.iter().all(|c| c.permissions.contains(&Permission::Join)))
+        }
+        ServerMessage::UserMoved { .. } => panic!("told too late what is allowed"),
+        _ => None,
+    };
+    while !guest.recv_until(may_join).await {}
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, den));
+    for channel in [LOBBY, TALK] {
+        guest.send(&ClientMessage::join(channel)).await;
+        assert_eq!(guest.recv_until(next_move).await, (guest_id, channel));
+    }
+    // So whoever was away comes back by themselves, and may make a channel inside.
+    let away = |away| ClientMessage::SetState { muted: false, deafened: false, away };
+    guest.send(&away(true)).await;
+    assert_eq!(json!(guest.recv_until(next_move).await.1), afk);
+    guest.send(&away(false)).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
+    let tent = ClientMessage::CreateChannel {
+        name: "Tent".into(),
+        temporary: true,
+        parent_id: Some(TALK),
+    };
+    guest.send(&tent).await;
+    let created = |m| match m {
+        ServerMessage::ChannelCreated { channel } => Some((channel.id, channel.password)),
+        _ => None,
+    };
+    let (tent, locked) = guest.recv_until(created).await;
+    assert!(locked);
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, tent));
+
+    // Others still need it, and members of a chosen group never do. The password is kept when only
+    // the groups change.
+    api.ok("PUT", &path, json!({ "access": "restricted", "groups": [clan] })).await;
+    let mut member = enter_quietly(server, "Member").await;
+    member.ws.send(&ClientMessage::join(TALK)).await;
+    assert_eq!(guest.recv_until(next_move).await, (member.id, TALK));
+    let mut other = Signaling::open(server).await;
+    let (other_id, _) = welcome_of(other.login("other", None).await);
+    other.send(&ClientMessage::join(tent)).await;
+    assert_eq!(other.error().await, ErrorCode::ChannelPassword);
+    other.send(&with_password(tent, "sesame")).await;
+    assert_eq!(other.recv_until(next_move).await, (other_id, tent));
+    assert_eq!(guest.recv_until(next_move).await, (other_id, tent));
+
+    // It never leaves the server, except in a backup.
+    let talk = &api.get("/channels").await[1];
+    assert_eq!((&talk["password"], &talk["restricted"]), (&json!(true), &json!(true)));
+    for path in ["/channels", "/audit", "/status", "/rules"] {
+        let text = api.get(path).await.to_string();
+        assert!(!text.contains("argon2") && !text.contains("sesame"), "{path}: {text}");
+    }
+    let log = api.get("/audit?limit=2").await;
+    assert_eq!(log[0]["details"].get("password"), None, "it stayed the same");
+    assert_eq!(log[1]["details"]["password"], true);
+
+    // Another password keeps those in who are there, but not for the next time.
+    api.ok("PUT", &path, access("open up")).await;
+    assert!(
+        guest
+            .recv_until(|m| match m {
+                ServerMessage::Permissions { channels, .. } => {
+                    Some(channels.iter().any(|c| !c.permissions.contains(&Permission::Join)))
+                }
+                ServerMessage::UserMoved { .. } => panic!("somebody had to go"),
+                _ => None,
+            })
+            .await
+    );
+    guest.send(&ClientMessage::join(LOBBY)).await;
+    let own = |m| next_move(m).filter(|(id, _)| *id == guest_id);
+    assert_eq!(guest.recv_until(own).await, (guest_id, LOBBY));
+    for old in [ClientMessage::join(TALK), with_password(TALK, "sesame")] {
+        guest.send(&old).await;
+        assert_eq!(guest.error().await, ErrorCode::ChannelPassword);
+    }
+
+    // Denied is denied, and the password does not help.
+    let me = json!({ "kind": "everyone" });
+    api.rule(me.clone(), Some(TALK), "join", json!(false)).await;
+    guest.send(&with_password(TALK, "open up")).await;
+    assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+    api.rule(me, Some(TALK), "join", Value::Null).await;
+
+    // Backups keep it, for this server and the next one.
+    let backup = api.get("/backup").await;
+    assert_eq!(backup["openspeak_backup"], 2);
+    api.ok("PUT", &path, json!({ "access": "open" })).await;
+    assert_eq!(api.get("/channels").await[1]["password"], false);
+    api.ok("POST", "/restore", backup).await;
+    for server in [server, start_server_with(None, Some(db.open().await)).await] {
+        let mut guest = Signaling::open(server).await;
+        let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+        guest.send(&ClientMessage::join(TALK)).await;
+        assert_eq!(guest.error().await, ErrorCode::ChannelPassword);
+        guest.send(&with_password(TALK, "open up")).await;
+        assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
+    }
+
+    // Without it, only the groups are left, and whoever came in with it is out.
+    let api = Api::login(server, "Admin").await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    guest.send(&with_password(TALK, "open up")).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
+    api.ok("PUT", &path, access("")).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, LOBBY));
+    guest.send(&with_password(TALK, "open up")).await;
+    assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+
+    // Nonsense is refused.
+    let member = Api::login(server, "Member").await;
+    for (who, body, wanted) in [
+        (&api, access("abc"), "invalid_request"),
+        (&api, access(" sesame"), "invalid_request"),
+        (&api, json!({ "access": "open", "password": "sesame" }), "invalid_request"),
+        (&api, json!({ "access": "private", "password": "sesame" }), "invalid_request"),
+        (&member, access("sesame"), "permission_denied"),
+    ] {
+        assert_eq!(who.err("PUT", &path, body.clone()).await, wanted, "{body}");
+    }
+    db.drop().await;
+}
+
+async fn whoever_knows_the_password_moves_others_there(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    account(&store, "Mod", Some("Moderator")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    without_channel_rate(&api).await;
+    let mut moderator = enter_quietly(server, "Mod").await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    let to = |session_id, channel_id| ClientMessage::MoveUser { session_id, channel_id };
+    let path = format!("/channels/{TALK}/access");
+    api.ok("PUT", &path, json!({ "access": "restricted", "password": "sesame" })).await;
+
+    // Not before they have entered it.
+    moderator.ws.send(&to(guest_id, TALK)).await;
+    assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+    moderator.ws.send(&with_password(TALK, "sesame")).await;
+    assert_eq!(guest.recv_until(next_move).await, (moderator.id, TALK));
+    // In and out, and who is moved needs neither the password nor a right.
+    for channel in [TALK, LOBBY, TALK] {
+        moderator.ws.send(&to(guest_id, channel)).await;
+        assert_eq!(guest.recv_until(next_move).await, (guest_id, channel));
+    }
+    let log = api.get("/audit?limit=1").await;
+    assert_eq!(
+        [&log[0]["actor"], &log[0]["action"], &log[0]["details"]["to"]],
+        [&json!("Mod"), &json!("move"), &json!("Talk")]
+    );
+    // Their own way back needs it, although they were there.
+    guest.send(&ClientMessage::join(LOBBY)).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, LOBBY));
+    guest.send(&ClientMessage::join(TALK)).await;
+    assert_eq!(guest.error().await, ErrorCode::ChannelPassword);
+
+    // Another connection of the same person has not entered it, nor has the web interface.
+    let web = Api::login(server, "Mod").await;
+    let body = json!({ "channel_id": TALK });
+    let path_of_guest = format!("/sessions/{guest_id}/move");
+    let (status, answer) = web.call("POST", &path_of_guest, body.clone()).await;
+    assert_eq!((status, &answer["error"]["code"]), (403, &json!("permission_denied")));
+    assert!(answer["error"]["message"].as_str().unwrap().contains("password"), "{answer}");
+    api.ok("POST", &path_of_guest, body).await;
+    assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
+
+    // A new password ends it.
+    api.ok("PUT", &path, json!({ "access": "restricted", "password": "open up" })).await;
+    moderator.ws.send(&to(guest_id, LOBBY)).await;
+    assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+    db.drop().await;
+}
+
+async fn passwords_of_channels_cannot_be_guessed(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    without_channel_rate(&api).await;
+    let path = format!("/channels/{TALK}/access");
+    api.ok("PUT", &path, json!({ "access": "restricted", "password": "sesame" })).await;
+    let mut guest = Signaling::open(server).await;
+    welcome_of(guest.login("guest", None).await);
+
+    // Asking without one costs nothing, and the right one in between forgives nothing.
+    for _ in 0..12 {
+        guest.send(&ClientMessage::join(TALK)).await;
+        assert_eq!(guest.error().await, ErrorCode::ChannelPassword);
+    }
+    let mut knows = Signaling::open(server).await;
+    let (knows_id, _) = welcome_of(knows.login("knows", None).await);
+    for n in 0..10 {
+        guest.send(&with_password(TALK, "a guess")).await;
+        assert_eq!(guest.error().await, ErrorCode::ChannelPassword);
+        if n == 5 {
+            knows.send(&with_password(TALK, "sesame")).await;
+            assert_eq!(knows.recv_until(next_move).await, (knows_id, TALK));
+        }
+    }
+    guest.send(&with_password(TALK, "sesame")).await;
+    assert_eq!(guest.error().await, ErrorCode::TooManyAttempts);
+
+    // Whoever is in already is not concerned, and neither is logging in.
+    for channel in [LOBBY, TALK] {
+        knows.send(&ClientMessage::join(channel)).await;
+        assert_eq!(knows.recv_until(next_move).await, (knows_id, channel));
+    }
+    Api::login(server, "Admin").await;
+    enter_quietly(server, "Admin").await;
+    db.drop().await;
+}
+
 async fn changed_permissions_take_effect_at_once(kind: Kind) {
     let Some(db) = Database::create(kind).await else { return };
     let store = db.open().await;
@@ -615,7 +896,7 @@ async fn changed_permissions_take_effect_at_once(kind: Kind) {
 
     let talk = format!("/channels/{TALK}");
     api.ok("PATCH", &talk, json!({ "inherit": false })).await;
-    member.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    member.ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(member.ws.error().await, ErrorCode::PermissionDenied);
 
     let me = json!({ "kind": "account", "id": id });
@@ -628,7 +909,7 @@ async fn changed_permissions_take_effect_at_once(kind: Kind) {
     };
     assert_eq!(member.ws.recv_until(allowed).await, [Permission::Join]);
     member.join(TALK).await;
-    guest.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    guest.ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(guest.ws.error().await, ErrorCode::PermissionDenied);
 
     // The HTTP API tells which rule decides.
@@ -858,7 +1139,7 @@ async fn subchannels_belong_to_the_channel_around_them(kind: Kind) {
     for permission in ["join", "speak"] {
         api.rule(me.clone(), Some(TALK), permission, json!(true)).await;
     }
-    guest.ws.send(&ClientMessage::Join { channel_id: chess }).await;
+    guest.ws.send(&ClientMessage::join(chess)).await;
     assert_eq!(guest.ws.error().await, ErrorCode::PermissionDenied);
     member.join(chess).await;
     let why = api.get(&format!("/accounts/{id}/permissions?channel_id={chess}")).await;
@@ -880,7 +1161,7 @@ async fn subchannels_belong_to_the_channel_around_them(kind: Kind) {
             _ => None,
         })
         .await;
-    guest.ws.send(&ClientMessage::Join { channel_id: den_id }).await;
+    guest.ws.send(&ClientMessage::join(den_id)).await;
     assert_eq!(guest.ws.error().await, ErrorCode::PermissionDenied);
     guest.ws.send(&den(Some(den_id))).await;
     assert_eq!(guest.ws.error().await, ErrorCode::InvalidRequest);
@@ -1170,7 +1451,7 @@ async fn a_new_certificate_key_reaches_a_running_server(kind: Kind) {
     assert!(used.shows(&new.fingerprint()));
 
     // Whoever is there stays, and everybody is the same person as before.
-    guest.send(&ClientMessage::Join { channel_id: 99 }).await;
+    guest.send(&ClientMessage::join(99)).await;
     assert_eq!(guest.error().await, ErrorCode::UnknownChannel);
     drop(guest);
     let mut again = Signaling::open(server).await;
@@ -2306,12 +2587,12 @@ async fn flooding_is_limited(kind: Kind) {
         ServerMessage::Error { code, .. } => panic!("{code:?}"),
         _ => None,
     };
-    pia.ws.send(&ClientMessage::Join { channel_id: LOBBY }).await;
+    pia.ws.send(&ClientMessage::join(LOBBY)).await;
     for channel_id in [TALK, LOBBY] {
-        pia.ws.send(&ClientMessage::Join { channel_id }).await;
+        pia.ws.send(&ClientMessage::join(channel_id)).await;
         assert_eq!(pia.ws.recv_until(moved).await, channel_id);
     }
-    pia.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    pia.ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(pia.ws.error().await, ErrorCode::TooManyChannelChanges);
     // Whoever may move people still can.
     api.ok("POST", &format!("/sessions/{}/move", pia.id), json!({ "channel_id": TALK })).await;
@@ -2329,9 +2610,9 @@ async fn flooding_is_limited(kind: Kind) {
     for name in ["Pia 2", "Pia"] {
         let mut ws = Signaling::open(server).await;
         welcome_of(ws.profile_login(name, None, &profile_key("Pia")).await);
-        ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+        ws.send(&ClientMessage::join(TALK)).await;
         assert_eq!(ws.recv_until(moved).await, TALK);
-        ws.send(&ClientMessage::Join { channel_id: LOBBY }).await;
+        ws.send(&ClientMessage::join(LOBBY)).await;
         assert_eq!(ws.error().await, ErrorCode::TooManyChannelChanges);
         ws.send(&ClientMessage::SendChannelMessage { channel_id: TALK, text: "four".into() }).await;
         assert_eq!(ws.error().await, ErrorCode::TooManyMessages);
@@ -2421,7 +2702,7 @@ async fn announcements_reach_everybody(kind: Kind) {
     let mut anna = Client::connect(server, "Anna").await;
     let mut ben = Client::connect(server, "Ben").await;
     let talk = api.get("/channels").await[1]["id"].as_u64().unwrap() as u32;
-    ben.ws.send(&ClientMessage::Join { channel_id: talk }).await;
+    ben.ws.send(&ClientMessage::join(talk)).await;
 
     let hello = json!({ "text": " Pizza is here\nCome down " });
     let moderator = Api::login(server, "Mod").await;

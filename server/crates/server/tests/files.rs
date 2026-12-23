@@ -18,7 +18,7 @@ async fn enter(server: std::net::SocketAddr, name: &str) -> (Signaling, u32) {
 
 /// Everything received until the server has answered a later request, which fails.
 async fn received(ws: &mut Signaling) -> Vec<ServerMessage> {
-    ws.send(&ClientMessage::Join { channel_id: 99 }).await;
+    ws.send(&ClientMessage::join(99)).await;
     let mut all = vec![];
     loop {
         match ws.recv().await.unwrap() {
@@ -78,7 +78,7 @@ async fn offers_reach_the_channel_and_accepting_connects_two() {
     let (mut anna, anna_id) = enter(server, "anna").await;
     let (mut ben, ben_id) = enter(server, "ben").await;
     let (mut cleo, _) = enter(server, "cleo").await;
-    cleo.send(&ClientMessage::Join { channel_id: TALK }).await;
+    cleo.send(&ClientMessage::join(TALK)).await;
     received(&mut cleo).await;
     received(&mut anna).await;
     received(&mut ben).await;

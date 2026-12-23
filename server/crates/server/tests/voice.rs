@@ -140,7 +140,7 @@ async fn logins_are_checked() {
     }
 
     let mut ws = Signaling::open(server).await;
-    ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    ws.send(&ClientMessage::join(TALK)).await;
     assert_eq!(code(ws.recv().await.unwrap()), ErrorCode::NotAuthenticated);
 
     let mut first = Signaling::open(server).await;
@@ -150,7 +150,7 @@ async fn logins_are_checked() {
 
     first.send(&ClientMessage::MediaOffer { sdp: "garbage".into(), screen_sound_slots: 0 }).await;
     assert_eq!(first.error().await, ErrorCode::MediaFailed);
-    first.send(&ClientMessage::Join { channel_id: 99 }).await;
+    first.send(&ClientMessage::join(99)).await;
     assert_eq!(first.error().await, ErrorCode::UnknownChannel);
 }
 
@@ -210,7 +210,7 @@ async fn temporary_channels_live_as_long_as_somebody_is_in_them() {
         _ => None,
     };
     assert_eq!(b.ws.recv_until(removed).await, den.id);
-    b.ws.send(&ClientMessage::Join { channel_id: den.id }).await;
+    b.ws.send(&ClientMessage::join(den.id)).await;
     assert_eq!(b.ws.error().await, ErrorCode::UnknownChannel);
 
     // Everything that is stored needs rights that nobody has without a database.
@@ -244,7 +244,7 @@ async fn guessing_passwords_is_limited() {
 /// The text messages that arrived before the server answered the last request.
 async fn texts(ws: &mut Signaling) -> Vec<(u32, String)> {
     // Asking for something impossible: the error comes after everything sent before.
-    ws.send(&ClientMessage::Join { channel_id: 99 }).await;
+    ws.send(&ClientMessage::join(99)).await;
     let mut texts = vec![];
     loop {
         match ws.recv().await.expect("connection closed") {
@@ -271,7 +271,7 @@ async fn text_reaches_only_those_it_is_for() {
         people.push((session_id, ws));
     }
     let [(a_id, mut a), (b_id, mut b), (c_id, mut c)] = people.try_into().ok().unwrap();
-    c.send(&ClientMessage::Join { channel_id: TALK }).await;
+    c.send(&ClientMessage::join(TALK)).await;
     c.recv_until(|m| matches!(m, ServerMessage::UserMoved { .. }).then_some(())).await;
 
     let to_channel = |channel_id, text: &str| ClientMessage::SendChannelMessage {

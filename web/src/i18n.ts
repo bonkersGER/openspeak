@@ -383,8 +383,8 @@ const de = {
     "Gäste brauchen ein Passwort. Wer verbunden ist, bleibt bei einer Änderung da, braucht aber das neue, um wiederzukommen.",
   "Everybody who can reach the server gets in without a password.":
     "Jeder, der den Server erreicht, kommt ohne Passwort herein.",
-  "server passwords have 4 to 128 characters and no spaces around them":
-    "Serverpasswörter haben 4 bis 128 Zeichen und keine Leerzeichen am Rand.",
+  "passwords for servers and channels have 4 to 128 characters and no spaces around them":
+    "Passwörter für Server und Channels haben 4 bis 128 Zeichen und keine Leerzeichen am Rand.",
   "Link to join": "Link zum Beitreten",
   "Against flooding": "Schutz vor Flooding",
   "Messages and files": "Nachrichten und Dateien",
@@ -541,6 +541,8 @@ const de = {
     "Höchstens 1000 in 1 bis 3600 Sekunden, oder 0 für keine Grenze",
   "users arrive in the first channel, so it cannot be the AFK channel":
     "Im ersten Channel kommen alle an, deshalb kann er nicht der AFK-Channel sein",
+  "you only get into this channel with its password, so you can move people there or away only in OpenSpeak itself":
+    "In diesen Channel kommst du nur mit dem Passwort. Hinein- und herausziehen kannst du Leute deshalb nur in OpenSpeak selbst.",
   "users arrive in the first channel, so it cannot be restricted":
     "Im ersten Channel kommen alle an, deshalb lässt sich der Zugang nicht beschränken",
   "users arrive in the first channel, so it stays on the top level":

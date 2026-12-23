@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv6Addr};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use openspeak_protocol::{AccountId, Badge, ChannelId, ChannelPermissions, Permission};
+use openspeak_protocol::{AccountId, Badge, Channel, ChannelId, ChannelPermissions, Permission};
 use serde::{Deserialize, Serialize};
 
 use crate::text::{name_key, plain_spaces};
@@ -98,6 +98,26 @@ pub struct StoredChannel {
     pub afk: bool,
     /// The hash of its picture, which only the database holds.
     pub icon: Option<String>,
+    /// The Argon2id hash of the password that also leads into a restricted channel, if any.
+    pub password_hash: Option<String>,
+}
+
+/// The channels somebody has opened with their password, and the hash each had then. That counts
+/// for as long as the channel has the same one.
+pub type Opened = BTreeMap<ChannelId, String>;
+
+/// Whose permissions are asked for. Mostly an account is enough; guests have none.
+#[derive(Debug, Clone, Copy)]
+pub struct Visitor<'a> {
+    pub account: Option<AccountId>,
+    /// What their connection has opened, if it matters.
+    pub opened: Option<&'a Opened>,
+}
+
+impl From<Option<AccountId>> for Visitor<'_> {
+    fn from(account: Option<AccountId>) -> Self {
+        Self { account, opened: None }
+    }
 }
 
 /// Who gets into a channel, besides administrators and those with a rule for it.
@@ -218,6 +238,7 @@ impl Access {
                         parent: None,
                         afk: false,
                         icon: None,
+                        password_hash: None,
                     };
                     (id, channel)
                 })
@@ -263,13 +284,49 @@ impl Access {
         account.screen_kbps.or(groups.copied()).unwrap_or(server)
     }
 
-    pub fn can(
+    pub fn can<'a>(
         &self,
-        account: Option<AccountId>,
+        who: impl Into<Visitor<'a>>,
         permission: Permission,
         channel: Option<ChannelId>,
     ) -> bool {
-        self.decide(account, permission, channel).is_some_and(|rule| rule.allow)
+        let who = who.into();
+        match self.decide(who, permission, channel) {
+            Some(rule) => rule.allow,
+            // No rule lets them in, but none denies it either.
+            None => permission == Permission::Join && self.has_opened(who, channel),
+        }
+    }
+
+    /// The channel whose password leads into this one, and its hash: that of the channel itself,
+    /// or of the innermost one around it that does not let everybody in.
+    pub fn password_for(&self, channel: ChannelId) -> Option<(ChannelId, &str)> {
+        let stored = |id| self.channels.get(&id).map(|c| (id, c));
+        let (id, channel) = self
+            .path(channel)
+            .into_iter()
+            .filter_map(stored)
+            .find(|(_, c)| !c.inherit || c.restricted)?;
+        Some((id, channel.password_hash.as_deref()?))
+    }
+
+    fn has_opened(&self, who: Visitor, channel: Option<ChannelId>) -> bool {
+        let Some((id, hash)) = channel.and_then(|id| self.password_for(id)) else { return false };
+        who.opened.and_then(|opened| opened.get(&id)).is_some_and(|known| known == hash)
+    }
+
+    /// What clients are told about a stored channel.
+    pub fn channel(&self, id: ChannelId) -> Option<Channel> {
+        let channel = self.channels.get(&id)?;
+        Some(Channel {
+            id,
+            name: channel.name.clone(),
+            temporary: false,
+            parent_id: channel.parent,
+            afk: channel.afk,
+            icon: channel.icon.clone(),
+            password: self.password_for(id).is_some(),
+        })
     }
 
     /// The channel and those around it, from the inside to the outside.
@@ -287,13 +344,15 @@ impl Access {
     /// Finds the rule that settles whether something is allowed. Looks at every rule that
     /// is for this user, server-wide, in this channel or in one around it. One that denies
     /// decides; otherwise at least one has to allow. Guests have no account. Administrators get
-    /// into every channel, whatever the rules there say.
-    pub fn decide(
+    /// into every channel, whatever the rules there say. A password is no rule, see [`Self::can`].
+    pub fn decide<'a>(
         &self,
-        account: Option<AccountId>,
+        who: impl Into<Visitor<'a>>,
         permission: Permission,
         channel: Option<ChannelId>,
     ) -> Option<&Rule> {
+        let who = who.into();
+        let account = who.account;
         if permission == Permission::Join
             && let Some(rule) = self.administers(account)
         {
@@ -310,7 +369,7 @@ impl Access {
             path.iter().position(|id| self.channels.get(id).is_some_and(closed)).filter(|_| {
                 self.administers(account).is_none()
                     && !(permission == Permission::MoveUsers
-                        && self.can(account, Permission::Join, channel))
+                        && self.can(who, Permission::Join, channel))
             });
         let mut allowed = None;
         for rule in self.rules.iter().filter(|r| r.permission == permission) {
@@ -335,34 +394,36 @@ impl Access {
         allowed
     }
 
-    pub fn permissions(
+    pub fn permissions<'a>(
         &self,
-        account: Option<AccountId>,
+        who: impl Into<Visitor<'a>>,
         channel: Option<ChannelId>,
     ) -> Vec<Permission> {
+        let who = who.into();
         Permission::ALL
             .into_iter()
             .filter(|p| channel.is_none() || p.per_channel())
-            .filter(|p| self.can(account, *p, channel))
+            .filter(|p| self.can(who, *p, channel))
             .collect()
     }
 
     /// Permissions in channels where they are not the server-wide ones.
-    pub fn exceptions(&self, account: Option<AccountId>) -> Vec<ChannelPermissions> {
-        let server = self.permissions(account, None);
-        self.channels.keys().filter_map(|id| self.exception(account, &server, *id, *id)).collect()
+    pub fn exceptions<'a>(&self, who: impl Into<Visitor<'a>>) -> Vec<ChannelPermissions> {
+        let who = who.into();
+        let server = self.permissions(who, None);
+        self.channels.keys().filter_map(|id| self.exception(who, &server, *id, *id)).collect()
     }
 
     /// The same for a single channel which has the permissions of `like`. `server` are the
     /// server-wide ones.
     pub fn exception(
         &self,
-        account: Option<AccountId>,
+        who: Visitor,
         server: &[Permission],
         channel_id: ChannelId,
         like: ChannelId,
     ) -> Option<ChannelPermissions> {
-        let permissions = self.permissions(account, Some(like));
+        let permissions = self.permissions(who, Some(like));
         let same = server.iter().filter(|p| p.per_channel()).eq(&permissions);
         (!same).then_some(ChannelPermissions { channel_id, permissions })
     }
@@ -378,15 +439,16 @@ impl Access {
     /// both, and not somebody who ranks higher. In private and restricted channels it counts for
     /// those who may join there, see [`Self::decide`]. The others need not be allowed to join, but
     /// whoever moves themselves does.
-    pub fn may_move(
+    pub fn may_move<'a>(
         &self,
-        actor: Option<AccountId>,
+        actor: impl Into<Visitor<'a>>,
         target: Option<AccountId>,
         from: Option<ChannelId>,
         to: Option<ChannelId>,
     ) -> bool {
-        let Some(actor) = actor else { return false };
-        let can = |permission, channel| self.can(Some(actor), permission, channel);
+        let who = actor.into();
+        let Some(actor) = who.account else { return false };
+        let can = |permission, channel| self.can(who, permission, channel);
         can(Permission::MoveUsers, from)
             && can(Permission::MoveUsers, to)
             && if target == Some(actor) {
@@ -679,6 +741,7 @@ mod tests {
                 parent,
                 afk: false,
                 icon: None,
+                password_hash: None,
             };
             access.channels.insert(OUTER, channel(outer_inherits, Some(LOBBY)));
             access.channels.insert(INNER, channel(inner_inherits, Some(OUTER)));
@@ -883,6 +946,67 @@ mod tests {
         let makes = rule(Subject::Group(ADMINS), None, ManagePermissions, true);
         let access = with(&[makes, mover], true);
         assert!(access.may_move(Some(ADMIN), Some(ADMIN), Some(LOBBY), innermost));
+    }
+
+    #[test]
+    fn a_password_leads_in_where_no_rule_does() {
+        use Permission::MoveUsers;
+        const INNER: ChannelId = 3;
+        let with = |rules: &[Rule], outer: Option<&str>, inner: Option<Option<&str>>| {
+            let mut access = access(rules);
+            let channel = access.channels.get_mut(&PRIVATE).unwrap();
+            (channel.inherit, channel.restricted) = (true, true);
+            channel.password_hash = outer.map(Into::into);
+            let inner = StoredChannel {
+                parent: Some(PRIVATE),
+                restricted: inner.is_some(),
+                password_hash: inner.flatten().map(Into::into),
+                ..channel.clone()
+            };
+            access.channels.insert(INNER, inner);
+            access
+        };
+        let (outer, inner) = (Some(PRIVATE), Some(INNER));
+        let opened = |id, hash: &str| Opened::from([(id, hash.to_owned())]);
+        let knows = opened(PRIVATE, "one");
+        let member = Visitor { account: Some(MEMBER), opened: Some(&knows) };
+
+        // It also opens what is inside. Nobody else gets in, and another password does not count.
+        let access = with(&[], Some("one"), None);
+        for place in [outer, inner] {
+            assert!(access.can(member, Join, place));
+            assert!(access.can(Visitor { account: None, ..member }, Join, place), "guests too");
+            assert!(!access.can(Some(MEMBER), Join, place));
+            assert!(!with(&[], Some("two"), None).can(member, Join, place));
+            assert!(!with(&[], None, None).can(member, Join, place));
+            assert_eq!(access.password_for(place.unwrap()), Some((PRIVATE, "one")));
+        }
+        assert_eq!(access.password_for(LOBBY), None);
+        assert_eq!(access.exceptions(member), []);
+        // Not into one that has its own, or nothing but groups.
+        for own in [None, Some("other")] {
+            let access = with(&[], Some("one"), Some(own));
+            assert!(access.can(member, Join, outer) && !access.can(member, Join, inner));
+            assert_eq!(access.password_for(INNER), own.map(|hash| (INNER, hash)));
+        }
+        let knows_inner = opened(INNER, "other");
+        let access = with(&[], None, Some(Some("other")));
+        let inside = Visitor { opened: Some(&knows_inner), ..member };
+        assert!(access.can(inside, Join, inner) && !access.can(inside, Join, outer));
+
+        // Denied is denied, here and further up.
+        for place in [None, outer] {
+            let denied = rule(Subject::Account(MEMBER), place, Join, false);
+            assert!(!with(&[denied], Some("one"), None).can(member, Join, inner));
+        }
+        // Moving people goes with getting in, and nothing else comes along.
+        let mover = rule(Subject::Everyone, None, MoveUsers, true);
+        let access = with(&[mover], Some("one"), None);
+        for (from, to) in [(Some(LOBBY), inner), (inner, Some(LOBBY))] {
+            assert!(access.may_move(member, None, from, to));
+            assert!(!access.may_move(Some(MEMBER), None, from, to));
+        }
+        assert!(!with(&[], Some("one"), None).may_move(member, None, Some(LOBBY), outer));
     }
 
     #[test]

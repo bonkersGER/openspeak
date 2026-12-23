@@ -1,6 +1,6 @@
 # Plan: Kanäle mit Passwort, Kanäle für Gruppen, Verschieben hinein
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 und 2 sind gebaut.
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 3 sind gebaut.
 
 ## Kurz
 
@@ -70,7 +70,8 @@ Entschieden am 23.12.2026:
 1. **Administratoren** kommen immer in jeden Kanal.
 2. **Gruppen und Passwort zusammen:** Mitglieder kommen ohne Passwort hinein, andere mit.
 3. **Passwort wird geändert:** Wer im Kanal ist, bleibt drin und braucht das neue erst beim nächsten
-   Betreten.
+   Betreten. So ist es auch, wenn ein Kanal zum ersten Mal ein Passwort bekommt. Wird es entfernt,
+   müssen die hinaus, die nur damit hineinkamen.
 4. **Temporäre Kanäle mit Passwort** (Schritt 6): ja.
 
 ## Schritt 1: Verschieben, wohin man selbst darf
@@ -107,23 +108,23 @@ Neustart und Wiederherstellen erhalten die Beschränkung.
 
 ## Schritt 3: Passwort (Server)
 
-- [ ] Migration: `channel.password_hash`. Gespeichert wird nur der Argon2-Hash, 4 bis 128 Zeichen wie
+- [x] Migration: `channel.password_hash`. Gespeichert wird nur der Argon2-Hash, 4 bis 128 Zeichen wie
       beim Serverpasswort. Weder Passwort noch Hash stehen im Audit-Log oder in einer Antwort der API.
-- [ ] Protokoll, verträglich mit älteren Versionen:
+- [x] Protokoll, verträglich mit älteren Versionen:
   - `join` bekommt ein optionales `password`.
   - `Channel` bekommt `password: true`, wenn ein Passwort hineinführt, auch bei Unterkanälen.
   - Neuer Fehler `channel_password`: fehlt oder ist falsch.
-- [ ] Die Prüfung läuft in `server.rs` außerhalb der Sperre des Hubs, weil sie absichtlich langsam ist.
+- [x] Die Prüfung läuft in `server.rs` außerhalb der Sperre des Hubs, weil sie absichtlich langsam ist.
       Danach wird unter der Sperre noch einmal geprüft, ob Passwort und Rechte noch dieselben sind.
-- [ ] **Raten begrenzen:** 10 falsche je Minute und Adresse, mit eigenem Zähler, damit sich niemand
+- [x] **Raten begrenzen:** 10 falsche je Minute und Adresse, mit eigenem Zähler, damit sich niemand
       dadurch vom Login aussperrt. Ein Versuch ohne Passwort zählt nicht.
-- [ ] Die Sitzung merkt sich geöffnete Kanäle, bis das Passwort sich ändert. Danach schickt der Server
+- [x] Die Sitzung merkt sich geöffnete Kanäle, bis das Passwort sich ändert. Danach schickt der Server
       die Rechte neu, dann mit `join` und gegebenenfalls `move_users`. So klappen auch die Rückkehr aus
       dem AFK-Kanal und das Anlegen von Unterkanälen.
-- [ ] Achtung beim Verschieben: Die Rechte werden heute je Konto geprüft, einmal im Hub und noch einmal
+- [x] Achtung beim Verschieben: Die Rechte werden heute je Konto geprüft, einmal im Hub und noch einmal
       beim Eintrag ins Audit-Log (`Change::Move` in `store.rs`). Beide müssen wissen, was die Sitzung
       geöffnet hat.
-- [ ] Python-Bibliothek für Bots: `join(channel_id, password=None)`.
+- [x] Python-Bibliothek für Bots: `join(channel_id, password=None)`.
 
 **Fertig, wenn** Tests zeigen: ohne, mit falschem und mit richtigem Passwort; Begrenzung greift;
 geändertes Passwort sperrt wieder; Verschieben erst nach der Eingabe; das Backup behält das Passwort.

@@ -81,8 +81,16 @@ channel, whatever the rules there say. They could change those anyway.
 there: it takes a rule for the channel itself, which also opens what is in it. Everything else counts
 as usual. So whoever is inside may speak and write like elsewhere, and one rule for each group is
 enough. Whoever may whisper on the whole server may also whisper into the channel, but does not hear
-what is said there. `PUT /channels/{id}/access` sets the groups, see [api.md](api.md). The first
-channel cannot be restricted, as everybody arrives there.
+what is said there. The first channel cannot be restricted, as everybody arrives there.
+
+A restricted channel can also have a **password**, which lets in everybody else who knows it. Members
+of the groups and administrators do not need it, and a deny for `join` keeps people out even if they
+know it. It also opens what is in the channel, unless that is private or restricted itself. The
+server remembers who has entered it until they disconnect or it changes. Whoever is inside when it
+changes stays and needs the new one the next time. After 10 wrong passwords within a minute, an
+address has to wait. Only those with `manage_permissions` can set one: with `manage_channels`,
+moderators could let themselves into the channel of a group. `PUT /channels/{id}/access` sets groups
+and password, see [api.md](api.md).
 
 **Private channels** do not need a deny either. Turn off `inherit` for the channel, and server-wide
 *allow* rules no longer count there; then allow `join`, `speak`,
@@ -93,7 +101,8 @@ Denies still count. Two things are different there:
   would get in, but could not speak.
 - `move_users` counts for whoever may `join` the private channel, also if it is only allowed
   server-wide. So people who may move others may move them wherever they get in themselves, into the
-  channel and out of it. The same goes for restricted channels.
+  channel and out of it. The same goes for restricted channels. One with a password they get into once
+  they have entered that; the web interface does not know of it. Whoever is moved needs neither.
 
 **Subchannels** have the permissions of the channel around them, and rules of their own in
 addition. Whoever may join a private or restricted channel may therefore join what is in it, and a

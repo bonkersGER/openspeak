@@ -65,7 +65,7 @@ async fn too_many_messages_of_any_kind_disconnect() {
     let mut b = Client::connect(server, "b").await;
     // Each only gets an error, but there are far too many.
     for _ in 0..250 {
-        a.ws.send(&ClientMessage::Join { channel_id: 99 }).await;
+        a.ws.send(&ClientMessage::join(99)).await;
     }
     assert_eq!(closed_because(&mut a.ws).await, Some(ErrorCode::Flooding));
     b.set_state(true, false).await;
@@ -98,7 +98,7 @@ async fn temporary_channels_count_as_changing_the_channel() {
     assert_eq!(refused, ErrorCode::TooManyChannelChanges);
     assert_eq!(created, 5);
     // Joining is limited the same way, as it was already used up.
-    a.ws.send(&ClientMessage::Join { channel_id: LOBBY }).await;
+    a.ws.send(&ClientMessage::join(LOBBY)).await;
     assert_eq!(a.ws.error().await, ErrorCode::TooManyChannelChanges);
 }
 

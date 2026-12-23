@@ -70,7 +70,7 @@ sent on, as the password or token in it was already readable for others on the w
 | `POST /channels` | `name`, `parent_id` (optional) | `manage_channels`, for a subchannel in the one around it |
 | `PATCH /channels/{id}` | `name` | `manage_channels` in the channel |
 | `PATCH /channels/{id}` | `inherit`: false for a private channel, true for an open one | `manage_permissions` |
-| `PUT /channels/{id}/access` | `access`: `open`, `restricted` or `private`, `groups` (ids, only for `restricted`) | `manage_permissions` |
+| `PUT /channels/{id}/access` | `access`: `open`, `restricted` or `private`; only for `restricted`: `groups` (ids) and `password` | `manage_permissions` |
 | `PATCH /channels/{id}` | `afk`: where people who are away go, instead of the previous channel | `manage_channels` in the channel and in the previous one |
 | `PATCH /channels/{id}` | `parent_id`, null for the top level | `manage_permissions` |
 | `PUT /channels/{id}/icon` | `png`: 64 x 64 pixels, at most 32 KB, in Base64 | `manage_channels` in the channel |
@@ -104,6 +104,12 @@ sent on, as the password or token in it was already readable for others on the w
   groups have are removed, and those that deny it to one of the `groups`. Without `groups`, only
   administrators and those accounts get in. `/channels` shows it as `restricted`, private channels as
   `inherit` false.
+- With a `password` of 4 to 128 characters, all others get into a restricted channel who know it.
+  Empty takes it away, and without the field it stays as it is. Any other `access` removes it. The
+  server keeps only a hash and never tells it; `/channels` says with `password` whether there is one.
+  Whoever is inside when a password is set or changed stays, and needs it the next time.
+- `/sessions/{id}/move` does not know which passwords somebody has entered in the voice client. It
+  moves people only into channels one gets into without.
 - Backups have `openspeak_backup` 2 if a channel is restricted, otherwise 1. Servers before 0.1.34
   refuse 2, as they would open those channels to everybody.
 - `/status` tells who is connected and in which channel, including temporary ones.
