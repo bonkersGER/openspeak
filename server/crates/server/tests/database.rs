@@ -53,6 +53,7 @@ both!(
     names_of_accounts_are_protected,
     moderators_throw_out_guests_but_not_admins,
     moving_people_is_checked_and_recorded,
+    whoever_gets_into_a_private_channel_moves_others_there,
     changed_permissions_take_effect_at_once,
     nobody_can_raise_their_own_rights,
     subchannels_belong_to_the_channel_around_them,
@@ -426,6 +427,56 @@ async fn moving_people_is_checked_and_recorded(kind: Kind) {
             ["Mod", "guest", "Lobby", "Talk"],
         ])
     );
+    db.drop().await;
+}
+
+async fn whoever_gets_into_a_private_channel_moves_others_there(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let id = account(&store, "Mod", Some("Moderator")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let mut admin = enter_quietly(server, "Admin").await;
+    let mut moderator = enter_quietly(server, "Mod").await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    let to = |session_id, channel_id| ClientMessage::MoveUser { session_id, channel_id };
+    let moved = |m| match m {
+        ServerMessage::UserMoved { session_id, channel_id } => Some((session_id, channel_id)),
+        ServerMessage::Error { code, .. } => panic!("{code:?}"),
+        _ => None,
+    };
+
+    // Moderators may move people on the whole server, but not into what is closed to them.
+    api.ok("PATCH", &format!("/channels/{TALK}"), json!({ "inherit": false })).await;
+    moderator.ws.send(&to(guest_id, TALK)).await;
+    assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+
+    // Allowed to join, they may. Clients are told so, and let them drag people there.
+    let me = json!({ "kind": "account", "id": id });
+    api.rule(me.clone(), Some(TALK), "join", json!(true)).await;
+    let there = |m| match m {
+        ServerMessage::Permissions { channels, .. } => {
+            channels.into_iter().find(|c| c.channel_id == TALK).map(|c| c.permissions)
+        }
+        _ => None,
+    };
+    while moderator.ws.recv_until(there).await != [Permission::Join, Permission::MoveUsers] {}
+    for channel in [TALK, LOBBY, TALK] {
+        moderator.ws.send(&to(guest_id, channel)).await;
+        assert_eq!(guest.recv_until(moved).await, (guest_id, channel));
+    }
+    api.rule(me, Some(TALK), "join", Value::Null).await;
+    moderator.ws.send(&to(guest_id, LOBBY)).await;
+    assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+
+    // Administrators get in without any rule, even where nobody may.
+    api.rule(json!({ "kind": "everyone" }), Some(TALK), "join", json!(false)).await;
+    admin.ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+    assert_eq!(guest.recv_until(moved).await, (admin.id, TALK));
+    admin.ws.send(&to(guest_id, LOBBY)).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, LOBBY));
     db.drop().await;
 }
 

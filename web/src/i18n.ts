@@ -171,8 +171,8 @@ const de = {
   "Use for people who are away": "Für Abwesende verwenden",
   "Stop using for people who are away": "Nicht mehr für Abwesende",
   "Make {name} private?": "{name} privat machen?",
-  "Afterwards only people with a permission for this channel can join, not even admins. Set it up under Permissions.":
-    "Danach kommen nur noch Personen mit einem Recht für diesen Channel hinein, auch Admins nicht ohne. Richte es unter Rechte ein.",
+  "Afterwards only people with a permission for this channel can join, and admins. Set it up under Permissions.":
+    "Danach kommen nur noch Personen mit einem Recht für diesen Channel hinein, und Admins. Richte es unter Rechte ein.",
   "Delete the channel {name}?": "Den Channel {name} löschen?",
   "People in it are moved to the first channel. Its permissions are lost.":
     "Wer darin ist, kommt in den ersten Channel. Seine Rechte gehen verloren.",

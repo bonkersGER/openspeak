@@ -270,17 +270,31 @@ impl Access {
 
     /// Finds the rule that settles whether something is allowed. Looks at every rule that
     /// is for this user, server-wide, in this channel or in one around it. One that denies
-    /// decides; otherwise at least one has to allow. Guests have no account.
+    /// decides; otherwise at least one has to allow. Guests have no account. Administrators get
+    /// into every channel, whatever the rules there say.
     pub fn decide(
         &self,
         account: Option<AccountId>,
         permission: Permission,
         channel: Option<ChannelId>,
     ) -> Option<&Rule> {
+        if permission == Permission::Join
+            && let Some(rule) = self.administers(account)
+        {
+            return Some(rule);
+        }
         let groups = account.and_then(|id| self.accounts.get(&id)).map(|a| &a.groups);
         let path = channel.map(|id| self.path(id)).unwrap_or_default();
-        // A private channel keeps out whatever is allowed further up.
-        let private = path.iter().position(|id| self.channels.get(id).is_some_and(|c| !c.inherit));
+        // A private channel keeps out whatever is allowed further up. Not for administrators,
+        // who could change that anyway, and whoever may move people may do so wherever they get in.
+        let private = path
+            .iter()
+            .position(|id| self.channels.get(id).is_some_and(|c| !c.inherit))
+            .filter(|_| {
+                self.administers(account).is_none()
+                    && !(permission == Permission::MoveUsers
+                        && self.can(account, Permission::Join, channel))
+            });
         let mut allowed = None;
         for rule in self.rules.iter().filter(|r| r.permission == permission) {
             let applies = match rule.subject {
@@ -344,8 +358,9 @@ impl Access {
     }
 
     /// Whether `actor` may move `target` between two channels: with permission to move people in
-    /// both, and not somebody who ranks higher. The others need not be allowed to join there,
-    /// but whoever moves themselves does.
+    /// both, and not somebody who ranks higher. In private channels it counts for those who may
+    /// join there, see [`Self::decide`]. The others need not be allowed to join, but whoever moves
+    /// themselves does.
     pub fn may_move(
         &self,
         actor: Option<AccountId>,
@@ -370,9 +385,15 @@ impl Access {
             && self.channels.keys().all(|id| self.covers(actor, Some(target), Some(*id)))
     }
 
-    /// Whether somebody is shown to others as an administrator.
+    /// Whether somebody is shown to others as an administrator, and gets into every channel.
     pub fn administrator(&self, account: Option<AccountId>) -> bool {
-        account.is_some() && self.can(account, Permission::ManagePermissions, None)
+        self.administers(account).is_some()
+    }
+
+    /// The rule that makes somebody an administrator.
+    fn administers(&self, account: Option<AccountId>) -> Option<&Rule> {
+        account?;
+        self.decide(account, Permission::ManagePermissions, None).filter(|rule| rule.allow)
     }
 
     /// The groups of somebody that have a picture.
@@ -737,17 +758,85 @@ mod tests {
         assert!(to_lobby(&access, Some(ADMIN), Some(MEMBER)));
         assert!(!to_lobby(&access, Some(MEMBER), Some(ADMIN)), "ranks higher");
         assert!(!to_lobby(&access, None, None), "nobody in particular");
-        // Server-wide rules do not count in the private channel.
-        assert!(!access.may_move(Some(ADMIN), Some(MEMBER), lobby, private));
-        access.rules.push(rule(Subject::Account(ADMIN), private, MoveUsers, true));
-        assert!(access.may_move(Some(ADMIN), Some(MEMBER), lobby, private));
+        // Administrators get in everywhere.
+        for who in [MEMBER, ADMIN] {
+            assert!(access.may_move(Some(ADMIN), Some(who), lobby, private));
+        }
+        // For others, server-wide rules do not count in the private channel.
+        let guest = None;
+        assert!(!access.may_move(Some(MEMBER), guest, lobby, private));
+        assert!(!access.may_move(Some(MEMBER), guest, private, lobby));
+        access.rules.push(rule(Subject::Account(MEMBER), private, MoveUsers, true));
+        assert!(access.may_move(Some(MEMBER), guest, lobby, private));
         // Oneself only where one may join, whatever the rank.
-        assert!(!access.may_move(Some(ADMIN), Some(ADMIN), lobby, private));
-        access.rules.push(rule(Subject::Account(ADMIN), private, Join, true));
-        assert!(access.may_move(Some(ADMIN), Some(ADMIN), lobby, private));
+        assert!(!access.may_move(Some(MEMBER), Some(MEMBER), lobby, private));
         assert!(to_lobby(&access, Some(MEMBER), Some(MEMBER)));
         access.rules.push(rule(Subject::Account(MEMBER), lobby, Join, false));
         assert!(!to_lobby(&access, Some(MEMBER), Some(MEMBER)));
+    }
+
+    #[test]
+    fn people_are_moved_wherever_the_mover_gets_in() {
+        use Permission::{ManageChannels, MoveUsers};
+        const INNER: ChannelId = 3;
+        let (lobby, private, inner) = (Some(LOBBY), Some(PRIVATE), Some(INNER));
+        let mover = rule(Subject::Account(MEMBER), None, MoveUsers, true);
+        let joins = rule(Subject::Group(MEMBERS), private, Join, true);
+        let with = |rules: &[Rule]| {
+            let mut access = access(rules);
+            let mut channel = access.channels[&PRIVATE].clone();
+            (channel.inherit, channel.parent) = (true, private);
+            access.channels.insert(INNER, channel);
+            access
+        };
+        let both_ways = |access: &Access, there| {
+            let may = |from, to| access.may_move(Some(MEMBER), None, from, to);
+            assert_eq!(may(lobby, there), may(there, lobby));
+            may(lobby, there)
+        };
+        for there in [private, inner] {
+            assert!(both_ways(&with(&[mover, joins]), there));
+            assert!(!both_ways(&with(&[mover]), there), "cannot join there");
+            assert!(!both_ways(&with(&[joins]), there), "may not move anybody");
+            // Denied is denied, server-wide and in the channel.
+            for (permission, place) in
+                [(MoveUsers, None), (MoveUsers, private), (Join, None), (Join, private)]
+            {
+                let denied = rule(Subject::Everyone, place, permission, false);
+                assert!(!both_ways(&with(&[mover, joins, denied]), there), "{denied:?}");
+            }
+        }
+        // Nothing else that is allowed server-wide comes along.
+        let access = with(&[mover, joins, rule(Subject::Account(MEMBER), None, Kick, true)]);
+        let manages = rule(Subject::Account(MEMBER), None, ManageChannels, true);
+        assert_eq!(access.permissions(Some(MEMBER), private), [Join, MoveUsers]);
+        assert_eq!(with(&[joins, manages]).permissions(Some(MEMBER), private), [Join]);
+    }
+
+    #[test]
+    fn administrators_get_into_every_channel() {
+        let makes = rule(Subject::Group(ADMINS), None, ManagePermissions, true);
+        let closed = [
+            rule(Subject::Everyone, None, Join, false),
+            rule(Subject::Everyone, Some(PRIVATE), Join, false),
+        ];
+        let mut open = access(&closed);
+        assert!(!open.can(Some(ADMIN), Join, Some(LOBBY)));
+        open.rules.push(makes);
+        for place in [None, Some(LOBBY), Some(PRIVATE)] {
+            assert_eq!(open.decide(Some(ADMIN), Join, place), Some(&makes));
+            assert!(!open.can(Some(MEMBER), Join, place) && !open.can(None, Join, place));
+        }
+        // There they may do what they may do elsewhere, but nothing that is denied.
+        assert!(open.can(Some(ADMIN), Speak, Some(PRIVATE)));
+        assert!(!open.can(Some(MEMBER), Speak, Some(PRIVATE)));
+        open.rules.push(rule(Subject::Everyone, Some(PRIVATE), Speak, false));
+        assert!(!open.can(Some(ADMIN), Speak, Some(PRIVATE)));
+        // Without that right they are like everybody else.
+        open.rules.push(rule(Subject::Account(ADMIN), None, ManagePermissions, false));
+        assert!(!open.can(Some(ADMIN), Join, Some(PRIVATE)));
+        open.rules.push(rule(Subject::Everyone, None, ManagePermissions, true));
+        assert!(!open.can(None, Join, Some(PRIVATE)), "guests are no administrators");
     }
 
     #[test]

@@ -65,7 +65,7 @@ export function Channels({ me }: { me: Me }) {
         onSubmit={() => setInherit(channel, false)}
       >
         <p>
-          {t("Afterwards only people with a permission for this channel can join, not even admins. Set it up under Permissions.")}
+          {t("Afterwards only people with a permission for this channel can join, and admins. Set it up under Permissions.")}
         </p>
       </Dialog>,
     );

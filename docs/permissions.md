@@ -48,12 +48,12 @@ Accounts belong to any number of groups. A new database has the groups *Admin* (
 | `send_files` | yes | Offer files to the own channel. Server-wide it also covers single people |
 | `priority_speaker` | yes | Speak with priority: while one holds the key for it, the others in the channel are turned down for those who hear it, and one is heard even when many talk at once |
 | `manage_channels` | yes | Create, rename and delete channels |
-| `move_users` | yes | Move others; needed in both channels. Whoever moves themselves needs `join` as well |
+| `move_users` | yes | Move others; needed in both channels, see below for private ones. Whoever moves themselves needs `join` as well |
 | `create_temporary_channels` | | Create channels that disappear when empty |
 | `kick` | | End somebody's connection |
 | `ban` | | Keep somebody out, and lift bans |
 | `manage_accounts` | | Create, disable and delete accounts, reset passwords |
-| `manage_permissions` | | Groups, memberships, rules. Includes the ability to get any right |
+| `manage_permissions` | | Groups, memberships, rules. Includes the ability to get any right, and makes an administrator |
 | `view_audit_log` | | Read the audit log |
 | `mute_users` | | Keep others from being heard, see below |
 | `manage_server` | | Change the settings of the server. With `manage_permissions` also make and restore backups |
@@ -74,10 +74,19 @@ The order of rules does not matter, and neither does how specific they are: **a 
 overruled.** This keeps the answer to "why can't they do this?" short: look for a deny, then
 for a missing allow.
 
+**Administrators**, who are those with `manage_permissions`, are the one exception: they may always
+join, in every channel, whatever the rules there say. They could change those anyway.
+
 **Private channels** do not need a deny. Turn off `inherit` for the channel, and server-wide
 *allow* rules no longer count there; then allow `join`, `speak`,
 `whisper`, `write`, `share_screen`, `webcam`, `send_files` and `priority_speaker` to those who should get in.
-Denies still count. This also applies to admins, who can add a rule for themselves.
+Denies still count. Two things are different there:
+
+- For administrators, server-wide allow rules count in private channels as well. Without that they
+  would get in, but could not speak.
+- `move_users` counts for whoever may `join` the private channel, also if it is only allowed
+  server-wide. So people who may move others may move them wherever they get in themselves, into the
+  channel and out of it.
 
 **Subchannels** have the permissions of the channel around them, and rules of their own in
 addition. Whoever may join a private channel may therefore join what is in it, and a deny for a

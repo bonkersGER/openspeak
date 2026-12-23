@@ -7,6 +7,9 @@ shows the part about its new version under “What is new?”.
 
 - **Stream Deck:** The key that changes the shared window shows a tick when it worked, and the warning
   sign when that window is already shared. Thanks to davidh2k. The tick needs the new plugin.
+- **Private channels:** Whoever may move people can move them into every channel they may enter
+  themselves, private ones included. Administrators now get into every channel. Both need the new
+  server.
 
 ## 0.1.33
 

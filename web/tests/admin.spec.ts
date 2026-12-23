@@ -244,9 +244,9 @@ test("an administrator sets up accounts, channels and permissions", async ({ pag
   await row(page, "Talk").getByRole("button", { name: "Make private" }).click();
   await dialog.getByRole("button", { name: "Make private" }).click();
   await expect(row(page, "Talk")).toContainText("Private");
-  // Not even administrators can change it now, and are not offered to.
+  // Administrators still get in and can change it.
   for (const name of ["Talk", "Inner"])
-    await expect(row(page, name).getByRole("button", { name: "Rename" })).toHaveCount(0);
+    await expect(row(page, name).getByRole("button", { name: "Rename" })).toBeVisible();
   await row(page, "Talk").getByRole("link", { name: "Permissions" }).click();
   await expect(page.getByLabel("Where")).toHaveValue("2");
   await page.getByLabel("Who").selectOption({ label: "Anna" });
