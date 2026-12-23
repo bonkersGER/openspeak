@@ -84,8 +84,9 @@ And also:
   messages
 - whoever leaves the computer alone for a while is shown as away, moved to the AFK channel, and back
   on their return
-- ping, packet loss and more in the connection status, automatic reconnecting, switching devices
-  mid-call
+- ping, packet loss and more in the connection status, and automatic reconnecting
+- a small menu next to the buttons for microphone, sound and camera, to change the device or the
+  volume in the middle of a call
 - updates that the client downloads and checks by itself
 
 ### Manage the server in the browser

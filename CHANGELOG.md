@@ -10,6 +10,9 @@ shows the part about its new version under “What is new?”.
 - **Notification area:** The icon gets a green frame while others hear you, and a violet one while you
   whisper, also when the window is closed. Windows 11 hides new icons behind the arrow: drag OpenSpeak
   onto the task bar once.
+- **Microphone, sound and camera:** The arrow next to each of these buttons, or a right click on the
+  button, opens a menu to choose another device in the middle of a conversation. The menus of
+  microphone and sound also have the volume, and the one of the microphone shows whether it hears you.
 - **Looks:** All looks are arranged alike and differ only in their colors. “Native” is called “Like the
   system” now: it takes the colors of Windows, light or dark, and follows when they change. That is
   the default, so OpenSpeak looks different for most people after this update.

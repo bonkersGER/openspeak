@@ -1,7 +1,8 @@
 # Plan: Menü für Mikrofon, Ton und Kamera
 
-Stand: 23.12.2026, nach den Arbeiten für 0.1.34. Es ist noch nichts davon gebaut. Was über den
-heutigen Client gesagt wird, ist im Code geprüft. Das Bild ist ein Entwurf mit den echten Skins.
+Stand: 23.12.2026. Die vier Schritte sind gebaut und kommen mit 0.1.34. Offen ist nur die Probe auf
+einem PC mit Mikrofon und Kamera, Punkt 2.9 in [testing-windows.md](testing-windows.md). „Heute“ meint
+im Text den Client vor diesen Schritten, und das Bild ist der Entwurf von vorher.
 
 ## Ziel
 
@@ -74,20 +75,20 @@ Regeln:
 
 ## Schritt 1: Menü mit Geräten und Lautstärke
 
-- [ ] `Audio::microphones()` und `speakers()` liefern auch, welches Gerät der Systemstandard ist. Der
+- [x] `Audio::microphones()` und `speakers()` liefern auch, welches Gerät der Systemstandard ist. Der
       Kern weiß es schon (`DeviceInfo::isDefault`), die Klasse wirft es heute weg.
-- [ ] `ServerPage` meldet den Rechtsklick auf alle drei Knöpfe, `MainWindow` baut das Menü. Das Füllen
+- [x] `ServerPage` meldet den Rechtsklick auf alle drei Knöpfe, `MainWindow` baut das Menü. Das Füllen
       steht in einer eigenen Funktion, damit Tests es ohne echten Klick prüfen können.
-- [ ] Der Regler aus dem Menü einer Person wird eine gemeinsame Funktion für alle drei Stellen.
-- [ ] Ziehen am Regler ruft nur `Audio::apply()` auf, nicht `applySettings()`, das auch Skin, Kamera
+- [x] Der Regler aus dem Menü einer Person wird eine gemeinsame Funktion für alle drei Stellen.
+- [x] Ziehen am Regler ruft nur `Audio::apply()` auf, nicht `applySettings()`, das auch Skin, Kamera
       und Bildschirme anfasst. Gespeichert wird einmal, wenn das Menü zugeht.
-- [ ] `&` in Gerätenamen verdoppeln, sonst macht Qt daraus ein Tastenkürzel („Bang & Olufsen“).
-- [ ] Zwei Geräte mit demselben Namen stehen nur einmal da. OpenSpeak merkt sich den Namen und kann
+- [x] `&` in Gerätenamen verdoppeln, sonst macht Qt daraus ein Tastenkürzel („Bang & Olufsen“).
+- [x] Zwei Geräte mit demselben Namen stehen nur einmal da. OpenSpeak merkt sich den Namen und kann
       sie auch in den Einstellungen nicht unterscheiden.
-- [ ] Die Geräteliste ist für Tests austauschbar, wie `inFront_` beim Teilen. Heute haben Tests gar
+- [x] Die Geräteliste ist für Tests austauschbar, wie `inFront_` beim Teilen. Heute haben Tests gar
       keine Geräte.
-- [ ] Kamera: die Geräte kommen oben in das Menü, das es schon gibt.
-- [ ] Tests: Liste, Haken und Standard stimmen; Auswahl landet in den gespeicherten Einstellungen und
+- [x] Kamera: die Geräte kommen oben in das Menü, das es schon gibt.
+- [x] Tests: Liste, Haken und Standard stimmen; Auswahl landet in den gespeicherten Einstellungen und
       im Einstellungsfenster; Regler ändert den gemessenen Pegel und den gespielten Ton; nicht
       angeschlossenes Gerät; keine Geräte; Mikrofon aus bleibt aus.
 
@@ -95,11 +96,11 @@ Regeln:
 
 ## Schritt 2: Pegel und Haken
 
-- [ ] `LevelMeter` aus dem Einstellungsfenster in eine eigene Datei ziehen und im Menü zeigen, solange
+- [x] `LevelMeter` aus dem Einstellungsfenster in eine eigene Datei ziehen und im Menü zeigen, solange
       es offen ist. So sieht man sofort, ob das neue Mikrofon etwas hört. Das geht auch, wenn das
       Mikrofon aus ist: Es ist dann schon heute offen, nur gesendet wird nichts.
-- [ ] Die Schwelle nur zeigen, wenn nach Lautstärke gesendet wird, wie in den Einstellungen.
-- [ ] `QMenu::indicator` in `theme.cpp`: dieselben Haken wie in den Checkboxen, näher am Text. Heute
+- [x] Die Schwelle nur zeigen, wenn nach Lautstärke gesendet wird, wie in den Einstellungen.
+- [x] `QMenu::indicator` in `theme.cpp`: dieselben Haken wie in den Checkboxen, näher am Text. Heute
       sind sie klein und stehen weit links; das betrifft alle Menüs.
 
 **Fertig, wenn** der Pegel sich mit künstlichem Ton bewegt und das Menü in allen Skins als Bild
@@ -107,23 +108,26 @@ geprüft ist.
 
 ## Schritt 3: Pfeil neben den Knöpfen
 
-- [ ] Schmaler Knopf mit `chevron-up` direkt neben Mikrofon, Ton und Kamera, das Menü geht darüber auf. Mit
+- [x] Schmaler Knopf mit `chevron-up` direkt neben Mikrofon, Ton und Kamera, das Menü geht darüber auf. Mit
       eigenem Namen für Screenreader („Mikrofon wählen“ und so weiter).
-- [ ] Ist Mikrofon oder Ton aus, wird auch der Pfeil rot, damit beide Teile wie ein Knopf aussehen.
-- [ ] `fitButtons()` kennt drei Stufen: Texte und Pfeile, Symbole und Pfeile, nur Symbole.
-- [ ] Test: Bei 380, 460 und 560 px Breite ist kein Knopf abgeschnitten, auf Deutsch und Englisch.
+- [x] Ist Mikrofon oder Ton aus, wird auch der Pfeil rot, damit beide Teile wie ein Knopf aussehen.
+- [x] `fitButtons()` kennt drei Stufen: Texte und Pfeile, Symbole und Pfeile, nur Symbole.
+- [x] Neben den Knöpfen bleibt Platz für „Niemand hört dich, dein Mikrofon ist aus“. Passt das auch
+      neben die Symbole nicht, steht der Text über den Knöpfen.
+- [x] Test: Zwischen 380 und 1000 px Breite ist kein Knopf und kein Text abgeschnitten, auf Deutsch und
+      Englisch, auch mit Schrift von 150 %.
 
 **Fertig, wenn** die Leiste in jeder Breite passt und man das Menü ohne Rechtsklick findet.
 
 ## Schritt 4: Abschluss
 
-- [ ] Hinweistext der Knöpfe um „Rechtsklick: Gerät und Lautstärke“ ergänzen.
-- [ ] Deutsche Texte in `openspeak_de.ts`, Eintrag in `CHANGELOG.md` (Englisch).
-- [ ] Neuer Punkt unter „Sprache mit echten Geräten“ in `testing-windows.md`: mitten im Gespräch
+- [x] Hinweistext der Knöpfe um „Rechtsklick: Gerät und Lautstärke“ ergänzen.
+- [x] Deutsche Texte in `openspeak_de.ts`, Eintrag in `CHANGELOG.md` (Englisch).
+- [x] Neuer Punkt unter „Sprache mit echten Geräten“ in `testing-windows.md`: mitten im Gespräch
       zwischen Headset und Lautsprecher wechseln, beide Richtungen.
-- [ ] Bilder im README neu aufnehmen.
+- [x] Bilder im README neu aufnehmen.
 
-**Fertig, wenn** die Tests grün sind und du auf deinem PC gewechselt hast.
+**Fertig, wenn** die Tests grün sind (erledigt) und du auf deinem PC gewechselt hast (offen).
 
 ## Was erst dein PC zeigt
 

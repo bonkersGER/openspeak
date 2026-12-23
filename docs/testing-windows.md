@@ -45,6 +45,11 @@ verschickst.
       Headset.
 - [ ] 2.8 Ohne gewähltes Gerät („Standard“): Headset ab- und anstecken. Der Ton folgt dem
       Windows-Standardgerät.
+- [ ] 2.9 Mitten im Gespräch über den **Pfeil** neben „Mikrofon an“ und „Ton an“ vom Headset auf
+      Lautsprecher und Webcam-Mikrofon wechseln und wieder zurück. Beide hören sich nach jedem Wechsel,
+      und das Fenster bleibt dabei nicht spürbar stehen. Der Pegel im Menü bewegt sich beim Sprechen,
+      und die Regler wirken beim Ziehen. Mit zwei Kameras: bei laufendem Bild über den Pfeil neben der
+      Kamera wechseln, B sieht gleich die andere.
 
 ## 3. Abwesend
 
