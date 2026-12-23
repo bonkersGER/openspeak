@@ -37,6 +37,10 @@ const std::string kManifest = "manifest ";
 const std::string kManifestPart = "manifest-part ";
 constexpr std::size_t kManifestPiece = 48 * 1024;
 constexpr std::size_t kMaxManifest = 64 * 1024 * 1024;
+/// How deep a list goes, and how many objects, arrays and commas it has. Ours goes three deep and
+/// has three of them for each file, so there is room for what later versions add.
+constexpr int kMaxManifestDepth = 8;
+constexpr std::size_t kMaxManifestParts = 8 * FileTransfer::kMaxItems;
 const std::string kChecksum = "sha256 ";
 /// The kind of data channel of clients that send these. Older ones send the bare file.
 const std::string kProtocol = "openspeak-file/2";
@@ -54,6 +58,37 @@ std::string peerText(const std::string& text) {
             result += static_cast<char>(c);
     }
     return result;
+}
+
+/// Whether a text can be a list of files. Looked at before it is taken apart: every bracket and
+/// every value then takes many times the memory it has as text, which would be gigabytes for a list
+/// that is made for that.
+bool looksLikeManifest(const std::string& text) {
+    int depth = 0;
+    std::size_t parts = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\')
+                ++i;  // What follows does not end the string.
+            else if (c == '"')
+                quoted = false;
+        } else if (c == '"') {
+            quoted = true;
+        } else if (c == '[' || c == '{') {
+            ++parts;
+            if (++depth > kMaxManifestDepth)
+                return false;
+        } else if (c == ']' || c == '}') {
+            --depth;
+        } else if (c == ',') {
+            ++parts;
+        }
+        if (parts > kMaxManifestParts)
+            return false;
+    }
+    return true;
 }
 
 /// SHA-256 of everything that is sent, one piece after the other.
@@ -361,8 +396,10 @@ struct FileTransfer::Impl : std::enable_shared_from_this<Impl> {
             if (finished || !checked || !written.empty())
                 return;
             try {
-                // By reference: copying what is nested very deeply would overflow the stack.
-                const auto message = json::parse(std::exchange(listed, {}) + text);
+                const auto whole = std::exchange(listed, {}) + text;
+                if (!looksLikeManifest(whole))
+                    throw std::runtime_error{"it is nested too deeply or too long"};
+                const auto message = json::parse(whole);
                 const auto& list = message.at("files");
                 if (!list.is_array() || list.empty() || list.size() > kMaxItems)
                     throw std::runtime_error{"too many files"};
@@ -383,7 +420,8 @@ struct FileTransfer::Impl : std::enable_shared_from_this<Impl> {
                 if (total != size)
                     throw std::runtime_error{"the files do not add up to what was announced"};
             } catch (const std::exception& e) {
-                error = std::string{"the list of files makes no sense: "} + e.what();
+                // It may quote the other side, whose names can have any length.
+                error = "the list of files makes no sense: " + peerText(e.what());
             }
             if (error.empty())
                 error = openEmpty();

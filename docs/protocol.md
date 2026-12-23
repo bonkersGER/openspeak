@@ -285,7 +285,7 @@ the two (DTLS). The server only introduces the two sides and never stores anythi
    `manifest {"files": [{"path", "size"}]}`. A lone file has one entry with an empty `path`; the
    files of a folder each have a `path` inside it, with `/` between folders. A list that is too long
    for one message comes in pieces: all but the last as `manifest-part <text>`, the last after
-   `manifest `, together one JSON text of at most 64 MiB. The sizes add up to `size`. Then come the files one after the other in binary messages, and at the end the text
+   `manifest `, together one JSON text of at most 64 MiB, 100,000 files and 8 levels. The sizes add up to `size`. Then come the files one after the other in binary messages, and at the end the text
    `sha256 <hex>` over all of them. The receiver answers `done` if it is the same, and `damaged`
    otherwise. A side that gives up sends `failed <reason>` and closes the channel.
 

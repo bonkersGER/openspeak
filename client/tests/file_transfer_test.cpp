@@ -325,8 +325,10 @@ TEST_CASE("an offer with more than the channel for files gets no answer") {
     CHECK_FALSE(answered(true));
 }
 
-TEST_CASE("a list of files nested very deeply is refused") {
-    // Another program than ours, which sends what it wants.
+namespace {
+
+/// What a receiver of 5 bytes says to another program than ours, which sends these messages.
+std::string refusal(const std::vector<std::string>& messages) {
     std::mutex mutex;
     std::condition_variable wake;
     std::string ended;
@@ -359,20 +361,53 @@ TEST_CASE("a list of files nested very deeply is refused") {
     init.protocol = "openspeak-file/2";
     const auto channel = other->createDataChannel("file", init);
     channel->onOpen([&] {
-        const std::string piece(100'000, '[');
-        channel->send("manifest-part {\"files\":" + piece);
-        for (int i = 0; i < 9; ++i)
-            channel->send("manifest-part " + piece);
-        for (int i = 0; i < 9; ++i)
-            channel->send("manifest-part " + std::string(100'000, ']'));
-        channel->send("manifest " + std::string(100'000, ']') + "}");
+        for (const auto& message : messages)
+            channel->send(message);
     });
     {
         std::unique_lock lock{mutex};
         CHECK(wake.wait_for(lock, 30s, [&] { return !ended.empty(); }));
-        CHECK(ended.find("makes no sense") != std::string::npos);
     }
     other->close();
+    const std::lock_guard lock{mutex};
+    return ended;
+}
+
+}  // namespace
+
+TEST_CASE("a list of files nested very deeply is refused") {
+    std::vector<std::string> messages{"manifest-part {\"files\":"};
+    for (int i = 0; i < 10; ++i)
+        messages.push_back("manifest-part " + std::string(100'000, '['));
+    for (int i = 0; i < 10; ++i)
+        messages.push_back("manifest-part " + std::string(100'000, ']'));
+    messages.push_back("manifest }");
+    CHECK(refusal(messages).find("nested too deeply") != std::string::npos);
+}
+
+TEST_CASE("a list of files with far more in it than files is refused") {
+    std::string many;
+    for (int i = 0; i < 33'000; ++i)
+        many += "[],";
+    // Brackets and commas in names do not count.
+    std::vector<std::string> messages{"manifest-part {\"files\":[{\"path\":\"\\\"" + std::string(1000, '[') +
+                                      "\",\"size\":5}],\"more\":["};
+    SUBCASE("a few are for later versions") {
+        messages.push_back("manifest " + many + "0]}");
+        CHECK(refusal(messages).find("a name that cannot be used") != std::string::npos);
+    }
+    SUBCASE("a million") {
+        for (int i = 0; i < 30; ++i)
+            messages.push_back("manifest-part " + many);
+        messages.push_back("manifest 0]}");
+        CHECK(refusal(messages).find("too long") != std::string::npos);
+    }
+}
+
+TEST_CASE("a refused name is not repeated in full") {
+    const auto answer = refusal({"manifest {\"files\":[{\"path\":\"" + std::string(100'000, 'a') + "\",\"size\":5}]}"});
+    CHECK(answer.find("a name that cannot be used: aaa") != std::string::npos);
+    CHECK(answer.size() < 300);
 }
 
 TEST_CASE("a folder that is too big to list is refused") {
