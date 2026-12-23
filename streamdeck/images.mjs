@@ -36,7 +36,14 @@ const pictures = {
   "screen-none": [none, share],
   "switch-on": [usual, swap],
   "switch-none": [none, swap],
+  // For a moment, after the key was pressed.
   "switch-same": [already, eye],
+  "switch-done": [live, swap],
+  "switch-failed": [off, swap],
+  "camera-off-failed": [off, camera, true],
+  "camera-on-failed": [off, camera],
+  "screen-off-failed": [off, share],
+  "screen-on-failed": [off, stop],
 };
 
 const stroke = 'fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';

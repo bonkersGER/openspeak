@@ -1,7 +1,7 @@
 import streamDeck, { SingletonAction, type KeyAction, type KeyDownEvent, type WillAppearEvent, type WillDisappearEvent } from "@elgato/streamdeck";
 import type { JsonObject } from "@elgato/utils";
 
-import { keys, type Key, type Look } from "./keys.ts";
+import { alreadyShared, keys, type Key, type Look } from "./keys.ts";
 import { OpenSpeak, pipePath } from "./openspeak.ts";
 
 const uuid = "io.github.bonkersger.openspeak";
@@ -46,21 +46,22 @@ class OpenSpeakKey extends SingletonAction {
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
     const wanted = ev.payload.isInMultiAction ? ev.payload.userDesiredState : undefined;
     const problem = await openspeak.send(this.#key.command(wanted));
-    if (problem === undefined) {
-      if (this.#key.confirms) await ev.action.showOk();
-      return;
-    }
-    streamDeck.logger.warn(`${this.#key.name}: ${problem}`);
-    const answer = this.#key.answers?.[problem];
-    if (answer) this.#answer(ev.action.id, answer);
-    else await ev.action.showAlert();
+    if (problem !== undefined) streamDeck.logger.warn(`${this.#key.name}: ${problem}`);
+    // Nobody sees the pictures of what is inside a multi action.
+    const image = ev.payload.isInMultiAction ? undefined : this.#key.answer(problem, openspeak.state);
+    this.#answer(ev.action.id, image);
+    if (!image && problem !== undefined && problem !== alreadyShared) await ev.action.showAlert();
   }
 
-  #answer(id: string, image: string): void {
+  /** Shows `image` for a moment. Without one, an earlier answer ends, as it no longer holds. */
+  #answer(id: string, image: string | undefined): void {
     const shown = this.#shown.get(id);
     if (!shown) return;
     clearTimeout(shown.answer);
-    draw(shown, { state: 0, image });
+    shown.answer = undefined;
+    const look = this.#key.look(openspeak.state);
+    draw(shown, image ? { ...look, image } : look);
+    if (!image) return;
     shown.answer = setTimeout(() => {
       shown.answer = undefined;
       this.show();
