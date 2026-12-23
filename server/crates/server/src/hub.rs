@@ -60,9 +60,21 @@ const UNKNOWN_CHANNEL: Refusal = refuse(ErrorCode::UnknownChannel, "no such chan
 const UNKNOWN_USER: Refusal = refuse(ErrorCode::NotFound, "this user is not connected any more");
 const UNKNOWN_OFFER: Refusal = refuse(ErrorCode::NotFound, "this file is not offered any more");
 
+/// Who gets one of the places.
+#[derive(Debug, Clone, Copy)]
+pub struct Places {
+    /// How many may be connected at once, unless the database says something else.
+    pub users: usize,
+    /// How often one person may be, each time with another name. 0 for no limit.
+    pub per_person: usize,
+    /// How many may be from one address, besides accounts with a password and bots. 0 for no
+    /// limit but the one of [`CROWD`].
+    pub per_address: usize,
+}
+
 pub struct Hub {
     server_name: String,
-    max_users: usize,
+    places: Places,
     max_screen_kbps: u32,
     media: MediaHandle,
     /// Without it, files cannot be sent.
@@ -78,6 +90,8 @@ struct State {
     next_temporary: ChannelId,
     last_session: SessionId,
     sessions: HashMap<SessionId, Session>,
+    /// Only those that may still matter.
+    spent: HashMap<Who, Spent>,
     last_offer: u32,
     offers: BTreeMap<u32, Offer>,
 }
@@ -133,14 +147,49 @@ struct Session {
     watchers_h264: bool,
     /// Whether the client can show screens in H.264.
     h264: bool,
+    /// Dropping this ends the connection.
+    outbox: mpsc::Sender<ServerMessage>,
+}
+
+/// Somebody, however often they are connected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Who {
+    Account(AccountId),
+    /// The fingerprint of a profile, on a server without a database.
+    Profile(String),
+    Session(SessionId),
+}
+
+impl Who {
+    fn of(user: &User) -> Self {
+        match (user.account_id, &user.fingerprint) {
+            (Some(id), _) => Self::Account(id),
+            (None, Some(fingerprint)) => Self::Profile(fingerprint.clone()),
+            (None, None) => Self::Session(user.session_id),
+        }
+    }
+}
+
+/// What somebody has used of the limits against flooding. All their connections share it, and it
+/// outlives them, or connecting again would be a way around the limits.
+#[derive(Clone, Copy)]
+struct Spent {
     /// When all text messages sent so far are paid off, see `Rate`.
     messages_until: Instant,
     /// The same for changes of the channel.
     channels_until: Instant,
     /// The same for changes everybody is told about, see [`CHANGE_RATE`].
     changes_until: Instant,
-    /// Dropping this ends the connection.
-    outbox: mpsc::Sender<ServerMessage>,
+}
+
+impl Spent {
+    fn nothing(now: Instant) -> Self {
+        Self { messages_until: now, channels_until: now, changes_until: now }
+    }
+
+    fn matters(&self, now: Instant) -> bool {
+        [self.messages_until, self.channels_until, self.changes_until].iter().any(|t| *t > now)
+    }
 }
 
 /// Somebody connected, for moderation.
@@ -167,7 +216,7 @@ pub struct Move {
 impl Hub {
     pub fn new(
         server_name: String,
-        max_users: usize,
+        places: Places,
         max_screen_kbps: u32,
         access: Access,
         media: MediaHandle,
@@ -181,10 +230,11 @@ impl Hub {
             next_temporary: FIRST_TEMPORARY,
             last_session: 0,
             sessions: HashMap::new(),
+            spent: HashMap::new(),
             last_offer: 0,
             offers: BTreeMap::new(),
         };
-        Self { server_name, max_users, max_screen_kbps, media, relay, state: Mutex::new(state) }
+        Self { server_name, places, max_screen_kbps, media, relay, state: Mutex::new(state) }
     }
 
     /// The most a shared screen may use now, in kbit/s. 0 if screens cannot be shared.
@@ -228,7 +278,7 @@ impl Hub {
         users.sort_by_key(|u| u.session_id);
         (
             state.server_name(&self.server_name),
-            state.max_users(self.max_users),
+            state.max_users(self.places.users),
             state.channels(),
             users,
         )
@@ -260,7 +310,7 @@ impl Hub {
             return Err(reason);
         }
         let former = state.former(nickname, account_id, None);
-        self.admit(&state, nickname, account_id, ip, former)
+        self.admit(&state, nickname, account_id, None, ip, former)
     }
 
     /// The session `former` ends if this one begins, and is not in the way.
@@ -269,6 +319,7 @@ impl Hub {
         state: &State,
         nickname: &str,
         account_id: Option<AccountId>,
+        fingerprint: Option<&str>,
         ip: IpAddr,
         former: Option<SessionId>,
     ) -> Result<(), Refusal> {
@@ -281,17 +332,31 @@ impl Hub {
                 "nicknames have 1 to 32 printable characters",
             ));
         }
-        let max_users = state.max_users(self.max_users);
+        let max_users = state.max_users(self.places.users);
         if count >= max_users {
             return Err(refuse(ErrorCode::ServerFull, "the server is full"));
+        }
+        let Places { per_person, per_address, .. } = self.places;
+        let mine = others().filter(|s| same_person(&s.user, account_id, fingerprint)).count();
+        if per_person > 0 && mine >= per_person {
+            return Err(refuse(
+                ErrorCode::ServerFull,
+                "you are connected too many times already, with other names",
+            ));
         }
         // Accounts with a password or a key were made by somebody in charge. This computer is
         // not limited, as for logins.
         let known = account.is_some_and(|a| !a.profile());
-        if !known && count >= max_users - max_users / 4 && !ip.to_canonical().is_loopback() {
+        if !known && !ip.to_canonical().is_loopback() {
             let address = ip_key(ip);
             let same = others().filter(|s| ip_key(s.ip) == address).count();
-            if same >= CROWD {
+            if per_address > 0 && same >= per_address {
+                return Err(refuse(
+                    ErrorCode::ServerFull,
+                    "too many are connected from your address already",
+                ));
+            }
+            if count >= max_users - max_users / 4 && same >= CROWD {
                 return Err(refuse(
                     ErrorCode::ServerFull,
                     "the last places are not for addresses with many connections",
@@ -333,7 +398,7 @@ impl Hub {
             return Err(LOGIN_CHANGED);
         }
         let former = state.former(&nickname, account_id, fingerprint.as_deref());
-        self.admit(&state, &nickname, account_id, ip, former)?;
+        self.admit(&state, &nickname, account_id, fingerprint.as_deref(), ip, former)?;
         // Connecting again does not help against a moderator.
         let silenced = state.access.silenced(account_id);
         if let Some(old) = former {
@@ -365,6 +430,13 @@ impl Hub {
             admin,
             badges,
         };
+        let now = Instant::now();
+        state.spent.retain(|_, spent| spent.matters(now));
+        // Whoever comes back after their line broke goes back to their channel at once.
+        let rate = state.access.channel_rate();
+        if let Some(spent) = state.spent.get_mut(&Who::of(&user)) {
+            leave_one(&mut spent.channels_until, rate);
+        }
         self.broadcast(&mut state, &ServerMessage::UserJoined { user: user.clone() });
         let session = Session {
             user,
@@ -379,9 +451,6 @@ impl Hub {
             watchers_h264: true,
             h264: false,
             permissions: None,
-            messages_until: Instant::now(),
-            channels_until: Instant::now(),
-            changes_until: Instant::now(),
             outbox: outbox.clone(),
         };
         self.media.set_route(id, state.route(&session, self.max_screen_kbps));
@@ -428,12 +497,12 @@ impl Hub {
         if !state.can(id, Permission::Join, Some(channel_id)) {
             return Err(DENIED);
         }
-        let rate = state.access.channel_rate();
-        let session = state.sessions.get_mut(&id).ok_or(UNKNOWN_USER)?;
+        let session = state.sessions.get(&id).ok_or(UNKNOWN_USER)?;
         if session.user.channel_id == channel_id {
             return Ok(());
         }
-        if !allow(&mut session.channels_until, rate) {
+        let rate = state.access.channel_rate();
+        if !allow(&mut state.spent(id)?.channels_until, rate) {
             return Err(TOO_MANY_CHANNEL_CHANGES);
         }
         self.place(&mut state, id, channel_id);
@@ -512,8 +581,7 @@ impl Hub {
         }
         // Whoever creates one goes there, which counts as changing the channel.
         let rate = state.access.channel_rate();
-        let session = state.sessions.get_mut(&by).ok_or(UNKNOWN_USER)?;
-        if !allow(&mut session.channels_until, rate) {
+        if !allow(&mut state.spent(by)?.channels_until, rate) {
             return Err(TOO_MANY_CHANNEL_CHANGES);
         }
         let id = state.next_temporary;
@@ -1195,8 +1263,8 @@ impl Hub {
     /// Counts a change everybody is told about. Whoever changes too often is disconnected,
     /// which tells the others once. False if the change must not go ahead.
     fn allow_change(&self, state: &mut State, id: SessionId) -> bool {
-        let Some(session) = state.sessions.get_mut(&id) else { return false };
-        if allow(&mut session.changes_until, CHANGE_RATE) {
+        let Ok(spent) = state.spent(id) else { return false };
+        if allow(&mut spent.changes_until, CHANGE_RATE) {
             return true;
         }
         tracing::warn!(session = id, "too many changes, disconnected");
@@ -1373,13 +1441,15 @@ impl State {
     ) -> Option<SessionId> {
         let key = name_key(nickname);
         let same = |user: &User| {
-            let person = match account_id {
-                Some(_) => user.account_id == account_id && !user.bot,
-                None => fingerprint.is_some() && user.fingerprint.as_deref() == fingerprint,
-            };
-            person && name_key(&user.nickname) == key
+            same_person(user, account_id, fingerprint) && name_key(&user.nickname) == key
         };
         self.sessions.values().map(|s| &s.user).find(|user| same(user)).map(|user| user.session_id)
+    }
+
+    /// What the person behind a session has used of the limits.
+    fn spent(&mut self, id: SessionId) -> Result<&mut Spent, Refusal> {
+        let who = Who::of(&self.sessions.get(&id).ok_or(UNKNOWN_USER)?.user);
+        Ok(self.spent.entry(who).or_insert_with(|| Spent::nothing(Instant::now())))
     }
 
     fn default_channel(&self) -> ChannelId {
@@ -1464,8 +1534,7 @@ impl State {
     /// Text messages and offered files come from the same allowance.
     fn spend(&mut self, by: SessionId) -> Result<(), Refusal> {
         let rate = self.access.message_rate();
-        let session = self.sessions.get_mut(&by).ok_or(UNKNOWN_USER)?;
-        if !allow(&mut session.messages_until, rate) {
+        if !allow(&mut self.spent(by)?.messages_until, rate) {
             return Err(refuse(
                 ErrorCode::TooManyMessages,
                 "you are writing too quickly, wait a moment",
@@ -1536,6 +1605,14 @@ impl State {
 /// channel it is in, or the whole server.
 fn place_of(temporary: &BTreeMap<ChannelId, Temporary>, channel: ChannelId) -> Option<ChannelId> {
     temporary.get(&channel).map_or(Some(channel), |t| t.parent)
+}
+
+/// Whether a user is this person, with whatever name. Never a bot, see [`State::former`].
+fn same_person(user: &User, account_id: Option<AccountId>, fingerprint: Option<&str>) -> bool {
+    match account_id {
+        Some(_) => user.account_id == account_id && !user.bot,
+        None => fingerprint.is_some() && user.fingerprint.as_deref() == fingerprint,
+    }
 }
 
 /// Whose relays count together: those of an account also after connecting again.
@@ -1624,6 +1701,14 @@ pub(crate) fn allow(until: &mut Instant, rate: Rate) -> bool {
     true
 }
 
+/// Forgives as much as it takes for one more to fit into `rate`.
+fn leave_one(until: &mut Instant, rate: Rate) {
+    if rate.count > 0 {
+        let interval = Duration::from_secs(rate.seconds.into()) / rate.count;
+        *until = (*until).min(Instant::now() + interval * (rate.count - 1));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1641,5 +1726,22 @@ mod tests {
         let lan = ["192.168.0.2", "192.168.0.2", "192.168.0.2", "192.168.0.2", "192.168.0.2"];
         assert_eq!(from(&[&lan[..], &["192.168.0.3"]].concat()), None);
         assert_eq!(from(&[]), None);
+    }
+
+    #[test]
+    fn one_more_fits_after_coming_back() {
+        for rate in [Rate { count: 1, seconds: 60 }, Rate { count: 5, seconds: 600 }] {
+            let mut until = Instant::now();
+            while allow(&mut until, rate) {}
+            leave_one(&mut until, rate);
+            assert!(allow(&mut until, rate));
+            assert!(!allow(&mut until, rate));
+        }
+        // Whoever has used less keeps what is left.
+        let rate = Rate { count: 5, seconds: 600 };
+        let mut until = Instant::now();
+        assert!(allow(&mut until, rate));
+        leave_one(&mut until, rate);
+        assert_eq!((0..9).filter(|_| allow(&mut until, rate)).count(), 4);
     }
 }

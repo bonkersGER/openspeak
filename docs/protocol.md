@@ -162,7 +162,8 @@ fewer than 5 connections, bots, and accounts with a password.
 
 Whoever logs in while still connected, with the same account (without a database: the same profile)
 and the same nickname, replaces the older connection: the server may not have noticed yet that the line
-broke. With another nickname, both stay.
+broke. With another nickname, both stay, up to 5 times unless the server is set otherwise. One more
+gets `server_full`.
 The older one gets `kicked`, so that two computers with one profile do not replace each other for
 ever. Bots are refused with `nickname_in_use` instead, as they connect again by themselves.
 

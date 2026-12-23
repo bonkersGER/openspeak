@@ -1490,6 +1490,11 @@ QString Connection::describe(const std::string& code, const std::string& message
         return tr("The server does not accept this nickname. Use 1 to 32 characters.");
     if (code == "nickname_in_use")
         return tr("Somebody on the server already uses this nickname.");
+    // See `admit` in the server's hub.rs.
+    if (code == "server_full" && reason == QStringLiteral("you are connected too many times already, with other names"))
+        return tr("You are connected to this server too many times already, with other names.");
+    if (code == "server_full" && reason == QStringLiteral("too many are connected from your address already"))
+        return tr("Too many people are connected to this server from your address already.");
     if (code == "server_full")
         return tr("The server is full.");
     if (code == "too_much")

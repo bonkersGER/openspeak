@@ -16,7 +16,7 @@ use tracing::{error, info, warn};
 
 use crate::access::{Access, Rate, fingerprint, ip_key, ip_network};
 use crate::guesses::{self, Guesses};
-use crate::hub::{self, Hub, allow, unwelcome};
+use crate::hub::{self, Hub, Places, allow, unwelcome};
 use crate::icon_search::IconSearch;
 use crate::metrics::{Counters, History};
 use crate::password;
@@ -101,6 +101,11 @@ pub struct Config {
     /// Password for profiles.
     pub password: Option<String>,
     pub max_users: usize,
+    /// How often one person may be connected at once, each time with another name. 0 for no limit.
+    pub max_per_person: usize,
+    /// How many may be connected from one address, besides accounts with a password and bots. 0
+    /// for no limit of its own, as a whole party may come through one router.
+    pub max_per_address: usize,
     /// Limit for every shared screen; 0 turns sharing off.
     pub max_screen_kbps: u32,
     /// Channels to use without a database. Must not be empty then.
@@ -233,8 +238,12 @@ impl Server {
             Some(f) => Some(Relay::start(f.socket, f.advertised, f.ports).await?),
             None => None,
         };
-        let hub =
-            Hub::new(config.name, config.max_users, config.max_screen_kbps, access, media, relay);
+        let places = Places {
+            users: config.max_users,
+            per_person: config.max_per_person,
+            per_address: config.max_per_address,
+        };
+        let hub = Hub::new(config.name, places, config.max_screen_kbps, access, media, relay);
         let server = Arc::new(Self {
             hub,
             trusted_proxies: config.trusted_proxies,

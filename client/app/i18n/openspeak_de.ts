@@ -553,6 +553,14 @@
         <translation>Der Server meldet mehr Personen oder Kanäle, als OpenSpeak anzeigen kann.</translation>
     </message>
     <message>
+        <source>You are connected to this server too many times already, with other names.</source>
+        <translation>Du bist schon zu oft mit diesem Server verbunden, unter anderen Namen.</translation>
+    </message>
+    <message>
+        <source>Too many people are connected to this server from your address already.</source>
+        <translation>Von deiner Adresse sind schon zu viele Personen mit diesem Server verbunden.</translation>
+    </message>
+    <message>
         <source>You have connected again with this name, maybe on another computer. That ended this connection.</source>
         <translation>Du hast dich mit diesem Namen noch einmal verbunden, vielleicht an einem anderen Computer. Deshalb wurde diese Verbindung beendet.</translation>
     </message>

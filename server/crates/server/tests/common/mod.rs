@@ -51,6 +51,8 @@ pub async fn start_server_config(
         afk_channel: Some("AFK".into()),
         password: password.map(Into::into),
         max_users: 8,
+        max_per_person: 5,
+        max_per_address: 0,
         max_screen_kbps: 1000,
         store,
         trusted_proxies: vec![],

@@ -82,6 +82,16 @@ struct Args {
     /// afterwards it is changed in the web interface
     #[arg(long, env = "OPENSPEAK_MAX_USERS", default_value_t = 64)]
     max_users: usize,
+    /// How often one person may be connected at once, for example on several computers, each time
+    /// with another name. 0 for no limit
+    #[arg(long, env = "OPENSPEAK_MAX_PER_PERSON", default_value_t = 5)]
+    max_per_person: usize,
+    /// How many people may be connected from one address at once. 0 for no limit, as many may share
+    /// the address of a router; the last quarter of the places is not for such a crowd anyway.
+    /// Where every computer has an address of its own, a small number keeps one of them from
+    /// taking the places of others
+    #[arg(long, env = "OPENSPEAK_MAX_PER_ADDRESS", default_value_t = 0)]
+    max_per_address: usize,
     /// Most a shared screen may use, in kbit/s. The server sends it to everyone who is
     /// watching, so its own connection needs a multiple of that. With a database it counts only
     /// at the first start; the "Server" page of the web interface changes it afterwards. 0 turns
@@ -417,6 +427,8 @@ async fn main() -> anyhow::Result<()> {
         afk_channel,
         password: args.password,
         max_users: args.max_users,
+        max_per_person: args.max_per_person,
+        max_per_address: args.max_per_address,
         max_screen_kbps: args.max_screen_kbps,
         store,
         trusted_proxies: trusted_proxies.clone(),

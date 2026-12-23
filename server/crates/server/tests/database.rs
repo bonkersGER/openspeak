@@ -2062,6 +2062,19 @@ async fn flooding_is_limited(kind: Kind) {
     }
     assert_eq!(pia.ws.error().await, ErrorCode::TooManyMessages);
 
+    // Being connected once more, or again, brings no new messages. It leaves one change of the
+    // channel, for those who come back to where they were.
+    for name in ["Pia 2", "Pia"] {
+        let mut ws = Signaling::open(server).await;
+        welcome_of(ws.profile_login(name, None, &profile_key("Pia")).await);
+        ws.send(&ClientMessage::Join { channel_id: TALK }).await;
+        assert_eq!(ws.recv_until(moved).await, TALK);
+        ws.send(&ClientMessage::Join { channel_id: LOBBY }).await;
+        assert_eq!(ws.error().await, ErrorCode::TooManyChannelChanges);
+        ws.send(&ClientMessage::SendChannelMessage { channel_id: TALK, text: "four".into() }).await;
+        assert_eq!(ws.error().await, ErrorCode::TooManyMessages);
+    }
+
     // Without a limit, nothing is refused; and the limits are kept.
     api.ok("PATCH", "/server", json!({ "message_rate": { "count": 0, "seconds": 60 } })).await;
     let restarted = start_server_with(None, Some(db.open().await)).await;

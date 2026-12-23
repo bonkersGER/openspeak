@@ -23,6 +23,8 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     password: None,
                     // One address only gets three quarters of the places.
                     max_users: clients * 2,
+                    max_per_person: 0,
+                    max_per_address: 0,
                     // Screens on, for the sound of screens in scenario i.
                     max_screen_kbps: 8000,
                     store: None,

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Client, LOBBY, Signaling, start_server, start_server_config};
+use common::{Client, LOBBY, Signaling, profile_key, start_server, start_server_config};
 use openspeak_protocol::{ClientMessage, ErrorCode, ServerMessage};
 
 /// Reads until the server closes the connection; the last error is why.
@@ -100,6 +100,81 @@ async fn temporary_channels_count_as_changing_the_channel() {
     // Joining is limited the same way, as it was already used up.
     a.ws.send(&ClientMessage::Join { channel_id: LOBBY }).await;
     assert_eq!(a.ws.error().await, ErrorCode::TooManyChannelChanges);
+}
+
+/// Logs in with a name and the profile of `person`; the code if that is refused.
+async fn enter(
+    server: std::net::SocketAddr,
+    address: Option<&str>,
+    name: &str,
+    person: &str,
+) -> Result<Signaling, ErrorCode> {
+    let mut ws = Signaling::open_from(server, address).await;
+    match ws.profile_login(name, None, &profile_key(person)).await {
+        ServerMessage::Welcome { .. } => Ok(ws),
+        ServerMessage::Error { code, .. } => Err(code),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn one_person_is_connected_only_so_often() {
+    let server = start_server_config(None, None, |c| c.max_per_person = 2).await;
+    let mut desk = enter(server, None, "Pia", "Pia").await.unwrap();
+    let _laptop = enter(server, None, "Pia 2", "Pia").await.unwrap();
+    assert_eq!(enter(server, None, "Pia 3", "Pia").await.err(), Some(ErrorCode::ServerFull));
+    // The limit is for each person.
+    let _ben = enter(server, None, "Ben", "Ben").await.unwrap();
+    // Connecting again still replaces the own old connection.
+    let _desk = enter(server, None, "Pia", "Pia").await.unwrap();
+    assert_eq!(closed_because(&mut desk).await, Some(ErrorCode::Kicked));
+    assert_eq!(enter(server, None, "Pia 3", "Pia").await.err(), Some(ErrorCode::ServerFull));
+
+    let server = start_server_config(None, None, |c| c.max_per_person = 0).await;
+    let mut inside = vec![];
+    for n in 0..8 {
+        inside.push(enter(server, None, &format!("Pia {n}"), "Pia").await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn an_address_can_have_a_limit() {
+    let server = start_server_config(None, None, |c| {
+        c.trusted_proxies = vec![[127, 0, 0, 1].into()];
+        c.max_per_address = 2;
+    })
+    .await;
+    let (one, other) = (Some("203.0.113.5"), Some("198.51.100.7"));
+    let _a = enter(server, one, "a", "a").await.unwrap();
+    let _b = enter(server, one, "b", "b").await.unwrap();
+    assert_eq!(enter(server, one, "c", "c").await.err(), Some(ErrorCode::ServerFull));
+    let _c = enter(server, other, "c", "c").await.unwrap();
+    // Coming back is not one more, and this computer has no limit.
+    let _a = enter(server, one, "a", "a").await.unwrap();
+    for name in ["d", "e", "f"] {
+        enter(server, None, name, name).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn several_connections_do_not_bring_more_changes() {
+    let server = start_server(None).await;
+    let mut a = enter(server, None, "a", "a").await.unwrap();
+    let mut again = enter(server, None, "a 2", "a").await.unwrap();
+    let mut b = Client::connect(server, "b").await;
+    // Each alone would be within the limit.
+    for ws in [&mut a, &mut again] {
+        for n in 0..15 {
+            let muted = n % 2 == 0;
+            ws.send(&ClientMessage::SetState { muted, deafened: false, away: false }).await;
+        }
+    }
+    let left = |m| match m {
+        ServerMessage::UserLeft { session_id } => Some(session_id),
+        _ => None,
+    };
+    b.ws.recv_until(left).await;
+    b.set_state(true, false).await;
 }
 
 #[tokio::test]

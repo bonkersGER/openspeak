@@ -124,7 +124,10 @@ server restarts.
   everybody about more than 20 changes (muted, away, sharing, camera) in 10 seconds. Each
   address may log in 30 times a minute and bring 100 new profiles an hour; this computer is not
   limited. The last quarter of the places is only for addresses with fewer than 5 connections,
-  bots, and accounts with a password.
+  bots, and accounts with a password. The limits for messages and changes are for each person,
+  however often they are connected, and connecting again does not start them anew. One person
+  may be connected 5 times at once with different names (`--max-per-person`), and
+  `--max-per-address` sets a limit for each address, which there is none without it.
 - `screen-limit` lets the screens of an account or of a group's members use something else than
   `max_screen_kbps`. An account's own limit comes first, then the highest of its groups, then the
   server's. `GET /accounts` and `GET /groups` show it as `screen_kbps`, null if there is none.

@@ -226,6 +226,10 @@ permissions work.
 - `--name` and `--max-users` count only at the first start; afterwards the "Server" page of the web
   interface changes them. That page also shows the channels with everybody in them, to move,
   mute, kick and ban people and to arrange channels by dragging them.
+- `--max-per-person` says how often one person may be connected at once with different names, 5
+  without it. `--max-per-address` limits how many may come from one address. There is no such limit
+  without it, as many people may share the address of a router. In a LAN where every computer has an
+  address of its own, a small number keeps one of them from taking the places of others.
 - `openspeak-server account password admin` sets a new password, also while the server runs.
   `openspeak-server account add Alice --group Admin` creates another account. Further
   administrators can also be created on the "Accounts" page: a new account in the group Admin.

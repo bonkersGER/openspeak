@@ -42,6 +42,7 @@ const elsewhere = [
   "this profile was handed over to another computer",
   "this screen is not shared here any more",
   "this signal is too large",
+  "too many are connected from your address already",
   "too many changes in a short time, disconnected",
   "too many logins, wait a minute",
   "too many new profiles from this address, try again later",
@@ -51,6 +52,7 @@ const elsewhere = [
   "wrong server password",
   "you are not in this channel any more",
   "you are changing channels too quickly, wait a moment",
+  "you are connected too many times already, with other names",
   "you are writing too quickly, wait a moment",
 ];
 
