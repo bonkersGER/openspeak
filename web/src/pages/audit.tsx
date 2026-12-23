@@ -15,6 +15,7 @@ function title({ action, details }: AuditEntry): string {
     set_password: "Password changed",
     set_two_factor: details.enabled ? "Authenticator app set up" : "Authenticator app turned off",
     lock_two_factor: "Locked for 15 minutes: too many wrong codes, with the right password",
+    log_in: "Logged in to the web interface",
     set_disabled: details.disabled ? "Account disabled" : "Account enabled",
     delete_account: "Account deleted",
     hand_over: "Handed over to a new profile",
@@ -76,6 +77,7 @@ function more({ action, details }: AuditEntry): string {
       return [until, details.ip, details.reason].filter(Boolean).join(", ");
     }
     case "lock_two_factor":
+    case "log_in":
       return String(details.ip);
     case "kick":
       return String(details.reason);

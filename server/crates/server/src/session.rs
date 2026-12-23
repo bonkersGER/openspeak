@@ -45,7 +45,8 @@ pub async fn run(socket: WebSocket, server: Arc<Server>, ip: IpAddr, encrypted: 
 
     match timeout(HELLO_TIMEOUT, login(&mut stream, &server, ip, encrypted, &outbox)).await {
         Ok(Some((id, bot))) => {
-            info!(session = id, "connected");
+            let account = server.hub.person(id).ok().and_then(|person| person.account_id);
+            info!(session = id, account, %ip, "connected");
             // From here on only the hub keeps the connection open: when it drops
             // the session, the writer finishes and the connection ends.
             let replies = outbox.downgrade();

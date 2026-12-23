@@ -117,6 +117,13 @@ previous channel.
   and restoring one replaces all permissions.
 - A change after which nobody could manage permissions any more is refused. Only accounts with a
   password count, as profiles and bots do not get into the web interface.
+- An address may fail to log in 10 times a minute. After 20 wrong passwords for one account within
+  15 minutes, from whatever addresses, each address has only 3 attempts at that account in that
+  time, and a whole network of IPv6 (/48) has 24. Addresses the account has logged in from since the
+  server started are exempt, and one that has not tried yet still gets its attempts, so nobody can
+  lock the owner out from elsewhere.
+- The log of the server names the address of every failed login, and that of whoever connects or
+  logs in to the web interface.
 - Whoever has access to the server machine can always repair things with
   `openspeak-server account`.
 
@@ -139,6 +146,7 @@ limits count for each of them.
 
 Every change to accounts, groups, rules, channels and bans is recorded in the same transaction
 that makes it, together with who did it: if it cannot be recorded, it does not happen. Kicks are
-recorded as well, temporary channels and moving users are not. Entries contain the addresses of
-banned people, and the one wrong codes of an authenticator app came from, but never passwords, bot keys or their hashes. They are kept until somebody deletes them
+recorded as well, and so are logins to the web interface. Temporary channels and moving users are
+not. Entries contain the addresses of banned people, those of logins to the web interface, and the
+one wrong codes of an authenticator app came from, but never passwords, bot keys or their hashes. They are kept until somebody deletes them
 from the table `audit_log`.

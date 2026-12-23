@@ -308,6 +308,7 @@ const de = {
   "Locked for 15 minutes: too many wrong codes, with the right password":
     "15 Minuten gesperrt: zu viele falsche Codes, mit dem richtigen Passwort",
   "somebody not logged in": "jemand ohne Anmeldung",
+  "Logged in to the web interface": "An der Weboberfläche angemeldet",
   "wrong code; is the clock of the phone right?":
     "Der Code ist falsch. Geht die Uhr des Handys richtig?",
   "enter the code from your authenticator app": "Gib den Code aus deiner Authenticator-App ein.",
@@ -317,6 +318,8 @@ const de = {
   "only accounts with a password log in to the web interface":
     "Nur Konten mit Passwort melden sich in der Weboberfläche an.",
   "too many failed logins, wait a minute": "Zu viele Fehlversuche. Warte eine Minute.",
+  "too many wrong passwords for this account, try again in 15 minutes":
+    "Zu viele falsche Passwörter für dieses Konto. Versuch es in 15 Minuten wieder.",
   "you are not allowed to do this": "Das darfst du nicht.",
   "this does not exist any more": "Das gibt es nicht mehr.",
   "this name is already in use": "Dieser Name ist schon vergeben.",

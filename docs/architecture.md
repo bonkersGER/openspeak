@@ -41,7 +41,8 @@ the changes. With PostgreSQL, they are announced with `NOTIFY` instead. Two serv
 users and temporary channels.
 
 Passwords are hashed with Argon2id, at most two at a time so that logins cannot take the
-processor away from voice. After 10 failed logins within a minute an address has to wait.
+processor away from voice. After 10 failed logins within a minute an address has to wait. Wrong
+passwords also count per account, see [permissions.md](permissions.md#protection-against-taking-over).
 
 The specification planned a separate login over HTTPS. The voice client logs in over its
 WebSocket instead, which uses the same TLS connection and saves a step; the HTTP API has its own

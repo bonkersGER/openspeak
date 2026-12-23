@@ -192,6 +192,7 @@ async fn login(
     let login = server.check_account(&body.name, &body.password, ip).await?;
     server.check_code(login.account, body.code.as_deref(), ip).await?;
     server.check_welcome(login.account)?;
+    server.note_login(login.account, ip).await?;
     Ok(Json(json!({ "token": server.issue_token(login)? })))
 }
 

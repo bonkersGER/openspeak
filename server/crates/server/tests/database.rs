@@ -10,7 +10,9 @@ mod common;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use common::{Client, LOBBY, Signaling, TALK, profile_key, say, start_server_with};
+use common::{
+    Client, LOBBY, Signaling, TALK, profile_key, say, start_server_config, start_server_with,
+};
 use openspeak_protocol::{ClientMessage, ErrorCode, PRIORITY_SPEECH, Permission, ServerMessage};
 use openspeak_server::store::{Actor, Change, Store};
 use openspeak_server::{password, two_factor};
@@ -86,6 +88,8 @@ both!(
     whoever_says_which_server_they_see_has_to_go_on,
     administrators_can_add_a_code_from_an_app,
     wrong_codes_lock_the_account_for_every_address,
+    guessing_from_many_addresses_gets_slower_but_locks_nobody_out,
+    logins_to_the_web_interface_are_in_the_audit_log,
 );
 
 struct Database {
@@ -2232,7 +2236,7 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     assert_eq!(chess["parent_id"], games);
     assert_eq!(api.get("/bans").await[0]["name"], "Mod");
     let log = api.get("/audit").await;
-    assert_eq!(log[0]["action"], "restore");
+    assert_eq!((&log[0]["action"], &log[1]["action"]), (&json!("log_in"), &json!("restore")));
     assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "set_max_users"));
     assert!(account_id_or_none(&api, "Other").await.is_none());
 
@@ -2466,6 +2470,64 @@ async fn wrong_codes_lock_the_account_for_every_address(kind: Kind) {
     assert_eq!(locked[0]["target"], "Admin");
     assert_eq!(locked[0]["actor_id"], Value::Null);
     assert_eq!(locked[0]["details"]["ip"], "127.0.0.1");
+    db.drop().await;
+}
+
+async fn guessing_from_many_addresses_gets_slower_but_locks_nobody_out(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_config(None, Some(store), |config| {
+        config.trusted_proxies = vec![std::net::Ipv4Addr::LOCALHOST.into()];
+    })
+    .await;
+    // Too long for any password, so that no time goes into hashing it.
+    let wrong = "x".repeat(2000);
+    let login = async |address: &str, password: &str| {
+        let mut ws = Signaling::open_from(server, Some(address)).await;
+        match ws.account_login("Admin", password).await {
+            ServerMessage::Welcome { .. } => None,
+            other => Some(error_code(other)),
+        }
+    };
+    const WRONG: Option<ErrorCode> = Some(ErrorCode::AuthenticationFailed);
+    const WAIT: Option<ErrorCode> = Some(ErrorCode::TooManyAttempts);
+
+    assert_eq!(login("192.0.2.1", PASSWORD).await, None);
+    for address in ["198.51.100.1", "198.51.100.2"] {
+        for _ in 0..10 {
+            assert_eq!(login(address, &wrong).await, WRONG);
+        }
+    }
+    // From now on there are only a few attempts from each address,
+    for _ in 0..3 {
+        assert_eq!(login("198.51.100.3", &wrong).await, WRONG);
+    }
+    assert_eq!(login("198.51.100.3", PASSWORD).await, WAIT);
+    // which leaves some for the owner, wherever they are, and more where they were before.
+    assert_eq!(login("203.0.113.1", PASSWORD).await, None);
+    for _ in 0..5 {
+        assert_eq!(login("192.0.2.1", &wrong).await, WRONG);
+    }
+    assert_eq!(login("192.0.2.1", PASSWORD).await, None);
+    db.drop().await;
+}
+
+async fn logins_to_the_web_interface_are_in_the_audit_log(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    let admin = account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let anonymous = Api { server, token: String::new() };
+    let wrong = json!({ "name": "Admin", "password": "wrong horse" });
+    assert_eq!(anonymous.err("POST", "/login", wrong).await, "authentication_failed");
+    let api = Api::login(server, "Admin").await;
+    let log = api.get("/audit").await;
+    let logins: Vec<_> =
+        log.as_array().unwrap().iter().filter(|e| e["action"] == "log_in").collect();
+    assert_eq!(logins.len(), 1, "{log}");
+    assert_eq!((&logins[0]["actor"], &logins[0]["target"]), (&json!("Admin"), &json!("Admin")));
+    assert_eq!(logins[0]["details"], json!({ "account_id": admin, "ip": "127.0.0.1" }));
     db.drop().await;
 }
 

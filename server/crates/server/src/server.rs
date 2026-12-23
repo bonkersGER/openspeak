@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 use crate::access::{Access, Rate, fingerprint, ip_key, ip_network};
+use crate::guesses::{self, Guesses};
 use crate::hub::{Hub, allow, unwelcome};
 use crate::icon_search::IconSearch;
 use crate::metrics::{Counters, History};
@@ -22,7 +23,7 @@ use crate::password;
 use crate::refusal::{DENIED, NO_DATABASE, NOT_FOUND, Refusal, refuse};
 use crate::relay::Relay;
 use crate::store::{Actor, Backup, Change, Store, allowed};
-use crate::text::{clean_reason, valid_name};
+use crate::text::{clean_reason, name_key, valid_name};
 use crate::two_factor;
 
 /// Failed logins per address within the window.
@@ -30,7 +31,7 @@ const MAX_FAILURES: u32 = 10;
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 /// How many times that, and as many logins and new profiles, a whole network of IPv6 may have.
 /// Some customers get one, with thousands of the parts that count as an address.
-const NETWORK_SHARE: u32 = 8;
+pub(crate) const NETWORK_SHARE: u32 = 8;
 /// Logins over the WebSocket per address: everybody sees each one come and go, so connecting
 /// again and again would flood them. Enough for a crowd behind one router.
 const LOGIN_RATE: Rate = Rate { count: 30, seconds: 60 };
@@ -138,6 +139,8 @@ pub struct Server {
     /// Held while the hub takes over a new state, so that an older one cannot win.
     updating: tokio::sync::Mutex<()>,
     failures: Mutex<HashMap<String, (Instant, u32)>>,
+    /// The wrong passwords for each account.
+    guesses: Mutex<Guesses>,
     /// When the logins of each address are paid off, see [`LOGIN_RATE`].
     logins: Mutex<HashMap<String, Instant>>,
     /// The same for new profiles, see [`PROFILE_RATE`].
@@ -235,6 +238,7 @@ impl Server {
             store: config.store,
             updating: tokio::sync::Mutex::default(),
             failures: Mutex::default(),
+            guesses: Mutex::default(),
             logins: Mutex::default(),
             new_profiles: Mutex::default(),
             tokens: Mutex::default(),
@@ -483,6 +487,7 @@ impl Server {
         let Some(id) = self.hub.with_access(|a| a.bot_with_key(&key_hash(key))) else {
             self.count_failure(ip);
             self.failed_login();
+            warn!(%ip, "failed login: unknown bot key");
             return Err(refuse(ErrorCode::AuthenticationFailed, "unknown bot key"));
         };
         self.check_welcome(id)?;
@@ -547,6 +552,7 @@ impl Server {
             self.count_failure(ip);
             if !password::verify(given, Some(hash.clone())).await {
                 self.failed_login();
+                warn!(%ip, "failed login: wrong server password");
                 return Err(WRONG);
             }
             self.forgive(ip);
@@ -557,6 +563,7 @@ impl Server {
             if !given.is_empty() {
                 self.count_failure(ip);
                 self.failed_login();
+                warn!(%ip, "failed login: wrong server password");
             }
             return Err(WRONG);
         }
@@ -572,8 +579,18 @@ impl Server {
         let store = self.store()?;
         self.check_attempts(ip)?;
         // Counted in advance, as many attempts could be made while the first is checked.
+        // Names no account can have are kept as one, as they could be very long.
+        let name = Some(name.trim()).filter(|name| valid_name(name)).unwrap_or_default();
+        let (key, address) = (name_key(name), ip_key(ip));
+        let attempt = self.guesses().attempt(&key, &address, ip_network(ip), Instant::now());
+        let Some(guessed) = attempt else {
+            return Err(refuse(
+                ErrorCode::TooManyAttempts,
+                "too many wrong passwords for this account, try again in 15 minutes",
+            ));
+        };
         self.count_failure(ip);
-        let account = self.hub.with_access(|a| a.account_named(name.trim()));
+        let account = self.hub.with_access(|a| a.account_named(name));
         let stored = match account {
             Some(id) => store.password_hash(id).await?,
             None => None,
@@ -583,13 +600,35 @@ impl Server {
         match account.zip(version) {
             Some((account, password_version)) if correct => {
                 self.forgive(ip);
+                self.guesses().right(&key, &address);
                 Ok(LoggedIn { account, password_version })
             }
             _ => {
                 self.failed_login();
+                // Not what was typed as a name: it could be a password in the wrong field.
+                match account {
+                    Some(account) => warn!(account, name, %ip, "failed login: wrong password"),
+                    None => warn!(%ip, "failed login: no such account"),
+                }
+                if let Some(account) = account.filter(|_| guessed == guesses::MANY) {
+                    warn!(
+                        account,
+                        name,
+                        "many wrong passwords for this account, somebody may be guessing; for a \
+                         while every address gets only a few attempts at it"
+                    );
+                }
                 Err(refuse(ErrorCode::AuthenticationFailed, "wrong account name or password"))
             }
         }
+    }
+
+    /// Notes that somebody logged in to the web interface, in the audit log and the log.
+    pub async fn note_login(&self, account: AccountId, ip: IpAddr) -> Result<(), Refusal> {
+        let change = Change::LogIn { account_id: account, ip: ip_key(ip) };
+        self.change(Actor::Account(account), change).await?;
+        info!(account, %ip, "logged in to the web interface");
+        Ok(())
     }
 
     /// The second step for accounts with an authenticator app. Call after [`check_account`].
@@ -631,6 +670,7 @@ impl Server {
         let step = two_factor::check(&secret, code);
         if step.is_none() {
             self.failed_login();
+            warn!(account, %ip, "failed login: wrong code from an authenticator app");
             if count == MAX_WRONG_CODES {
                 warn!(account, %ip, "too many wrong codes from an authenticator app");
                 // Somebody knows the password, which the owner should hear about.
@@ -643,6 +683,7 @@ impl Server {
         }
         if !step.is_some_and(|step| self.use_code(account, step)) {
             self.failed_login();
+            warn!(account, %ip, "failed login: a code that was used already");
             let message = "this code was used already, wait for the next one";
             return Err(refuse(ErrorCode::AuthenticationFailed, message));
         }
@@ -847,6 +888,10 @@ impl Server {
 
     fn failures(&self) -> MutexGuard<'_, HashMap<String, (Instant, u32)>> {
         self.failures.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn guesses(&self) -> MutexGuard<'_, Guesses> {
+        self.guesses.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn wrong_codes(&self) -> MutexGuard<'_, HashMap<AccountId, (Instant, u32)>> {

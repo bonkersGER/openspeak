@@ -3,6 +3,7 @@
 pub mod access;
 mod api;
 pub mod backups;
+mod guesses;
 mod hub;
 mod icon;
 mod icon_search;

@@ -252,6 +252,11 @@ pub enum Change {
         /// Where the last one came from.
         ip: String,
     },
+    /// Only for the audit log: somebody logged in to the web interface.
+    LogIn {
+        account_id: AccountId,
+        ip: String,
+    },
     CreateBot {
         name: String,
         /// Of the key, which is shown only once.
@@ -1233,6 +1238,7 @@ pub(crate) fn allowed(actor: Actor, change: &Change, access: &Access) -> bool {
         }
         // Never somebody's own decision: the server notes it before anybody is logged in.
         Change::LockTwoFactor { .. } => account.is_none(),
+        Change::LogIn { account_id, .. } => account == Some(*account_id),
     }
 }
 
@@ -1264,6 +1270,7 @@ fn target(change: &Change, access: &Access) -> String {
         Change::SetPassword { account_id, .. }
         | Change::SetTwoFactor { account_id, .. }
         | Change::LockTwoFactor { account_id, .. }
+        | Change::LogIn { account_id, .. }
         | Change::RenewBotKey { account_id, .. }
         | Change::SetDisabled { account_id, .. }
         | Change::DeleteAccount { account_id } => account_name(access, *account_id),
