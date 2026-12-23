@@ -5,6 +5,11 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.38
 
+Windows that open without a flash, and keys of the Stream Deck that answer in color. Old and new versions
+still work together, and servers that run 0.1.37 need no update. If your OpenSpeak says “TLS initialization
+failed” when it looks for updates, please download the installer from the release page once and start it, as
+described under 0.1.35.
+
 - **Stream Deck:** The key that changes the shared window turns green with a small tick for a moment when it
   worked. It turns red with a small cross when it did not, and so do the keys for sharing and the camera.
   Needs the new plugin. Thanks to davidh2k.
