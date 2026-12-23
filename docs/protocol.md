@@ -102,8 +102,9 @@ hexadecimal in groups of four, like `7F3A-91C2-4B5D-0E11`.
 
 Without a database, any valid profile is let in, and nothing is stored.
 
-Nicknames have 1 to 32 characters, without control or invisible formatting characters, and are
-unique regardless of case.
+Nicknames have 1 to 32 characters, without control or invisible formatting characters. They are
+unique regardless of case and of how their characters are put together (Unicode NFKC). Other
+spaces become ordinary ones, so the nickname in `welcome` may differ from the one in `hello`.
 
 ## Server to client
 
@@ -149,7 +150,7 @@ include the receiver. Changes are sent to everyone, including whoever caused the
 
 Error codes: `unsupported_version`, `bad_message`, `not_authenticated`, `authentication_failed`,
 `invalid_nickname`, `nickname_in_use`, `server_full`, `unknown_channel`, `media_failed`,
-`account_required` (the nickname belongs to an account, a bot or a profile with groups),
+`account_required` (the nickname belongs to an account, a bot, a profile with groups or the server),
 `profile_required` (`hello` without `identity`, `account_password` or `bot_key`), `too_many_attempts`, `wrong_server` (the profile signed that it sees another server), `too_many_messages` (this text was not delivered), `flooding` (far too much of anything; the server closes the connection), `too_many_channel_changes` (`join` came too often;
 the user stays where they are), `kicked`, `banned`,
 `permission_denied`, `invalid_request`, `name_taken`, `not_found`, `unavailable` (no database).

@@ -27,7 +27,7 @@ use crate::access::{
 };
 use crate::icon;
 use crate::refusal::{DENIED, NOT_FOUND, Refusal, refuse};
-use crate::text::valid_name;
+use crate::text::{console_name, name_key, plain_spaces, valid_name};
 
 /// Sent after every change, so that a running server notices changes by another process.
 #[cfg(feature = "postgres")]
@@ -1016,9 +1016,14 @@ fn check(change: &Change, access: &Access) -> Result<(), Refusal> {
         {
             invalid("names have 1 to 32 printable characters")
         }
+        Change::CreateAccount { name, .. } | Change::CreateBot { name, .. }
+            if plain_spaces(name) != *name =>
+        {
+            invalid("names of accounts have only ordinary spaces")
+        }
         // That profile could not log in any more.
         Change::CreateAccount { name, .. } | Change::CreateBot { name, .. }
-            if access.name_reserved(name, None) =>
+            if access.name_reserved(name, None) || console_name(name) =>
         {
             Err(refuse(ErrorCode::NameTaken, "this name is already in use"))
         }

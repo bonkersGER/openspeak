@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use openspeak_protocol::{AccountId, Badge, ChannelId, ChannelPermissions, Permission};
 use serde::{Deserialize, Serialize};
 
-use crate::text::name_key;
+use crate::text::{name_key, plain_spaces};
 
 pub type GroupId = u32;
 
@@ -127,6 +127,16 @@ impl Account {
     pub fn fingerprint(&self) -> Option<String> {
         self.public_key.as_deref().map(fingerprint)
     }
+
+    /// Whether nobody else may use its name.
+    fn keeps_name(&self) -> bool {
+        !self.profile() || !self.groups.is_empty()
+    }
+}
+
+/// Stricter than [`name_key`]: only case and the kind of space do not matter.
+fn same_spelling(one: &str, other: &str) -> bool {
+    plain_spaces(one).to_lowercase() == plain_spaces(other).to_lowercase()
 }
 
 /// Of a profile's key, for people to tell profiles apart: 7F3A-91C2-4B5D-0E11.
@@ -386,20 +396,45 @@ impl Access {
 
     /// The account with a password or the bot of this name. Profiles may share names.
     pub fn account_named(&self, name: &str) -> Option<AccountId> {
-        let key = name_key(name);
-        let named = |a: &Account| !a.profile() && name_key(&a.name) == key;
-        self.accounts.iter().find(|(_, a)| named(a)).map(|(id, _)| *id)
+        let find = |same: &dyn Fn(&str) -> bool| {
+            let named = |a: &Account| !a.profile() && same(&a.name);
+            self.accounts.iter().find(|(_, a)| named(a)).map(|(id, _)| *id)
+        };
+        // There may be two that look the same from before that was refused. Each is found by its
+        // own spelling.
+        let (exact, key) = (name.to_lowercase(), name_key(name));
+        find(&|n| n.to_lowercase() == exact).or_else(|| find(&|n| name_key(n) == key))
     }
 
     /// Whether `name` is reserved for somebody other than `profile`: an account with a password,
-    /// a bot, or a profile in a group.
+    /// a bot, or a profile in a group. Who has it reserved keeps it, even if somebody else has one
+    /// that looks the same, from before that was refused.
     pub fn name_reserved(&self, name: &str, profile: Option<AccountId>) -> bool {
         let key = name_key(name);
-        self.accounts.iter().any(|(id, a)| {
-            Some(*id) != profile
-                && name_key(&a.name) == key
-                && (!a.profile() || !a.groups.is_empty())
-        })
+        !self.owns_name(profile, name)
+            && self
+                .accounts
+                .iter()
+                .any(|(id, a)| Some(*id) != profile && a.keeps_name() && name_key(&a.name) == key)
+    }
+
+    /// Whether this name is reserved for this account, in this spelling.
+    pub fn owns_name(&self, account: Option<AccountId>, name: &str) -> bool {
+        account
+            .and_then(|id| self.accounts.get(&id))
+            .is_some_and(|a| a.keeps_name() && same_spelling(&a.name, name))
+    }
+
+    /// Whether two people must not be connected with these names at the same time.
+    pub fn names_clash(
+        &self,
+        (one, name): (Option<AccountId>, &str),
+        (other, other_name): (Option<AccountId>, &str),
+    ) -> bool {
+        name_key(name) == name_key(other_name)
+            && (same_spelling(name, other_name)
+                || !self.owns_name(one, name)
+                || !self.owns_name(other, other_name))
     }
 
     pub fn profile_with_key(&self, public_key: &[u8]) -> Option<AccountId> {
@@ -670,6 +705,36 @@ mod tests {
 
         access.bans = vec![Ban { expires_at: Some(now() - 1), ..ban }];
         assert!(access.ban(Some(MEMBER), Some(ip)).is_none());
+    }
+
+    #[test]
+    fn names_that_look_the_same_belong_to_one() {
+        const PROFILE: AccountId = 3;
+        let mut access = access(&[]);
+        access.accounts.get_mut(&MEMBER).unwrap().name = "Jörg".into();
+        let mut profile = access.accounts[&MEMBER].clone();
+        profile.public_key = Some(vec![1; 32]);
+        profile.groups.clear();
+        profile.name = "Jo\u{308}rg".into();
+        access.accounts.insert(PROFILE, profile);
+        let (mine, theirs) = ("Jörg", "Jo\u{308}rg");
+        // Somebody without rights has to choose another one.
+        assert!(access.name_reserved(theirs, Some(PROFILE)) && access.name_reserved(theirs, None));
+        assert!(access.names_clash((Some(MEMBER), mine), (Some(PROFILE), theirs)));
+        assert_eq!(access.account_named("JO\u{308}RG"), Some(MEMBER));
+
+        // Both have theirs reserved, from before they counted as the same: nobody is locked out.
+        access.accounts.get_mut(&PROFILE).unwrap().groups.insert(ADMINS);
+        assert!(!access.name_reserved(theirs, Some(PROFILE)));
+        assert!(!access.name_reserved(mine, Some(MEMBER)));
+        assert!(!access.names_clash((Some(MEMBER), mine), (Some(PROFILE), theirs)));
+        // But only in their own spelling, and not twice at once in the same.
+        assert!(access.name_reserved(mine, Some(PROFILE)));
+        assert!(access.names_clash((Some(MEMBER), mine), (Some(PROFILE), mine)));
+        // The same for accounts with a password, which are found by their name.
+        access.accounts.get_mut(&PROFILE).unwrap().public_key = None;
+        assert_eq!(access.account_named(mine), Some(MEMBER));
+        assert_eq!(access.account_named(theirs), Some(PROFILE));
     }
 
     #[test]

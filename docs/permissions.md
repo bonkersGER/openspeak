@@ -19,8 +19,13 @@ write, send files, share their screen, turn on their webcam and create temporary
   Groups and rules apply to them as to everybody else; give a bot only what it needs.
 
 The names of accounts with a password, of bots and of profiles in a group belong to them: nobody
-else can use them, whatever the case. Other profiles may share a name; the fingerprint tells them
-apart.
+else can use them, whatever the case, nor one that is only written with other characters that look
+the same, like full-width letters or another kind of space. Other profiles may share a name; the
+fingerprint tells them apart. Letters of other alphabets that happen to look alike are not noticed.
+
+*Announcement* and *Server console* are what the client and the web interface call the server
+itself, so no profile can take these names, in English or German. An account or a bot can be
+called *Announcement*, but not *Server console*.
 
 Whoever reinstalls Windows or changes computers without exporting the profile comes back as a
 new profile. *Hand over* under *Accounts* gives the new profile the name, groups and bans of the

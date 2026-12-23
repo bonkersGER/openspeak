@@ -331,6 +331,8 @@ const de = {
   "passwords need at least 8 characters": "Passwörter brauchen mindestens 8 Zeichen.",
   "names have 1 to 32 printable characters":
     "Namen haben 1 bis 32 Zeichen, ohne Leerzeichen am Rand.",
+  "names of accounts have only ordinary spaces":
+    "Namen von Konten enthalten nur gewöhnliche Leerzeichen.",
   "afterwards nobody could manage permissions any more":
     "Danach könnte niemand mehr die Rechte verwalten.",
   "a channel cannot be inside itself": "Ein Channel kann nicht in sich selbst liegen.",

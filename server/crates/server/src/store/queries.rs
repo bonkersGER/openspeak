@@ -190,7 +190,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                  RETURNING id",
             )
             .bind(name)
-            .bind(name.to_lowercase())
+            .bind(name_key(name))
             .bind(password_hash)
             .fetch_one(&mut *db)
             .await?;
@@ -210,7 +210,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                  VALUES ($1, $2, '!', true, $3) RETURNING id",
             )
             .bind(name)
-            .bind(name.to_lowercase())
+            .bind(name_key(name))
             .bind(key_hash)
             .fetch_one(&mut *db)
             .await?;
@@ -228,7 +228,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 "INSERT INTO user_group (name, name_key) VALUES ($1, $2) RETURNING id",
             )
             .bind(name)
-            .bind(name.to_lowercase())
+            .bind(name_key(name))
             .fetch_one(db)
             .await?;
             return created(id);
@@ -360,7 +360,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
             sqlx::query("UPDATE user_group SET name = $2, name_key = $3 WHERE id = $1")
                 .bind(group_id.cast_signed())
                 .bind(name)
-                .bind(name.to_lowercase())
+                .bind(name_key(name))
         }
         Change::DeleteGroup { group_id } => {
             forget_screen_limit(&mut *db, Subject::Group(*group_id)).await?;

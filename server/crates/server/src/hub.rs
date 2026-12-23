@@ -17,7 +17,7 @@ use crate::access::{Access, Ban, Rate, StoredChannel, ip_key};
 use crate::metrics::Counts;
 use crate::refusal::{DENIED, Refusal, refuse};
 use crate::relay::{Holder, Relay};
-use crate::text::{clean_file_name, clean_message, valid_name};
+use crate::text::{clean_file_name, clean_message, name_key, plain_spaces, valid_name};
 
 /// Messages a client may have outstanding before it is considered stuck.
 pub const OUTBOX_CAPACITY: usize = 256;
@@ -285,8 +285,9 @@ impl Hub {
                 ));
             }
         }
-        let folded = nickname.to_lowercase();
-        if others().any(|s| s.user.nickname.to_lowercase() == folded) {
+        let me = (account_id, nickname);
+        let clash = |user: &User| state.access.names_clash(me, (user.account_id, &user.nickname));
+        if others().any(|s| clash(&s.user)) {
             return Err(refuse(ErrorCode::NicknameInUse, "this nickname is already in use"));
         }
         Ok(())
@@ -310,10 +311,7 @@ impl Hub {
         let bot = account.is_some_and(|a| a.bot);
         let admin = state.access.administrator(account_id);
         let badges = state.access.badges(account_id);
-        let nickname = match account {
-            Some(account) => account.name.clone(),
-            None => nickname.trim().to_owned(),
-        };
+        let nickname = plain_spaces(account.map_or(nickname, |account| &account.name));
         if let Some(reason) = unwelcome(&state.access, account_id, Some(ip)) {
             return Err(reason);
         }
@@ -1366,13 +1364,13 @@ impl State {
         account_id: Option<AccountId>,
         fingerprint: Option<&str>,
     ) -> Option<SessionId> {
-        let folded = nickname.trim().to_lowercase();
+        let key = name_key(nickname);
         let same = |user: &User| {
             let person = match account_id {
                 Some(_) => user.account_id == account_id && !user.bot,
                 None => fingerprint.is_some() && user.fingerprint.as_deref() == fingerprint,
             };
-            person && user.nickname.to_lowercase() == folded
+            person && name_key(&user.nickname) == key
         };
         self.sessions.values().map(|s| &s.user).find(|user| same(user)).map(|user| user.session_id)
     }

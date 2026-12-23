@@ -70,6 +70,8 @@ both!(
     a_new_password_ends_connections_with_the_old_one,
     bans_do_not_go_away_with_the_account,
     nobody_loses_their_name_to_somebody_else,
+    names_that_look_the_same_are_the_same,
+    accounts_that_look_the_same_still_get_in,
     new_keys_are_no_way_to_more_rights,
     administrators_are_marked,
     groups_have_icons,
@@ -1539,6 +1541,74 @@ async fn nobody_loses_their_name_to_somebody_else(kind: Kind) {
     assert_eq!(api.err("POST", "/bots", json!({ "name": "MAX" })).await, "name_taken");
     let mut ws = Signaling::open(server).await;
     welcome_of(ws.profile_login("Max", None, &profile_key("one")).await);
+    db.drop().await;
+}
+
+async fn names_that_look_the_same_are_the_same(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    account(&store, "Jörg", None).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+
+    // Put together in another way, or with letters of another width. Nor like the server itself.
+    for name in ["Jo\u{308}rg", "Ａｄｍｉｎ", "Server\u{A0}Console", "Announcement", "durchsage"]
+    {
+        let refused = Signaling::open(server).await.login(name, None).await;
+        assert_eq!(error_code(refused), ErrorCode::AccountRequired, "{name}");
+    }
+    let new = |name| json!({ "name": name, "password": PASSWORD, "groups": [] });
+    assert_eq!(api.err("POST", "/accounts", new("JO\u{308}RG")).await, "name_taken");
+    assert_eq!(api.err("POST", "/accounts", new("Serverkonsole")).await, "name_taken");
+    assert_eq!(api.err("POST", "/accounts", new("Max\u{A0}M")).await, "invalid_request");
+    // Those in charge may have a bot for announcements.
+    api.ok("POST", "/bots", json!({ "name": "Announcement" })).await;
+    // An account is found by its name, however it is typed.
+    Api::login(server, "Jo\u{308}rg").await;
+
+    // Other spaces keep nobody out, but look like what they are.
+    let mut first = Signaling::open(server).await;
+    let (me, users) = welcome_of(first.login("Max\u{A0}M", None).await);
+    assert_eq!(users.iter().find(|u| u.session_id == me).unwrap().nickname, "Max M");
+    let second = Signaling::open(server).await.login("max m", None).await;
+    assert_eq!(error_code(second), ErrorCode::NicknameInUse);
+    // The same person coming back takes over, with either.
+    let mut again = Signaling::open(server).await;
+    welcome_of(again.profile_login("Max M", None, &profile_key("Max\u{A0}M")).await);
+    db.drop().await;
+}
+
+async fn accounts_that_look_the_same_still_get_in(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    for (name, group) in [("Admin", Some("Admin")), ("One", None), ("Two", None)] {
+        account(&store, name, group).await;
+    }
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let ids = [account_id(&api, "One").await, account_id(&api, "Two").await];
+
+    // From before such names counted as the same.
+    let names = ["Jörg", "Jo\u{308}rg"];
+    let mut old = api.get("/backup").await;
+    for account in old["accounts"].as_array_mut().unwrap() {
+        if let Some(who) = ids.iter().position(|id| account["id"] == *id) {
+            account["name"] = json!(names[who]);
+            account["name_key"] = json!(names[who].to_lowercase());
+        }
+    }
+    api.ok("POST", "/restore", old).await;
+
+    let mut connected = vec![];
+    for (name, id) in names.iter().zip(ids) {
+        let mut ws = Signaling::open(server).await;
+        let (me, users) = welcome_of(ws.account_login(name, PASSWORD).await);
+        let user = users.iter().find(|u| u.session_id == me).unwrap();
+        assert_eq!((user.nickname.as_str(), user.account_id), (*name, Some(id as u32)));
+        assert_eq!(Api::login(server, name).await.get("/me").await["name"], *name);
+        connected.push(ws);
+    }
     db.drop().await;
 }
 

@@ -23,7 +23,7 @@ use crate::password;
 use crate::refusal::{DENIED, NO_DATABASE, NOT_FOUND, Refusal, refuse};
 use crate::relay::Relay;
 use crate::store::{Actor, Backup, Change, Store, allowed};
-use crate::text::{clean_reason, name_key, valid_name};
+use crate::text::{clean_reason, name_key, plain_spaces, system_name, valid_name};
 use crate::two_factor;
 
 /// Failed logins per address and way in within the window.
@@ -485,9 +485,15 @@ impl Server {
         ip: IpAddr,
         bound: bool,
     ) -> Result<Option<AccountId>, Refusal> {
-        let nickname = nickname.trim();
+        let nickname = &plain_spaces(nickname);
         let known = self.hub.with_access(|a| a.profile_with_key(public_key));
-        if self.hub.with_access(|a| a.name_reserved(nickname, known)) {
+        // Whoever was called like the system before that was refused stays so.
+        let reserved = self.hub.with_access(|a| {
+            let before = known.and_then(|id| a.accounts.get(&id)).map(|a| a.name.as_str());
+            a.name_reserved(nickname, known)
+                || system_name(nickname) && before != Some(nickname.as_str())
+        });
+        if reserved {
             return Err(refuse(
                 ErrorCode::AccountRequired,
                 "this name belongs to somebody else here, choose another one",
