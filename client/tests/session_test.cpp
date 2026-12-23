@@ -197,6 +197,34 @@ TEST_CASE("another protocol version ends the session") {
     CHECK(recorder.closed->reason == CloseReason::ProtocolMismatch);
 }
 
+TEST_CASE("more channels than any server has end the session") {
+    const auto welcome = [](std::size_t channels) {
+        std::string list;
+        for (std::size_t id = 1; id <= channels; ++id)
+            list += (id > 1 ? "," : "") + (R"({"id":)" + std::to_string(id)) + R"(,"name":"x"})";
+        return R"({"session_id":1,"server_name":"Test","channels":[)" + list + R"(],"users":[]})";
+    };
+    const auto closing = [](FakeServer::Script script, int welcomes) {
+        FakeServer server{std::move(script)};
+        AudioEngine engine{quiet()};
+        Recorder recorder;
+        Session session{to(server), engine, recorder};
+        REQUIRE(recorder.waitFor([&] { return recorder.closed.has_value(); }));
+        CHECK(recorder.welcomes == welcomes);
+        CHECK(recorder.closed->reason == CloseReason::Refused);
+        CHECK(recorder.closed->code == "too_much");
+    };
+    closing([&](rtc::WebSocket& socket) { say(socket, "welcome", welcome(ServerState::kMaxChannels + 1)); }, 0);
+    // As many as allowed are fine, until another one comes.
+    closing(
+        [&](rtc::WebSocket& socket) {
+            say(socket, "welcome", welcome(ServerState::kMaxChannels));
+            say(socket, "channel_changed", R"({"channel":{"id":1,"name":"y"}})");
+            say(socket, "channel_created", R"({"channel":{"id":70000,"name":"z"}})");
+        },
+        1);
+}
+
 TEST_CASE("ending a session while it sets up its voice connection") {
     FakeServer server{[](rtc::WebSocket& socket) { say(socket, "welcome", kWelcome); }};
     AudioEngine engine{quiet()};

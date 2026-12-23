@@ -902,6 +902,8 @@ void ServerPage::rebuildTree() {
     QCollator collator;
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     qsizetype most = 0;  // Symbols next to one name.
+    // Once for all, as finding the channels in a single one looks at every channel.
+    auto channels = server.channelTree();
     const auto add = [&](const auto& self_, QTreeWidgetItem* parent, std::uint32_t id) -> void {
         const auto& info = server.channels.at(id);
         auto* channel = new QTreeWidgetItem{parent, kChannel};
@@ -1004,11 +1006,11 @@ void ServerPage::rebuildTree() {
             if (currentType == kUser && currentId == userId)
                 tree_->setCurrentItem(item);
         }
-        for (const auto inside : server.channelsIn(id))
+        for (const auto inside : channels[id])
             self_(self_, channel, inside);
         channel->setExpanded(!collapsed_.contains(id));
     };
-    for (const auto id : server.channelsIn(std::nullopt))
+    for (const auto id : channels[std::nullopt])
         add(add, tree_->invisibleRootItem(), id);
     tree_->setColumnHidden(kBadgeColumn, most == 0);
     if (most > 0)

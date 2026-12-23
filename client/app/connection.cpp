@@ -1492,6 +1492,8 @@ QString Connection::describe(const std::string& code, const std::string& message
         return tr("Somebody on the server already uses this nickname.");
     if (code == "server_full")
         return tr("The server is full.");
+    if (code == "too_much")
+        return tr("The server announces more people or channels than OpenSpeak can show.");
     if (code == "unsupported_version")
         return tr("Server and client versions do not fit together.");
     // Not by a moderator, see REPLACED in the server's hub.rs.

@@ -76,11 +76,11 @@ bool isFinal(const std::string& code) { return code == "kicked" || code == "bann
 
 }  // namespace
 
-std::vector<std::uint32_t> ServerState::channelsIn(std::optional<std::uint32_t> parent) const {
-    // Whoever does not reach the top, because something is missing or in a loop, is there.
+std::map<std::optional<std::uint32_t>, std::vector<std::uint32_t>> ServerState::channelTree() const {
+    // Whoever does not reach the top, because something is missing, in a loop or too deep, is there.
     const auto parentOf = [this](const Channel& channel) -> std::optional<std::uint32_t> {
         const auto* current = &channel;
-        for (std::size_t steps = 0; steps <= channels.size(); ++steps) {
+        for (int steps = 0; steps < kMaxDepth; ++steps) {
             if (!current->parentId)
                 return channel.parentId;
             const auto it = channels.find(*current->parentId);
@@ -90,11 +90,15 @@ std::vector<std::uint32_t> ServerState::channelsIn(std::optional<std::uint32_t> 
         }
         return std::nullopt;
     };
-    std::vector<std::uint32_t> found;
+    std::map<std::optional<std::uint32_t>, std::vector<std::uint32_t>> tree;
     for (const auto& [id, channel] : channels)
-        if (parentOf(channel) == parent)
-            found.push_back(id);
-    return found;
+        tree[parentOf(channel)].push_back(id);
+    return tree;
+}
+
+std::vector<std::uint32_t> ServerState::channelsIn(std::optional<std::uint32_t> parent) const {
+    auto tree = channelTree();
+    return std::move(tree[parent]);
 }
 
 std::string keyFingerprint(const std::vector<std::byte>& certificate) {
@@ -323,6 +327,19 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
         return false;
     }
 
+    /// Ends the session if the server announces more than any has. False if it does not.
+    bool tooMuch(std::size_t users, std::size_t channels) {
+        if (users <= ServerState::kMaxUsers && channels <= ServerState::kMaxChannels)
+            return false;
+        {
+            const std::lock_guard lock{listenerMutex};
+            refusal = Closed{CloseReason::Refused, "too_much",
+                             "the server announces more people or channels than OpenSpeak can show"};
+        }
+        finish(CloseReason::Refused, {});
+        return true;
+    }
+
     void send(const char* type, json data) {
         const auto text = json{{"v", kProtocolVersion}, {"type", type}, {"data", std::move(data)}}.dump();
         try {
@@ -404,6 +421,8 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
             // What is remembered about the server with it must have been checked first.
             if (!challenged)
                 throw std::runtime_error{"a welcome before the login"};
+            if (tooMuch(data.at("users").size(), data.at("channels").size()))
+                return;
             ServerState snapshot;
             {
                 const std::lock_guard lock{stateMutex};
@@ -445,10 +464,14 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
             pc->setRemoteDescription({data.at("sdp").get<std::string>(), rtc::Description::Type::Answer});
         } else if (type == "user_joined") {
             const auto user = parseUser(data.at("user"));
+            std::size_t users = 0;
             {
                 const std::lock_guard lock{stateMutex};
                 state.users[user.sessionId] = user;
+                users = state.users.size();
             }
+            if (tooMuch(users, 0))
+                return;
             notify([&](auto& l) { l.onUserJoined(user); });
         } else if (type == "user_left") {
             std::optional<User> user;
@@ -563,7 +586,12 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
             notify([&](auto& l) { l.onFileSignal(id, from, signal); });
         } else if (type == "channel_created" || type == "channel_changed") {
             const auto& channel = data.at("channel");
-            changeServer([&] { state.channels[channel.at("id")] = parseChannel(channel); });
+            std::size_t channels = 0;
+            changeServer([&] {
+                state.channels[channel.at("id")] = parseChannel(channel);
+                channels = state.channels.size();
+            });
+            tooMuch(0, channels);
         } else if (type == "channel_removed") {
             changeServer([&] { state.channels.erase(data.at("channel_id").get<std::uint32_t>()); });
         } else if (type == "channel_icon") {

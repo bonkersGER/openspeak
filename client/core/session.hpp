@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -91,6 +92,13 @@ struct Permissions {
 
 /// What the server told us, kept up to date while connected.
 struct ServerState {
+    /// Far above what servers have: their web interface takes at most 10,000 people as the limit,
+    /// and channels are at most five deep. A session ends if a server announces more people or
+    /// channels, which would only keep the window from answering.
+    static constexpr std::size_t kMaxUsers = 10'000;
+    static constexpr std::size_t kMaxChannels = 5'000;
+    static constexpr int kMaxDepth = 16;
+
     std::uint32_t ownSessionId = 0;
     std::string serverName;
     std::map<std::uint32_t, Channel> channels;
@@ -109,8 +117,11 @@ struct ServerState {
     int screenSoundSlots = 0;
     bool ping = false;  ///< Whether the server answers Session::ping.
 
-    /// Channels directly in `parent`, or on the top level. Every channel is in exactly one
-    /// place, even if its parent is not known.
+    /// All channels by the one they are directly in; those on the top level have none. Every
+    /// channel is in exactly one place, even if its parent is not known. No more than kMaxDepth are
+    /// inside each other: what is deeper is on the top level.
+    std::map<std::optional<std::uint32_t>, std::vector<std::uint32_t>> channelTree() const;
+    /// Those directly in `parent`, or on the top level.
     std::vector<std::uint32_t> channelsIn(std::optional<std::uint32_t> parent) const;
 };
 
@@ -145,7 +156,9 @@ struct FilePeer {
 };
 
 enum class CloseReason {
-    Refused,           ///< The server did not let us in or threw us out; `code` says why.
+    /// The server did not let us in or threw us out; `code` says why. "too_much" is our own, for
+    /// more people or channels than ServerState takes.
+    Refused,
     Unreachable,
     /// No secure connection. `code` says why if it is the certificate: "unknown_certificate"
     /// before we trust one, "certificate_changed" for another key than the one we trust, and

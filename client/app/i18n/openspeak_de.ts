@@ -549,6 +549,10 @@
         <translation>Der Server ist voll.</translation>
     </message>
     <message>
+        <source>The server announces more people or channels than OpenSpeak can show.</source>
+        <translation>Der Server meldet mehr Personen oder Kanäle, als OpenSpeak anzeigen kann.</translation>
+    </message>
+    <message>
         <source>You have connected again with this name, maybe on another computer. That ended this connection.</source>
         <translation>Du hast dich mit diesem Namen noch einmal verbunden, vielleicht an einem anderen Computer. Deshalb wurde diese Verbindung beendet.</translation>
     </message>
