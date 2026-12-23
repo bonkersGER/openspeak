@@ -3,6 +3,12 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.38
+
+- **Stream Deck:** The key that changes the shared window turns green with a small tick for a moment when it
+  worked. It turns red with a small cross when it did not, and so do the keys for sharing and the camera.
+  Needs the new plugin. Thanks to davidh2k.
+
 ## 0.1.37
 
 Guests can join in the browser, without installing anything. Old and new versions still work together, but

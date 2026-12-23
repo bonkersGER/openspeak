@@ -21,6 +21,10 @@ const live = "#1c8a55";
 const already = "#d97706";
 const none = "#3b4445";
 
+// In the corner of an answer, as green and red look alike to some.
+const tick = "M-5 0.5L-1.5 4L5 -3.5";
+const cross = "M-4 -4L4 4M4 -4L-4 4";
+
 const pictures = {
   "microphone-on": [usual, microphone],
   "microphone-off": [off, microphone, true],
@@ -38,26 +42,29 @@ const pictures = {
   "switch-none": [none, swap],
   // For a moment, after the key was pressed.
   "switch-same": [already, eye],
-  "switch-done": [live, swap],
-  "switch-failed": [off, swap],
-  "camera-off-failed": [off, camera, true],
-  "camera-on-failed": [off, camera],
-  "screen-off-failed": [off, share],
-  "screen-on-failed": [off, stop],
+  "switch-done": [live, swap, false, tick],
+  "switch-failed": [off, swap, false, cross],
+  "camera-off-failed": [off, camera, true, cross],
+  "camera-on-failed": [off, camera, false, cross],
+  "screen-off-failed": [off, share, false, cross],
+  "screen-on-failed": [off, stop, false, cross],
 };
 
 const stroke = 'fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 
-function key([colour, drawing, slash]) {
+function key([colour, drawing, slash, sign]) {
   const line = colour === none ? "#8a9091" : "#ffffff";
   // The logo behind the symbol, faintly. Its waves are cut out of it.
   const logo =
     '<g transform="translate(-13 18) scale(1.42)"><path d="M14 18H50V42H32L22 52V42H14Z" fill="#000000" fill-opacity="0.2"/>' +
     `<path d="M23 27V33M29 24V36M35 26V34M41 28V32" fill="none" stroke="${colour}" stroke-width="3.5" stroke-linecap="round"/></g>`;
   const cut = slash ? `<path d="M3 3L21 21" stroke="${colour}" stroke-width="6"/><path d="M3 3L21 21"/>` : "";
+  const corner = sign
+    ? `<g transform="translate(81 15)"><circle r="11" fill="#ffffff"/><path d="${sign}" stroke="${colour}" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g>`
+    : "";
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 96 96"><rect width="96" height="96" fill="${colour}"/>${logo}` +
-    `<g transform="translate(18 18) scale(2.5)" stroke="${line}" ${stroke}>${drawing.replaceAll("#fff", line)}${cut}</g></svg>\n`
+    `<g transform="translate(18 18) scale(2.5)" stroke="${line}" ${stroke}>${drawing.replaceAll("#fff", line)}${cut}</g>${corner}</svg>\n`
   );
 }
 

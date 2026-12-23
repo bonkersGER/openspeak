@@ -32,6 +32,16 @@ test("keys answer in color", () => {
   assert.equal(keys[4]!.answer(alreadyShared, { ...online, share: true }), "switch-same");
 });
 
+test("answers can be told apart without their color", () => {
+  const drawn = (image: string) => readFileSync(new URL(`imgs/keys/${image}.svg`, folder), "utf8").replace(/#[0-9a-f]{6}/gi, "");
+  for (const key of keys)
+    for (const state of [online, { ...online, camera: true, share: true }]) {
+      const images = [undefined, alreadyShared, "no-window"].map((problem) => key.answer(problem, state)).filter((image) => image !== undefined);
+      const different = new Set([key.look(state).image, ...images]);
+      assert.equal(new Set([...different].map(drawn)).size, different.size, key.name);
+    }
+});
+
 test("keys fit the manifest", () => {
   const manifest = JSON.parse(readFileSync(new URL("manifest.json", folder), "utf8"));
   const german = JSON.parse(readFileSync(new URL("de.json", folder), "utf8"));

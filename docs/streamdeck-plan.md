@@ -41,6 +41,8 @@ Flüstern und Vorrang beim Sprechen. Der Aufbau lässt Platz dafür.
 - **Wechseln** sieht danach aus wie vorher. Hat es geklappt, wird die Taste deshalb kurz grün.
   Wird das Fenster schon geteilt, erscheint kurz ein Auge auf Orange: Die anderen sehen es bereits, falsch
   ist nichts.
+- Oben rechts steht bei Grün ein kleines Häkchen und bei Rot ein kleines Kreuz, denn für manche sehen beide
+  Farben fast gleich aus.
 - Wer einer Taste ein eigenes Bild gibt, sieht immer dieses; das Stream Deck lässt das Addon dann
   nichts anderes zeigen, auch nicht die kurzen Antworten in Farbe.
 
