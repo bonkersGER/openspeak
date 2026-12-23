@@ -56,6 +56,26 @@ de.DeleteSettings=Auch deine OpenSpeak-Einstellungen, Protokolle, gespeicherten 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+; An update must not leave libraries of the version before behind. Qt looks through its folders for
+; plugins and stops at the first one it cannot load: with tls\qopensslbackend.dll from 0.1.28, newer
+; versions had no encryption for the search for updates. Only names that are ours, as OpenSpeak may
+; have been installed into a folder with other things.
+[InstallDelete]
+Type: files; Name: "{app}\Qt6*.dll"
+Type: files; Name: "{app}\avcodec-*.dll"
+Type: files; Name: "{app}\avformat-*.dll"
+Type: files; Name: "{app}\avutil-*.dll"
+Type: files; Name: "{app}\swresample-*.dll"
+Type: files; Name: "{app}\swscale-*.dll"
+Type: files; Name: "{app}\generic\*.dll"
+Type: files; Name: "{app}\iconengines\*.dll"
+Type: files; Name: "{app}\imageformats\*.dll"
+Type: files; Name: "{app}\multimedia\*.dll"
+Type: files; Name: "{app}\networkinformation\*.dll"
+Type: files; Name: "{app}\platforms\*.dll"
+Type: files; Name: "{app}\styles\*.dll"
+Type: files; Name: "{app}\tls\*.dll"
+
 [Files]
 Source: "{#Source}\openspeak.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Source}\*"; Excludes: "\openspeak.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

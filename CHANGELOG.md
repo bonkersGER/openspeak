@@ -3,6 +3,16 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.35
+
+Repairs the search for updates. If yours says “TLS initialization failed”, it cannot find this version
+either: please download the installer from the release page once and start it. Settings, servers and your
+profile stay, and later updates come by themselves again.
+
+- **Updates:** Whoever updated from 0.1.28 or older no longer found new versions, because a library of
+  the old version stayed behind and got in the way. The installer now removes what a new version no
+  longer brings. Talking, chatting and the connection to servers were not affected.
+
 ## 0.1.34
 
 Channels can be kept for some groups or closed with a password, all looks are arranged alike, and other

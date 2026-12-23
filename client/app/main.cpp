@@ -5,6 +5,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QSettings>
+#include <QSslSocket>
 #include <QTimer>
 #include <QTranslator>
 
@@ -42,6 +43,8 @@ int printVersion() {
         missing = "the plugin for SVG pictures";
     else if (QIcon{QStringLiteral(":/icons/openspeak.svg")}.pixmap(32).isNull())
         missing = "the plugin for SVG icons";
+    else if (!QSslSocket::supportsSsl())
+        missing = "the plugin for encryption, which the search for updates needs,";
     if (missing)
         std::fprintf(stderr, "%s is missing\n", missing);
     std::fflush(stdout);
