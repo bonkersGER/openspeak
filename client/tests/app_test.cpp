@@ -4653,6 +4653,7 @@ private Q_SLOTS:
             QTRY_COMPARE(note(ben, "Clan"), text("password") + QStringLiteral(" · 1"));
             // If that happens while he is asked for it, the question goes away.
             bool wasAsked = false, stillAsked = false;
+            QTest::qWait(0);
             QTimer::singleShot(200, &anna, [&] {
                 wasAsked = asked();
                 anna.connection().move(*ben.connection().self(), clanId);
@@ -4663,7 +4664,6 @@ private Q_SLOTS:
                     dialog->reject();
                 }
             });
-            QTest::qWait(0);
             Q_EMIT ben.get<QTreeWidget>("tree")->itemActivated(ben.item(QStringLiteral("Clan")), 0);
             QTRY_COMPARE(channelOf(ben), clanId);
             QTRY_VERIFY(!asked());
@@ -4723,6 +4723,8 @@ private Q_SLOTS:
             QVERIFY(Settings::load().servers.first().channelPasswords.empty());
             // Without the wish to keep it, it is known as long as OpenSpeak runs.
             anna.connection().join(1);
+            // Otherwise she goes back to where she was, and the password opens this one as well.
+            QTRY_COMPARE(channelOf(anna), 1u);
             anna.connection().close();
             anna.login(port_, QStringLiteral("Anna2"));
             QTRY_VERIFY_WITH_TIMEOUT(anna.connection().locked(clanId), 10000);
