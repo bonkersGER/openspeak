@@ -197,6 +197,12 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     connect(&updates_, &Updates::available, this, [](const Release& release) {
         log::info("OpenSpeak " + release.version.toStdString() + " is available");
     });
+    const auto checked = [this] {
+        settings_.lastUpdateCheck = QDateTime::currentDateTimeUtc();
+        settings_.save();
+    };
+    connect(&updates_, &Updates::upToDate, this, checked);
+    connect(&updates_, &Updates::available, this, checked);
     away_.setBusy([this] {
         // Whoever always sends is only speaking while there is something to hear.
         const auto& engine = audio_.engine();
@@ -293,9 +299,9 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
             return;
         }
         QMessageBox box{QMessageBox::Information, tr("New in OpenSpeak %1").arg(offered_->version),
-                        offered_->notes, QMessageBox::Close, this};
+                        plainNotes(offered_->notes), QMessageBox::Close, this};
         box.setObjectName("updateNotesBox");
-        box.setTextFormat(Qt::MarkdownText);
+        box.setTextFormat(Qt::PlainText);
         box.exec();
     });
     connect(updateLater_, &QPushButton::clicked, this, [this] {
@@ -912,13 +918,16 @@ void MainWindow::openSettings() {
             log::info("imported a profile");
         }
     });
-    connect(&updates_, &Updates::upToDate, &dialog,
-            [&dialog] { dialog.showUpdateStatus(tr("You have the newest version.")); });
+    connect(&updates_, &Updates::upToDate, &dialog, [this, &dialog] {
+        dialog.showUpdateStatus(tr("You have the newest version."));
+        dialog.showLastCheck(settings_.lastUpdateCheck);
+    });
     connect(&updates_, &Updates::checkFailed, &dialog, [&dialog](const QString& reason) {
         dialog.showUpdateStatus(tr("Could not check: %1").arg(reason));
     });
-    connect(&updates_, &Updates::available, &dialog, [&dialog](const Release& release) {
+    connect(&updates_, &Updates::available, &dialog, [this, &dialog](const Release& release) {
         dialog.showUpdateStatus(tr("OpenSpeak %1 is available, see the main window.").arg(release.version));
+        dialog.showLastCheck(settings_.lastUpdateCheck);
     });
     dialog.exec();
     settings_.save();
@@ -931,6 +940,7 @@ void MainWindow::applyDialog(Settings chosen) {
     chosen.servers = settings_.servers;
     chosen.nickname = settings_.nickname;
     chosen.skippedVersion = settings_.skippedVersion;
+    chosen.lastUpdateCheck = settings_.lastUpdateCheck;
     chosen.screensTogether = settings_.screensTogether;
     chosen.pipCorner = settings_.pipCorner;
     chosen.pipLarge = settings_.pipLarge;

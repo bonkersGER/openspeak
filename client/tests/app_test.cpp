@@ -481,8 +481,12 @@ private Q_SLOTS:
         s.gate = {TransmitMode::PushToTalk, -30, 300};
         s.processing.noiseSuppression = false;
         s.microphonePercent = 150;
+        QVERIFY(!s.lastUpdateCheck.isValid());
+        s.lastUpdateCheck = QDateTime::fromString(QStringLiteral("2026-01-02T03:04:05Z"), Qt::ISODate);
         s.save();
         const auto loaded = Settings::load();
+        QVERIFY(loaded.lastUpdateCheck.isValid());
+        QCOMPARE(loaded.lastUpdateCheck, s.lastUpdateCheck);
         QCOMPARE(loaded.nickname, s.nickname);
         QCOMPARE(loaded.gate.mode, TransmitMode::PushToTalk);
         QCOMPARE(loaded.gate.thresholdDb, -30.0f);
@@ -1696,17 +1700,34 @@ private Q_SLOTS:
 #endif
     }
 
+    void releaseNotesArePlain() {
+        QCOMPARE(plainNotes(QStringLiteral("Better.\r\nSay so.\r\n\r\n- **Files:** They\r\n  arrive.\r\n- **Chat:** Fast.")),
+                 QStringLiteral("Better. Say so.\n\n- Files: They arrive.\n- Chat: Fast."));
+        QCOMPARE(plainNotes(QStringLiteral("Do this:\n1. One\n2. Two\n   and a half\n\n## Next\n\nText")),
+                 QStringLiteral("Do this:\n1. One\n2. Two and a half\n\n## Next\n\nText"));
+        // Shown as they are written, instead of fetched or hidden behind other words.
+        for (const auto* text : {"![x](file://host/share/x.png)", "<img src=\"http://host/x.png\">", "[here](https://host)"})
+            QCOMPARE(plainNotes(QString::fromLatin1(text)), QString::fromLatin1(text));
+        QCOMPARE(plainNotes({}), QString{});
+    }
+
     void updatesAreOffered() {
         if (!updatesSupported())
             QSKIP("only the Windows client updates itself");
         FakeWeb web;
         QByteArray installer(300 * 1024, 'x');
-        web.publish(QStringLiteral("9.0.0"), installer);
         qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
         Window w;
         qunsetenv("OPENSPEAK_UPDATE_URL");
         auto* bar = w.get<QWidget>("updateBar");
         QVERIFY(!bar->isVisible());
+
+        // Only a check that got an answer counts as one.
+        w.checkForUpdates(false);
+        QTRY_COMPARE(web.requests, 1);
+        QTest::qWait(200);
+        QVERIFY(!w.settings().lastUpdateCheck.isValid());
+        web.publish(QStringLiteral("9.0.0"), installer);
 
         // Fetched in the background, and offered once it is here and checked.
         w.checkForUpdates(false);
@@ -1715,7 +1736,22 @@ private Q_SLOTS:
         QVERIFY(w.get<QLabel>("updateText")->text().contains(QStringLiteral("OpenSpeak 9.0.0 is ready")));
         QVERIFY(w.get<QPushButton>("updateOnQuit")->isVisible());
         QVERIFY(w.get<QPushButton>("updateNotes")->isVisible());
+        QVERIFY(w.settings().lastUpdateCheck.isValid());
+        QCOMPARE(Settings::load().lastUpdateCheck.toSecsSinceEpoch(), w.settings().lastUpdateCheck.toSecsSinceEpoch());
         picture(w, QStringLiteral("27-update"));
+
+        QString notes;
+        Qt::TextFormat format = Qt::AutoText;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = w.findChild<QMessageBox*>(QStringLiteral("updateNotesBox"))) {
+                notes = box->text();
+                format = box->textFormat();
+                box->button(QMessageBox::Close)->click();
+            }
+        });
+        w.get<QPushButton>("updateNotes")->click();
+        QCOMPARE(notes, QStringLiteral("- Schneller als vorher"));
+        QCOMPARE(format, Qt::PlainText);
 
         // A skipped version comes back only when asked for.
         w.get<QPushButton>("updateSkip")->click();
@@ -1842,16 +1878,14 @@ private Q_SLOTS:
         QSignalSpy downloaded{&updates, &Updates::downloaded};
         QSignalSpy downloadFailed{&updates, &Updates::downloadFailed};
 
-        // Nothing published yet: quiet unless asked.
+        // Nothing published yet: told either way, so that it gets into the log.
         updates.check(false);
-        QTRY_COMPARE(web.requests, 1);
-        QTest::qWait(200);
-        QCOMPARE(checkFailed.size(), 0);
-        updates.check(true);
         QTRY_COMPARE(checkFailed.size(), 1);
-        web.files[QStringLiteral("/latest")] = {200, "nonsense"};
         updates.check(true);
         QTRY_COMPARE(checkFailed.size(), 2);
+        web.files[QStringLiteral("/latest")] = {200, "nonsense"};
+        updates.check(true);
+        QTRY_COMPARE(checkFailed.size(), 3);
 
         web.publish(QStringLiteral("0.1.0"), "same");
         updates.check(true);
@@ -4047,6 +4081,10 @@ private Q_SLOTS:
         dialog.findChild<QCheckBox*>(QStringLiteral("checkUpdates"))->click();
         QVERIFY(!changed.last().first().value<Settings>().checkUpdates);
         QVERIFY(dialog.findChild<QPushButton*>(QStringLiteral("openLogs")));
+        auto* lastCheck = dialog.findChild<QLabel*>(QStringLiteral("lastCheck"));
+        const auto never = lastCheck->text();
+        dialog.showLastCheck(QDateTime::currentDateTimeUtc());
+        QVERIFY(lastCheck->text() != never);
 
         auto* theme = dialog.findChild<QComboBox*>(QStringLiteral("theme"));
         theme->setCurrentIndex(theme->findData(static_cast<int>(Theme::Black)));

@@ -2100,6 +2100,14 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Das Mikrofon war still. Ist es ausgeschaltet oder das falsche?</translation>
     </message>
     <message>
+        <source>Last successful check: %1</source>
+        <translation>Letzte erfolgreiche Prüfung: %1</translation>
+    </message>
+    <message>
+        <source>No check has been successful yet.</source>
+        <translation>Bisher war keine Prüfung erfolgreich.</translation>
+    </message>
+    <message>
         <source>You were too quiet to be transmitted. Move the marker under “Sensitivity” to the left, or turn the microphone up.</source>
         <translation>Du warst zu leise, um übertragen zu werden. Schiebe den Regler bei „Empfindlichkeit“ nach links oder stelle das Mikrofon lauter.</translation>
     </message>

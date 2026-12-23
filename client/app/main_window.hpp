@@ -67,8 +67,8 @@ public:
     void showCameras();
     const Settings& settings() const { return settings_; }
 
-    /// Asks whether there is a newer version. Only a check that was `asked` for reports failures
-    /// and offers a version that was skipped.
+    /// Asks whether there is a newer version. Only a check that was `asked` for offers a version
+    /// that was skipped.
     void checkForUpdates(bool asked);
     /// What starts a downloaded installer; tests replace it. True if it started. With `restart`,
     /// it also ends the program, and the installer starts it again afterwards.

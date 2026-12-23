@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QList>
 #include <QString>
 
@@ -100,6 +101,7 @@ struct Settings {
     bool checkUpdates = true;
     bool installUpdates = false;  ///< Downloaded updates are installed on quitting, unasked.
     QString skippedVersion;  ///< Not offered again.
+    QDateTime lastUpdateCheck;  ///< The last one that got an answer; invalid if there was none.
     bool closeToTray = false;     ///< Closing the window leaves OpenSpeak running.
     bool connectAtStart = false;  ///< To the server used last.
     /// Whether a Stream Deck may press our buttons, see RemoteControl; nothing until asked.

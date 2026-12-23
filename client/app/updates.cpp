@@ -110,6 +110,13 @@ std::optional<Release> parseRelease(const QByteArray& json) {
     return release;
 }
 
+QString plainNotes(QString markdown) {
+    markdown.remove(u'\r').remove(QStringLiteral("**"));
+    // Lines are broken for the source text. Only paragraphs, headings and entries of lists count.
+    static const QRegularExpression wrapped{QStringLiteral(R"((?<!\n)\n(?![\n#]|\s*(?:[-*+]|\d+\.)\s)[ \t]*)")};
+    return markdown.replace(wrapped, QStringLiteral(" "));
+}
+
 void removeOldInstallers() {
     auto folder = downloads();
     for (const auto& name : folder.entryList({QStringLiteral("OpenSpeak-Setup-*.exe"), QStringLiteral("OpenSpeak-Setup-*.exe.part")},
@@ -206,8 +213,7 @@ void Updates::check(bool asked) {
     if (check_)
         return;
     if (!allowed(source_)) {
-        if (asked)
-            Q_EMIT checkFailed(tr("the address for updates is not encrypted"));
+        Q_EMIT checkFailed(tr("the address for updates is not encrypted"));
         return;
     }
     check_ = network_->get(request(source_));
@@ -219,19 +225,16 @@ void Updates::check(bool asked) {
         reply->deleteLater();
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 404) {
-            if (asked)
-                Q_EMIT checkFailed(tr("no version has been published yet"));
+            Q_EMIT checkFailed(tr("no version has been published yet"));
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
-            if (asked)
-                Q_EMIT checkFailed(reply->errorString());
+            Q_EMIT checkFailed(reply->errorString());
             return;
         }
         const auto release = parseRelease(reply->readAll());
         if (!release) {
-            if (asked)
-                Q_EMIT checkFailed(tr("the answer makes no sense"));
+            Q_EMIT checkFailed(tr("the answer makes no sense"));
         } else if (isNewer(release->version, current_)) {
             Q_EMIT available(*release, asked);
         } else {

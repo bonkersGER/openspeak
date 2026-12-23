@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -466,18 +467,25 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     updateStatus_ = new QLabel;
     updateStatus_->setObjectName("updateStatus");
     updateStatus_->setWordWrap(true);
+    updateStatus_->setTextFormat(Qt::PlainText);  // It may hold what a server answered.
+    lastCheck_ = new QLabel;
+    lastCheck_->setObjectName("lastCheck");
+    lastCheck_->setWordWrap(true);
+    showLastCheck(settings.lastUpdateCheck);
     auto* checkRow = new QHBoxLayout;
     checkRow->addWidget(checkNow);
     checkRow->addWidget(updateStatus_, 1);
     updatesLayout->addWidget(checkUpdates_);
     updatesLayout->addWidget(installUpdates_);
     updatesLayout->addLayout(checkRow);
+    updatesLayout->addWidget(lastCheck_);
     if (updatesForbidden()) {
         checkUpdates_->setEnabled(false);
         checkUpdates_->setChecked(false);
         installUpdates_->setEnabled(false);
         checkNow->setEnabled(false);
         updateStatus_->setText(tr("Turned off for this computer at installation."));
+        lastCheck_->hide();
     }
     updates->setVisible(updatesSupported());
 
@@ -662,6 +670,12 @@ void SettingsDialog::collect() {
 
 void SettingsDialog::showUpdateStatus(const QString& text) {
     updateStatus_->setText(text);
+}
+
+void SettingsDialog::showLastCheck(const QDateTime& when) {
+    lastCheck_->setText(when.isValid() ? tr("Last successful check: %1")
+                                             .arg(QLocale{}.toString(when.toLocalTime(), QLocale::ShortFormat))
+                                       : tr("No check has been successful yet."));
 }
 
 void SettingsDialog::updateMode() {

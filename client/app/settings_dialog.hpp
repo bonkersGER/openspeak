@@ -75,6 +75,8 @@ public:
 
     /// What came of a check for updates that was asked for here.
     void showUpdateStatus(const QString& text);
+    /// When a check for updates last got an answer; invalid if never.
+    void showLastCheck(const QDateTime& when);
     /// The name of the profile on this computer.
     void showProfile(const QString& name);
     /// What the server we are on shows others of the profile; empty if there is none.
@@ -139,6 +141,7 @@ private:
     QCheckBox* checkUpdates_;
     QCheckBox* installUpdates_;
     QLabel* updateStatus_;
+    QLabel* lastCheck_;
     QLabel* profile_;
     QLabel* fingerprint_;
     QPushButton* exportProfile_;

@@ -187,6 +187,7 @@ Settings Settings::load() {
     s.checkUpdates = flag("updates/check", true);
     s.installUpdates = flag("updates/install", false);
     s.skippedVersion = text("updates/skipped", QString{});
+    s.lastUpdateCheck = QDateTime::fromString(text("updates/checked"), Qt::ISODate);
     s.closeToTray = flag("window/closeToTray", false);
     s.connectAtStart = flag("server/connectAtStart", false);
     if (store.contains(QStringLiteral("remote/allowed")))
@@ -268,6 +269,7 @@ void Settings::save() const {
     set("updates/check", checkUpdates);
     set("updates/install", installUpdates);
     set("updates/skipped", skippedVersion);
+    set("updates/checked", lastUpdateCheck.toString(Qt::ISODate));
     set("window/closeToTray", closeToTray);
     set("server/connectAtStart", connectAtStart);
     if (remoteControl)

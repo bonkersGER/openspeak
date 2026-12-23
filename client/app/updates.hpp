@@ -30,6 +30,9 @@ struct Release {
 bool isNewer(const QString& version, const QString& current);
 /// Reads an answer like GitHub's for the latest release. Nothing if it makes no sense.
 std::optional<Release> parseRelease(const QByteArray& json);
+/// The notes of a release as plain text. Read as Markdown, they could bring pictures from other
+/// computers and links that say something else than where they lead.
+QString plainNotes(QString markdown);
 /// Whether updates can be installed by the program itself, which needs the installer for Windows.
 bool updatesSupported();
 /// Whether the check was turned off for this computer, with /NOUPDATECHECK at installation.
@@ -55,7 +58,7 @@ public:
     explicit Updates(QUrl source, QString current, QObject* parent = nullptr);
     ~Updates() override;
 
-    /// Only a check that was `asked` for reports failures.
+    /// `asked`: for the person or a server, so that also a skipped version is offered.
     void check(bool asked);
     /// Fetches the installer into a temporary folder, and keeps it only if it is the one announced.
     /// Another download still running ends.
