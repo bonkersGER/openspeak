@@ -32,6 +32,8 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const MESSAGE_RATE: Rate = Rate { count: 200, seconds: 10 };
 /// Of the packets of sound a bot sends. The shortest ones last 2.5 ms, which makes 400 a second.
 const SOUND_RATE: Rate = Rate { count: 5000, seconds: 10 };
+/// Pictures a client may ask for in one message. No more of their names fit into one anyway.
+const MAX_ICONS: usize = 1000;
 /// The largest packet Opus can produce for one frame.
 const MAX_SOUND: usize = 1275;
 const TOO_MANY_MESSAGES: Refusal =
@@ -215,14 +217,17 @@ async fn read(
             }
             // Answered right here, so that the time measured is that of the line.
             Ok(ClientMessage::Ping { id: ping }) => Err(ServerMessage::Pong { id: ping }),
-            Ok(ClientMessage::GetChannelIcons { icons }) => {
+            Ok(ClientMessage::GetChannelIcons { mut icons }) => {
                 let Some(outbox) = replies.upgrade() else { return };
-                for icon in icons {
+                icons.truncate(MAX_ICONS);
+                // All at once, as every look at who has which holds up everybody else.
+                for icon in server.hub.with_access(|access| access.icons_in_use(&icons)) {
                     // Each only once, so that asking again and again costs nothing.
-                    if sent_icons.contains(&icon) {
+                    if sent_icons.contains(icon) {
                         continue;
                     }
-                    let Some(png) = server.icon(&icon).await else { continue };
+                    let Some(png) = server.icon(icon).await else { continue };
+                    let icon = icon.to_owned();
                     sent_icons.insert(icon.clone());
                     // Waits while the line is busy, as many together would fill the outbox.
                     if outbox.send(ServerMessage::ChannelIcon { icon, png }).await.is_err() {
