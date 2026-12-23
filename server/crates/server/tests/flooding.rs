@@ -78,8 +78,7 @@ async fn temporary_channels_count_as_changing_the_channel() {
     // The default allows five changes in 30 seconds.
     let mut created = 0;
     let refused = loop {
-        let den =
-            ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id: None };
+        let den = ClientMessage::temporary_channel("Den", None);
         a.ws.send(&den).await;
         let a_id = a.id;
         let outcome =

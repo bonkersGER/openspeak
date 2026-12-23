@@ -118,6 +118,7 @@ struct ServerState {
     /// which send it among the voices.
     int screenSoundSlots = 0;
     bool ping = false;  ///< Whether the server answers Session::ping.
+    bool temporaryPasswords = false;  ///< Whether temporary channels can have a password.
 
     /// All channels by the one they are directly in; those on the top level have none. Every
     /// channel is in exactly one place, even if its parent is not known. No more than kMaxDepth are
@@ -318,8 +319,10 @@ public:
     /// Withdraws our offer. Running transfers go on.
     void cancelFile(std::uint32_t offerId);
     void sendFileSignal(std::uint32_t offerId, std::uint32_t to, const std::string& signal);
+    /// `password` is what others need to join, only for temporary channels and only if
+    /// ServerState::temporaryPasswords says so: other servers would let everybody in.
     void createChannel(const std::string& name, bool temporary,
-                       std::optional<std::uint32_t> parent = std::nullopt);
+                       std::optional<std::uint32_t> parent = std::nullopt, const std::string& password = {});
     /// Includes its subchannels.
     void deleteChannel(std::uint32_t channelId);
     void moveUser(std::uint32_t sessionId, std::uint32_t channelId);

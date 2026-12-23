@@ -258,6 +258,10 @@ pub enum ClientMessage {
         /// Top level if missing.
         #[serde(default)]
         parent_id: Option<ChannelId>,
+        /// What others need to join, besides being allowed to where it is. Only for temporary
+        /// ones; none if missing or empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
     },
     /// Includes all subchannels.
     DeleteChannel {
@@ -373,6 +377,10 @@ pub enum ServerMessage {
         /// Whether the server answers pings. Older servers would refuse them as unknown.
         #[serde(default)]
         ping: bool,
+        /// Whether temporary channels can have a password. Older servers would ignore it, and let
+        /// everybody in.
+        #[serde(default)]
+        temporary_passwords: bool,
     },
     MediaAnswer {
         sdp: String,
@@ -690,6 +698,11 @@ impl ClientMessage {
     /// To a channel that needs no password.
     pub fn join(channel_id: ChannelId) -> Self {
         Self::Join { channel_id, password: None }
+    }
+
+    /// For a temporary channel that needs no password.
+    pub fn temporary_channel(name: &str, parent_id: Option<ChannelId>) -> Self {
+        Self::CreateChannel { name: name.into(), temporary: true, parent_id, password: None }
     }
 }
 

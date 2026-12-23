@@ -30,6 +30,12 @@ pub async fn hash(password: &str) -> Result<String, Refusal> {
 
 /// One that is passed on to others: the one guests need to get in, or that of a channel.
 pub async fn hash_shared(password: &str) -> Result<String, Refusal> {
+    check_shared(password)?;
+    hash_any(password).await
+}
+
+/// Whether [`hash_shared`] would take it.
+pub fn check_shared(password: &str) -> Result<(), Refusal> {
     if !SHARED_CHARS.contains(&password.chars().count())
         || password.trim() != password
         || password.chars().any(char::is_control)
@@ -39,7 +45,7 @@ pub async fn hash_shared(password: &str) -> Result<String, Refusal> {
             "passwords for servers and channels have 4 to 128 characters and no spaces around them",
         ));
     }
-    hash_any(password).await
+    Ok(())
 }
 
 async fn hash_any(password: &str) -> Result<String, Refusal> {

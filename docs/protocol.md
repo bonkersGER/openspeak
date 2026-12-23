@@ -58,7 +58,7 @@ Losing the media connection ends the session as well.
 | `file_signal` | `offer_id`, `session_id`, `signal` | For the other side of an accepted offer |
 | `send_channel_message` | `channel_id`, `text` | Only to the channel one is in |
 | `send_private_message` | `session_id`, `text` | |
-| `create_channel` | `name`, `temporary`, `parent_id` (optional) | The creator of a temporary channel joins it |
+| `create_channel` | `name`, `temporary`, `parent_id` (optional), `password` (optional, only for temporary channels) | The creator of a temporary channel joins it. For the password see [Channels with a password](#channels-with-a-password) |
 | `delete_channel` | `channel_id` | Includes its subchannels |
 | `move_user` | `session_id`, `channel_id` | |
 | `kick` | `session_id`, `reason` (optional) | |
@@ -110,7 +110,7 @@ spaces become ordinary ones, so the nickname in `welcome` may differ from the on
 
 | Type | Data |
 |---|---|
-| `welcome` | `session_id`, `server_name`, `channels` [Channel], `users` [User], `max_screen_kbps` (the receiver's own limit for its screen; 0 if screens cannot be shared), `files` (whether files can be sent), `max_watched` (how many screens one may watch at once), `screen_sound` (whether screens can be heard), `max_views` (how many screens and webcams one may watch at once; 0 without webcams), `screen_sound_slots` (how many audio sections the client may offer for the sound of screens), `ping` (whether the server answers `ping`) |
+| `welcome` | `session_id`, `server_name`, `channels` [Channel], `users` [User], `max_screen_kbps` (the receiver's own limit for its screen; 0 if screens cannot be shared), `files` (whether files can be sent), `max_watched` (how many screens one may watch at once), `screen_sound` (whether screens can be heard), `max_views` (how many screens and webcams one may watch at once; 0 without webcams), `screen_sound_slots` (how many audio sections the client may offer for the sound of screens), `ping` (whether the server answers `ping`), `temporary_passwords` (whether `create_channel` takes a `password`) |
 | `pong` | `id`: that of the ping |
 | `media_answer` | `sdp` |
 | `user_joined` | `user`: User |
@@ -186,6 +186,14 @@ who may move people, `move_users`; then comes the `user_moved`. From then on the
 the password no more, neither for this channel nor for those it opens, until it changes. Whoever is
 inside then stays, and needs the new one the next time. After connecting again, a client has to send
 the password again.
+
+A temporary channel can have a password of its own: 4 to 128 characters, no spaces around them, sent
+with `create_channel`. It cannot be changed and is gone with the channel. Whoever creates the channel
+has entered it already, and administrators need none. All others need it in addition to being allowed
+to join the channel around it. If that has a password they have not entered yet, that one comes first:
+as long as `join` is missing for the channel around it, `join` takes the password of that one, and
+then answers `channel_password` once more, now for the channel's own. Send `password` only if
+`welcome` has `temporary_passwords`: other servers ignore it and let everybody in.
 
 Whoever may not join even with the password, because of a rule that denies it, gets
 `permission_denied`. After 10 wrong passwords within a minute, an address gets `too_many_attempts`

@@ -286,8 +286,8 @@ async fn handle(message: ClientMessage, server: &Server, id: SessionId) -> Resul
         ClientMessage::FileSignal { offer_id, session_id, signal } => {
             server.hub.file_signal(id, offer_id, session_id, signal)
         }
-        ClientMessage::CreateChannel { name, temporary, parent_id } => {
-            server.create_channel(id, &name, temporary, parent_id).await
+        ClientMessage::CreateChannel { name, temporary, parent_id, password } => {
+            server.create_channel(id, &name, temporary, parent_id, password.as_deref()).await
         }
         ClientMessage::DeleteChannel { channel_id } => server.delete_channel(id, channel_id).await,
         ClientMessage::MoveUser { session_id, channel_id } => {

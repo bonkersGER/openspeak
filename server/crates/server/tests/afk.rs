@@ -83,7 +83,7 @@ async fn sharers_stay_and_gone_channels_stay_gone() {
     set_away(&mut a, false).await;
 
     // A temporary channel disappears with the last user, so there is no way back.
-    let den = ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id: None };
+    let den = ClientMessage::temporary_channel("Den", None);
     a.ws.send(&den).await;
     let [_] = moves(&mut a).await[..] else { panic!("not moved to the new channel") };
     set_away(&mut a, true).await;

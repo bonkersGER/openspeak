@@ -119,6 +119,9 @@ public:
     bool locked(std::uint32_t channelId) const;
     /// The same, and we do not know the password.
     bool needsPassword(std::uint32_t channelId) const;
+    /// The channel whose password opens this one next. A temporary channel can have one of its own,
+    /// but that of the channel around it comes first.
+    std::uint32_t passwordChannel(std::uint32_t channelId) const;
     /// The picture of a channel, null without one or until it has arrived.
     QImage iconOf(const Channel& channel) const { return icons_.value(QByteArray::fromStdString(channel.icon)); }
     QImage iconOf(const Badge& badge) const { return icons_.value(QByteArray::fromStdString(badge.icon)); }
@@ -225,8 +228,9 @@ public:
 
     void writeToChannel(const QString& text);  ///< The one we are in.
     void writeTo(std::uint32_t sessionId, const QString& text);
+    /// A temporary one can have a `password`, see ServerState::temporaryPasswords.
     void createChannel(const QString& name, bool temporary,
-                       std::optional<std::uint32_t> parent = std::nullopt);
+                       std::optional<std::uint32_t> parent = std::nullopt, const QString& password = {});
     void deleteChannel(std::uint32_t channelId);
     void move(const User& user, std::uint32_t channelId);
     void kick(const User& user, const QString& reason);
@@ -348,6 +352,7 @@ private:
     /// The last attempt to join a channel, until the server has answered.
     struct Entry {
         std::uint32_t channel = 0;
+        std::uint32_t lock = 0;  ///< Whose password it was, see passwordChannel().
         QString password;        ///< Sent along; empty if none was.
         bool entered = false;    ///< The password has just been entered, and did not work before.
         bool keep = false;
@@ -361,6 +366,7 @@ private:
     QString channelPassword(std::uint32_t channelId) const;
     /// Those that worked while OpenSpeak is running, by the URL of the server.
     std::map<std::string, ChannelPasswords> channelPasswords_;
+    QString createdPassword_;  ///< Of the channel we are creating, until we are in it.
     bool muted_ = false;
     bool deafened_ = false;
     bool away_ = false;

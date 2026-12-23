@@ -111,3 +111,5 @@ verschickst.
 - [ ] 9.3 A darf andere verschieben und zieht B hinein. B wird nach nichts gefragt.
 - [ ] 9.4 A beendet OpenSpeak, startet es neu und verbindet sich. A ist wieder in dem Channel, ohne
       gefragt zu werden.
+- [ ] 9.5 B legt über *Channel erstellen* einen temporären Channel mit Passwort an und ist gleich
+      drin. A wird beim Doppelklick nach dem Passwort gefragt und kommt damit hinein.

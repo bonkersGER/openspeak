@@ -47,6 +47,7 @@ const de = {
   "{count} min": "{count} Min.",
   "Nobody is here": "Niemand da",
   temporary: "temporär",
+  "temporary, with a password": "temporär, mit Passwort",
   "microphone off": "Mikrofon aus",
   "sound off": "Ton aus",
   // Accounts

@@ -27,6 +27,9 @@ shows the part about its new version under “What is new?”.
   OpenSpeak asks for after a double click on the channel. It knows the password until it is quit, or for
   longer with “Remember password”. Bots can enter such a channel as well. This needs the new server, and
   older ones refuse a backup with restricted channels.
+- **Temporary channels with a password:** Whoever creates a temporary channel can give it a password
+  right away, and tell it to those who should come. It is gone together with the channel. This needs
+  the new server as well.
 - **Private channels:** Whoever may move people can move them into every channel they may enter
   themselves, private ones included. Administrators now get into every channel. Both need the new
   server.

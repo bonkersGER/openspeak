@@ -1679,6 +1679,14 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Passwort</translation>
     </message>
     <message>
+        <source>Optional, at least 4 characters</source>
+        <translation>Optional, mindestens 4 Zeichen</translation>
+    </message>
+    <message>
+        <source>Whoever wants to join has to enter it. Tell it to those you want in the channel.</source>
+        <translation>Wer hinein will, muss es eingeben. Sag es denen, die du im Channel haben willst.</translation>
+    </message>
+    <message>
         <source>Remember password</source>
         <translation>Passwort merken</translation>
     </message>

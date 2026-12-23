@@ -1,6 +1,6 @@
 # Plan: Kanäle mit Passwort, Kanäle für Gruppen, Verschieben hinein
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 5 sind gebaut.
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 6 sind gebaut.
 
 ## Kurz
 
@@ -169,9 +169,13 @@ Zugang zu „Clan“
 
 ## Schritt 6: Temporäre Kanäle mit Passwort
 
-- [ ] Optionales Passwort im Dialog „Kanal erstellen“ und in `create_channel`, nur für temporäre Kanäle.
-- [ ] Es liegt als Hash im Speicher und verschwindet mit dem Kanal. Wer ihn anlegt, ist gleich drin.
-- [ ] Zusätzlich gelten die Rechte des Kanals außen herum. Ohne Datenbank geht es auch.
+- [x] Optionales Passwort im Dialog „Kanal erstellen“ und in `create_channel`, nur für temporäre Kanäle.
+- [x] Es liegt als Hash im Speicher und verschwindet mit dem Kanal. Wer ihn anlegt, ist gleich drin.
+- [x] Zusätzlich gelten die Rechte des Kanals außen herum. Ohne Datenbank geht es auch.
+- [x] Hat der Kanal außen herum selbst ein Passwort, fragt der Client erst danach und dann nach dem
+      eigenen. Der Titel der Frage nennt den Kanal, dessen Passwort gemeint ist.
+- [x] Das Feld erscheint nur, wenn der Server es kann (`temporary_passwords`). Ältere würden das
+      Passwort übergehen und jeden hineinlassen.
 
 ## Schritt 7: Abschluss
 

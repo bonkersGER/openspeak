@@ -177,7 +177,9 @@ export function Server({ me }: { me: Me }) {
                     <ChannelIcon icon={channel.icon} />
                     {channel.name}
                   </span>
-                  {channel.temporary && <span className="tag">{t("temporary")}</span>}
+                  {channel.temporary && (
+                    <span className="tag">{t(channel.password ? "temporary, with a password" : "temporary")}</span>
+                  )}
                   {channel.afk && <span className="tag">{t("for people who are away")}</span>}
                   {accessTag(channel.id) && <span className="tag">{accessTag(channel.id)}</span>}
                   <span className="tag">{people.length || ""}</span>

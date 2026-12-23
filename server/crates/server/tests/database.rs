@@ -58,6 +58,7 @@ both!(
     passwords_open_channels_until_they_change,
     whoever_knows_the_password_moves_others_there,
     passwords_of_channels_cannot_be_guessed,
+    temporary_channels_have_passwords_of_their_own,
     changed_permissions_take_effect_at_once,
     nobody_can_raise_their_own_rights,
     subchannels_belong_to_the_channel_around_them,
@@ -406,7 +407,7 @@ async fn moving_people_is_checked_and_recorded(kind: Kind) {
     assert_eq!(guest.recv_until(moved).await, (moderator.id, LOBBY));
     moderator.ws.send(&to(guest_id, TALK)).await;
     // Temporary channels are recorded by their name.
-    let den = ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id: None };
+    let den = ClientMessage::temporary_channel("Den", None);
     admin.ws.send(&den).await;
     let created = |m| match m {
         ServerMessage::ChannelCreated { channel } => Some(channel.id),
@@ -684,11 +685,7 @@ async fn passwords_open_channels_until_they_change(kind: Kind) {
     assert_eq!(json!(guest.recv_until(next_move).await.1), afk);
     guest.send(&away(false)).await;
     assert_eq!(guest.recv_until(next_move).await, (guest_id, TALK));
-    let tent = ClientMessage::CreateChannel {
-        name: "Tent".into(),
-        temporary: true,
-        parent_id: Some(TALK),
-    };
+    let tent = ClientMessage::temporary_channel("Tent", Some(TALK));
     guest.send(&tent).await;
     let created = |m| match m {
         ServerMessage::ChannelCreated { channel } => Some((channel.id, channel.password)),
@@ -841,6 +838,113 @@ async fn whoever_knows_the_password_moves_others_there(kind: Kind) {
     api.ok("PUT", &path, json!({ "access": "restricted", "password": "open up" })).await;
     moderator.ws.send(&to(guest_id, LOBBY)).await;
     assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+    db.drop().await;
+}
+
+async fn temporary_channels_have_passwords_of_their_own(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let boss_account = account(&store, "Boss", Some("Admin")).await;
+    account(&store, "Mod", Some("Moderator")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    without_channel_rate(&api).await;
+    let path = format!("/channels/{TALK}/access");
+    api.ok("PUT", &path, json!({ "access": "restricted", "password": "sesame" })).await;
+    let mut host = Signaling::open(server).await;
+    let (host_id, _) = welcome_of(host.login("host", None).await);
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    let mut moderator = enter_quietly(server, "Mod").await;
+    let mut boss = enter_quietly(server, "Boss").await;
+    let tent = ClientMessage::CreateChannel {
+        name: "Tent".into(),
+        temporary: true,
+        parent_id: Some(TALK),
+        password: Some("canvas".into()),
+    };
+    let own = |id| move |m| next_move(m).filter(|(who, _)| *who == id);
+
+    // It takes being allowed to where the channel is, whatever its own password.
+    host.send(&tent).await;
+    assert_eq!(host.error().await, ErrorCode::PermissionDenied);
+    host.send(&with_password(TALK, "sesame")).await;
+    host.send(&tent).await;
+    let created = |m| match m {
+        ServerMessage::ChannelCreated { channel } => Some((channel.id, channel.password)),
+        _ => None,
+    };
+    let (tent, locked) = host.recv_until(created).await;
+    assert!(locked);
+    assert_eq!(host.recv_until(own(host_id)).await.1, tent);
+    // So others need both, the one from the outside first.
+    for (password, wanted) in [("canvas", false), ("sesame", true)] {
+        guest.send(&with_password(tent, password)).await;
+        let outside = |m| match m {
+            // Without an entry, what is allowed on the whole server is allowed there.
+            ServerMessage::Permissions { channels, .. } => {
+                let there = channels.iter().find(|c| c.channel_id == TALK);
+                Some(Ok(there.is_none_or(|c| c.permissions.contains(&Permission::Join))))
+            }
+            ServerMessage::Error { code, .. } => Some(Err(code)),
+            _ => None,
+        };
+        let mut opened = false;
+        let code = loop {
+            match guest.recv_until(outside).await {
+                Ok(now) => opened = now,
+                Err(code) => break code,
+            }
+        };
+        assert_eq!((code, opened), (ErrorCode::ChannelPassword, wanted), "{password}");
+    }
+    guest.send(&with_password(tent, "canvas")).await;
+    assert_eq!(guest.recv_until(own(guest_id)).await.1, tent);
+
+    // Whoever may move people needs it as well, and the web interface does not know of it.
+    let to = |session_id, channel_id| ClientMessage::MoveUser { session_id, channel_id };
+    moderator.ws.send(&with_password(TALK, "sesame")).await;
+    assert_eq!(moderator.ws.recv_until(own(moderator.id)).await.1, TALK);
+    moderator.ws.send(&to(guest_id, TALK)).await;
+    assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+    moderator.ws.send(&with_password(tent, "canvas")).await;
+    assert_eq!(moderator.ws.recv_until(own(moderator.id)).await.1, tent);
+    for channel in [TALK, tent] {
+        moderator.ws.send(&to(guest_id, channel)).await;
+        assert_eq!(guest.recv_until(own(guest_id)).await.1, channel);
+    }
+    let web = Api::login(server, "Mod").await;
+    let (move_guest, there) =
+        (format!("/sessions/{guest_id}/move"), json!({ "channel_id": LOBBY }));
+    let (status, answer) = web.call("POST", &move_guest, there.clone()).await;
+    assert_eq!(status, 403);
+    assert!(answer["error"]["message"].as_str().unwrap().contains("password"), "{answer}");
+
+    // Administrators get in and move people without it.
+    boss.ws.send(&ClientMessage::join(tent)).await;
+    assert_eq!(boss.ws.recv_until(own(boss.id)).await.1, tent);
+    api.ok("POST", &move_guest, there).await;
+    assert_eq!(guest.recv_until(own(guest_id)).await.1, LOBBY);
+    let status = api.get("/status").await.to_string();
+    assert!(!status.contains("argon2") && !status.contains("canvas"), "{status}");
+    // Until they are none any more. The others stay, and those who know the password still do.
+    let admins = api.get("/groups").await;
+    let admins = admins.as_array().unwrap().iter().find(|g| g["name"] == "Admin").unwrap();
+    let path = format!("/accounts/{boss_account}/groups/{}", admins["id"]);
+    api.ok("DELETE", &path, Value::Null).await;
+    assert_eq!(boss.ws.recv_until(own(boss.id)).await.1, LOBBY);
+    boss.ws.send(&with_password(tent, "canvas")).await;
+    assert_eq!(boss.ws.error().await, ErrorCode::ChannelPassword, "that of Talk is missing");
+    guest.send(&ClientMessage::join(tent)).await;
+    assert_eq!(guest.recv_until(own(guest_id)).await.1, tent);
+
+    // Who is kept out of the channel around it does not get in at all.
+    let me = json!({ "kind": "everyone" });
+    api.rule(me, Some(TALK), "join", json!(false)).await;
+    assert_eq!(guest.recv_until(own(guest_id)).await.1, LOBBY);
+    guest.send(&with_password(tent, "canvas")).await;
+    assert!(matches!(guest.error().await, ErrorCode::PermissionDenied | ErrorCode::UnknownChannel));
     db.drop().await;
 }
 
@@ -1146,8 +1250,7 @@ async fn subchannels_belong_to_the_channel_around_them(kind: Kind) {
     assert_eq!((&why[0]["allowed"], &why[0]["rule"]["channel_id"]), (&json!(true), &json!(TALK)));
 
     // The same goes for temporary channels in it, for those who can get in.
-    let den =
-        |parent_id| ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id };
+    let den = |parent_id| ClientMessage::temporary_channel("Den", parent_id);
     guest.ws.send(&den(Some(chess))).await;
     assert_eq!(guest.ws.error().await, ErrorCode::PermissionDenied);
     member.ws.send(&den(Some(chess))).await;
@@ -1236,8 +1339,12 @@ async fn channels_survive_a_restart(kind: Kind) {
     let mut moderator = enter(server, "Mod").await;
     let mut guest = Client::connect(server, "guest").await;
 
-    let create =
-        ClientMessage::CreateChannel { name: "Games".into(), temporary: false, parent_id: None };
+    let create = ClientMessage::CreateChannel {
+        name: "Games".into(),
+        temporary: false,
+        parent_id: None,
+        password: None,
+    };
     moderator.ws.send(&create).await;
     let created = |m| match m {
         ServerMessage::ChannelCreated { channel } => Some(channel),

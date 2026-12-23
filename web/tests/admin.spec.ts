@@ -530,6 +530,13 @@ test("the server page shows who is where, and moderates them", async ({ page }) 
   const node = (name: string) => tree.locator(".node").filter({ has: page.getByText(name, { exact: true }) });
   await expect(node("Clara")).toBeVisible();
 
+  // Temporary channels are listed while somebody is in them.
+  david.say("create_channel", { name: "Tent", temporary: true, password: "canvas" });
+  await expect(node("Tent")).toContainText("temporary, with a password");
+  await picture(page, "10-temporary");
+  david.say("join", { channel_id: 1 });
+  await expect(node("Tent")).toHaveCount(0);
+
   // Muting, with the person's own menu.
   const menu = async (name: string, action: string) => {
     await node(name).locator("summary").click();

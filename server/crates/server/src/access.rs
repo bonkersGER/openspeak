@@ -171,6 +171,22 @@ impl Account {
     }
 }
 
+/// What a password can open: getting in, and moving people for those who may do that.
+pub fn entering(permission: Permission) -> bool {
+    matches!(permission, Permission::Join | Permission::MoveUsers)
+}
+
+/// What clients are told about a channel with these permissions; nothing if they are those of the
+/// whole server.
+pub fn different(
+    server: &[Permission],
+    channel_id: ChannelId,
+    permissions: Vec<Permission>,
+) -> Option<ChannelPermissions> {
+    let same = server.iter().filter(|p| p.per_channel()).eq(&permissions);
+    (!same).then_some(ChannelPermissions { channel_id, permissions })
+}
+
 /// Stricter than [`name_key`]: only case and the kind of space do not matter.
 fn same_spelling(one: &str, other: &str) -> bool {
     plain_spaces(one).to_lowercase() == plain_spaces(other).to_lowercase()
@@ -363,7 +379,7 @@ impl Access {
         // A private channel keeps out whatever is allowed further up, a restricted one only what
         // brings people in. Not for administrators, who could change that anyway, and whoever may
         // move people may do so wherever they get in.
-        let entering = matches!(permission, Permission::Join | Permission::MoveUsers);
+        let entering = entering(permission);
         let closed = |c: &StoredChannel| !c.inherit || c.restricted && entering;
         let limit =
             path.iter().position(|id| self.channels.get(id).is_some_and(closed)).filter(|_| {
@@ -423,9 +439,7 @@ impl Access {
         channel_id: ChannelId,
         like: ChannelId,
     ) -> Option<ChannelPermissions> {
-        let permissions = self.permissions(who, Some(like));
-        let same = server.iter().filter(|p| p.per_channel()).eq(&permissions);
-        (!same).then_some(ChannelPermissions { channel_id, permissions })
+        different(server, channel_id, self.permissions(who, Some(like)))
     }
 
     /// Whether `actor` may throw out `target`: not if that person has server-wide rights

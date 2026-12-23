@@ -359,6 +359,49 @@ struct Window : MainWindow {
                 return action->trigger();
         qFatal("no menu entry %s", qPrintable(entry));
     }
+    std::uint32_t channel() { return connection().self() ? connection().self()->channelId : 0; }
+    /// What stands to the right of a channel.
+    QString note(const char* channel) {
+        auto* found = item(QLatin1StringView{channel});
+        return found ? found->data(0, Qt::UserRole + 2).toString() : QString{};
+    }
+    /// Double-clicks a channel and answers the questions for a password that follow, one after the
+    /// other, until the channel opens or no answer is left. Tells what the questions said first,
+    /// and their titles in `titles`.
+    QStringList enter(const char* channel, const QStringList& passwords, bool keep) {
+        QStringList hints;
+        titles.clear();
+        bool closed = false;
+        QTimer answers;
+        qsizetype next = 0;
+        QPointer<QDialog> last;
+        connect(&answers, &QTimer::timeout, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog == last)
+                return;
+            last = dialog;
+            const auto* label = dialog->findChild<QLabel*>();
+            hints << (label ? label->text() : QString{});
+            titles << dialog->windowTitle();
+            picture(*dialog, QStringLiteral("18-channel-password-%1").arg(next));
+            if (next == passwords.size()) {
+                closed = true;
+                return dialog->reject();
+            }
+            dialog->findChild<QLineEdit*>()->setText(passwords[next++]);
+            if (dialog->findChild<QCheckBox*>()->isChecked() != keep)
+                dialog->findChild<QCheckBox*>()->click();
+            dialog->accept();
+        });
+        answers.start(20);
+        Q_EMIT get<QTreeWidget>("tree")->itemActivated(item(QLatin1StringView{channel}), 0);
+        const auto wanted = item(QLatin1StringView{channel})->data(0, Qt::UserRole).toUInt();
+        if (!QTest::qWaitFor([&] { return closed || this->channel() == wanted; }, 10000))
+            return QStringList{QStringLiteral("nothing happened")};
+        QTest::qWait(50);  // Then the tree shows it.
+        return hints;
+    }
+    QStringList titles;
     /// "Lobby: a, b | Talk: c | Talk/Inner: "
     QString tree() {
         QStringList channels;
@@ -4560,46 +4603,9 @@ private Q_SLOTS:
             json("{'subject': {'kind': 'everyone'}, 'channel_id': null, 'permission': 'move_users', 'allow': true}"));
 
         const auto clanId = static_cast<std::uint32_t>(clan);
-        const auto channelOf = [](Window& w) { return w.connection().self() ? w.connection().self()->channelId : 0; };
-        const auto note = [](Window& w, const char* channel) {
-            auto* item = w.item(QLatin1StringView{channel});
-            return item ? item->data(0, Qt::UserRole + 2).toString() : QString{};
-        };
+        const auto channelOf = [](Window& w) { return w.channel(); };
+        const auto note = [](Window& w, const char* channel) { return w.note(channel); };
         const auto asked = [] { return qobject_cast<QDialog*>(QApplication::activeModalWidget()); };
-        // Double-clicks the channel and answers the questions that follow, one after the other, until
-        // the channel opens or no answer is left. Tells what the questions said first.
-        const auto enter = [&](Window& w, const char* channel, const QStringList& passwords, bool keep) {
-            QStringList hints;
-            bool closed = false;
-            QTimer answers;
-            qsizetype next = 0;
-            QPointer<QDialog> last;
-            connect(&answers, &QTimer::timeout, &w, [&] {
-                auto* dialog = asked();
-                if (!dialog || dialog == last)
-                    return;
-                last = dialog;
-                const auto* label = dialog->findChild<QLabel*>();
-                hints << (label ? label->text() : QString{});
-                picture(*dialog, QStringLiteral("18-channel-password-%1").arg(next));
-                if (next == passwords.size()) {
-                    closed = true;
-                    return dialog->reject();
-                }
-                dialog->findChild<QLineEdit*>()->setText(passwords[next++]);
-                if (dialog->findChild<QCheckBox*>()->isChecked() != keep)
-                    dialog->findChild<QCheckBox*>()->click();
-                dialog->accept();
-            });
-            answers.start(20);
-            Q_EMIT w.get<QTreeWidget>("tree")->itemActivated(w.item(QLatin1StringView{channel}), 0);
-            const auto wanted = w.item(QLatin1StringView{channel})->data(0, Qt::UserRole).toUInt();
-            const auto finished = [&] { return closed || channelOf(w) == wanted; };
-            if (!QTest::qWaitFor(finished, 10000))
-                return QStringList{QStringLiteral("nothing happened")};
-            QTest::qWait(50);  // Then the tree shows it.
-            return hints;
-        };
         const auto first = text("Password"), wrong = text("The password is wrong."),
                    changed = text("The password has changed.");
 
@@ -4625,17 +4631,17 @@ private Q_SLOTS:
             applyTheme(Theme::System, QApplication::font());
 
             // Closing the question changes nothing.
-            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{first});
+            QCOMPARE(anna.enter("Clan", {}, false), QStringList{first});
             QCOMPARE(channelOf(anna), 1u);
             // The channel inside opens with the same password, and that one with it. Spaces come
             // along with what is pasted.
-            QCOMPARE(enter(anna, "Taktik", {QStringLiteral("Sesame"), QStringLiteral(" sesame ")}, true),
+            QCOMPARE(anna.enter("Taktik", {QStringLiteral("Sesame"), QStringLiteral(" sesame ")}, true),
                      (QStringList{first, wrong}));
             QCOMPARE(note(anna, "Taktik"), text("you are here") + QStringLiteral(" · 1"));
             QCOMPARE(note(anna, "Clan"), QString{});
             QCOMPARE(anna.item(QStringLiteral("Clan"))->toolTip(0), text("This channel has a password"));
             QVERIFY(anna.menu(QStringLiteral("Clan")).contains(text("Join channel")));
-            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{});
+            QCOMPARE(anna.enter("Clan", {}, false), QStringList{});
             QCOMPARE(channelOf(anna), clanId);
             picture(anna, QStringLiteral("18-entered"));
 
@@ -4711,7 +4717,7 @@ private Q_SLOTS:
             QCOMPARE(channelOf(anna), 1u);
             QVERIFY(!Settings::load().servers.first().channelPasswords.contains(clanId));
             // That of the channel inside is outdated as well, which shows once it is used.
-            QCOMPARE(enter(anna, "Taktik", {QStringLiteral("tahini")}, false), QStringList{changed});
+            QCOMPARE(anna.enter("Taktik", {QStringLiteral("tahini")}, false), QStringList{changed});
             QVERIFY(channelOf(anna) != 1u);
             QVERIFY(Settings::load().servers.first().channelPasswords.empty());
             // Without the wish to keep it, it is known as long as OpenSpeak runs.
@@ -4719,8 +4725,101 @@ private Q_SLOTS:
             anna.connection().close();
             anna.login(port_, QStringLiteral("Anna2"));
             QTRY_COMPARE_WITH_TIMEOUT(note(anna, "Clan"), text("password"), 10000);
-            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{});
+            QCOMPARE(anna.enter("Clan", {}, false), QStringList{});
             QCOMPARE(channelOf(anna), clanId);
+        }
+        stopServer();
+        startServer();
+    }
+
+    void temporaryChannelsHaveAPassword() {
+        const auto text = [](const char* source) {
+            return QCoreApplication::translate("openspeak::app::ServerPage", source);
+        };
+        Window anna, ben;
+        anna.login(port_, QStringLiteral("Anna"));
+        ben.login(port_, QStringLiteral("Ben"));
+        for (auto* w : {&anna, &ben})
+            QTRY_VERIFY_WITH_TIMEOUT(w->item(QStringLiteral("Lobby")) && w->connection().can(permission::kJoin), 10000);
+        anna.choose(QStringLiteral("Lobby"), text("Create channel…"), "19-create-with-password", [](QDialog& dialog) {
+            auto* password = dialog.findChild<QLineEdit*>("channelPassword");
+            const auto* confirm = dialog.findChild<QDialogButtonBox*>()->buttons().first();
+            QVERIFY(password->isVisibleTo(&dialog) && !confirm->isEnabled());
+            dialog.findChild<QLineEdit*>()->setText(QStringLiteral("Zelt"));
+            QVERIFY(confirm->isEnabled());
+            password->setText(QStringLiteral("abc"));
+            QVERIFY(!confirm->isEnabled());
+            password->setText(QStringLiteral(" canvas "));
+            QVERIFY(confirm->isEnabled());
+        });
+        QTRY_COMPARE(anna.note("Zelt"), text("you are here") + QStringLiteral(" · 1"));
+        QTRY_COMPARE(ben.note("Zelt"), text("password") + QStringLiteral(" · 1"));
+        const auto tent = anna.channel();
+        QCOMPARE(ben.enter("Zelt", {QStringLiteral("Canvas"), QStringLiteral("canvas")}, false),
+                 (QStringList{text("Password"), text("The password is wrong.")}));
+        QCOMPARE(ben.titles.first(), text("Password of %1").arg(QStringLiteral("Zelt")));
+        QCOMPARE(ben.channel(), tent);
+        // Both know it from now on: whoever has chosen it, and whoever has entered it.
+        for (auto* w : {&anna, &ben}) {
+            w->connection().closeForTest({CloseReason::ServerClosed, {}, {}});
+            QCOMPARE(w->connection().state(), Connection::State::Reconnecting);
+            QTRY_VERIFY_WITH_TIMEOUT(w->connection().state() == Connection::State::Online && w->channel() == tent, 15000);
+        }
+        QVERIFY(!QApplication::activeModalWidget());
+        // The number of the channel may belong to another one the next time.
+        QVERIFY(ben.settings().servers.first().channelPasswords.empty());
+    }
+
+    void channelsInsideHaveAnotherPassword() {
+        const auto text = [](const char* source) {
+            return QCoreApplication::translate("openspeak::app::ServerPage", source);
+        };
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto database = QStringLiteral("sqlite://") + folder.filePath(QStringLiteral("test.db"));
+        QVERIFY(addAdmin(database));
+        stopServer();
+        startServer(database);
+        {
+            Api api{.port = port_};
+            QVERIFY(api.login());
+            const auto clan = api("POST", QStringLiteral("/channels"), json("{'name': 'Clan'}")).object()[u"id"].toInt();
+            const auto group = api("POST", QStringLiteral("/groups"), json("{'name': 'Clan'}")).object()[u"id"].toInt();
+            const auto access = QStringLiteral("/channels/%1/access").arg(clan);
+            const auto members = [&](const char* more) {
+                return json("{'access': 'restricted', 'groups': [%1]%2}")
+                    .replace("%1", QByteArray::number(group)).replace("%2", json(more));
+            };
+            api("PUT", access, members(""));
+            Window anna, ben;
+            anna.login(port_, QStringLiteral("Anna"));
+            ben.login(port_, QStringLiteral("Ben"));
+            for (auto* w : {&anna, &ben})
+                QTRY_COMPARE_WITH_TIMEOUT(w->note("Clan"), text("no access"), 10000);
+            api("PUT", QStringLiteral("/accounts/%1/groups/%2").arg(*anna.connection().self()->accountId).arg(group));
+            QTRY_COMPARE(anna.note("Clan"), QString{});
+            anna.connection().createChannel(QStringLiteral("Zelt"), true, clan, QStringLiteral("canvas"));
+            QTRY_COMPARE(anna.note("Zelt"), text("you are here") + QStringLiteral(" · 1"));
+            const auto tent = anna.channel();
+            // Its password does not help those who may not even go where it is.
+            QTRY_COMPARE(ben.note("Zelt"), text("no access") + QStringLiteral(" · 1"));
+            QVERIFY(!ben.menu(QStringLiteral("Zelt")).join(u' ').contains(text("Join channel")));
+            api("PUT", access, members(", 'password': 'sesame'"));
+            QTRY_COMPARE(ben.note("Zelt"), text("password") + QStringLiteral(" · 1"));
+            // One after the other is asked for, by its name.
+            QCOMPARE(ben.enter("Zelt", {QStringLiteral("canvas"), QStringLiteral("sesame"), QStringLiteral("canvas")}, false),
+                     (QStringList{text("Password"), text("The password is wrong."), text("Password")}));
+            const auto title = text("Password of %1");
+            QCOMPARE(ben.titles, (QStringList{title.arg(QStringLiteral("Clan")), title.arg(QStringLiteral("Clan")),
+                                              title.arg(QStringLiteral("Zelt"))}));
+            QCOMPARE(ben.channel(), tent);
+            QCOMPARE(ben.note("Clan"), QString{});
+            // Both are known when they come back: Ben needs two, Anna one.
+            for (auto* w : {&ben, &anna}) {
+                w->connection().closeForTest({CloseReason::ServerClosed, {}, {}});
+                QTRY_VERIFY_WITH_TIMEOUT(w->connection().state() == Connection::State::Online && w->channel() == tent, 15000);
+            }
+            QVERIFY(!QApplication::activeModalWidget());
         }
         stopServer();
         startServer();

@@ -898,9 +898,23 @@ impl Server {
         name: &str,
         temporary: bool,
         parent_id: Option<ChannelId>,
+        password: Option<&str>,
     ) -> Result<(), Refusal> {
+        let password = password.filter(|p| !p.is_empty());
         if temporary {
-            return self.hub.create_temporary_channel(by, name, parent_id);
+            // Hashing takes a while, so whatever is refused anyway comes first.
+            password.map_or(Ok(()), password::check_shared)?;
+            self.hub.allow_temporary_channel(by, name, parent_id)?;
+            let hash = match password {
+                Some(password) => Some(password::hash_shared(password).await?),
+                None => None,
+            };
+            return self.hub.create_temporary_channel(by, name, parent_id, hash);
+        }
+        if password.is_some() {
+            // It takes the right to manage permissions, see `Change::SetAccess`.
+            let message = "only temporary channels are created with a password";
+            return Err(refuse(ErrorCode::InvalidRequest, message));
         }
         let change = Change::CreateChannel { name: name.trim().to_owned(), parent_id };
         self.moderate(self.actor(by)?, change).await

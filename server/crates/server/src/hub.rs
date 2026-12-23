@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 
 use openspeak_media::{MediaHandle, Route, Whisper};
 use openspeak_protocol::{
-    AccountId, CAMERA, Channel, ChannelId, ErrorCode, MAX_VIEWS, MAX_WATCHED, PRIORITY_SPEECH,
-    Permission, SCREEN_SOUND_SLOTS, ServerMessage, SessionId, User,
+    AccountId, CAMERA, Channel, ChannelId, ChannelPermissions, ErrorCode, MAX_VIEWS, MAX_WATCHED,
+    PRIORITY_SPEECH, Permission, SCREEN_SOUND_SLOTS, ServerMessage, SessionId, User,
 };
 use tokio::sync::mpsc;
 
-use crate::access::{Access, Ban, Opened, Rate, Visitor, ip_key};
+use crate::access::{self, Access, Ban, Opened, Rate, Visitor, ip_key};
 use crate::metrics::Counts;
 use crate::refusal::{DENIED, Refusal, refuse};
 use crate::relay::{Holder, Relay};
@@ -133,6 +133,32 @@ struct Temporary {
     name: String,
     /// The stored channel it is in, whose permissions it has. Server-wide ones if missing.
     parent: Option<ChannelId>,
+    /// The Argon2id hash of its own password, if it has one. That is needed in addition.
+    password_hash: Option<String>,
+}
+
+impl Temporary {
+    /// Whether this visitor needs no password any more, or never did.
+    fn open_to(&self, access: &Access, id: ChannelId, who: Visitor) -> bool {
+        self.password_hash.as_ref().is_none_or(|hash| {
+            access.administrator(who.account)
+                || who.opened.is_some_and(|opened| opened.get(&id) == Some(hash))
+        })
+    }
+
+    /// What clients are told, see [`Access::exceptions`].
+    fn exception(
+        &self,
+        access: &Access,
+        id: ChannelId,
+        who: Visitor,
+        server: &[Permission],
+    ) -> Option<ChannelPermissions> {
+        let open = self.open_to(access, id, who);
+        let mut permissions = access.permissions(who, self.parent);
+        permissions.retain(|p| p.per_channel() && (open || !access::entering(*p)));
+        access::different(server, id, permissions)
+    }
 }
 
 struct Session {
@@ -502,6 +528,7 @@ impl Hub {
                 SCREEN_SOUND_SLOTS as u32
             },
             ping: true,
+            temporary_passwords: true,
         });
         self.settle(&mut state);
         Ok(id)
@@ -547,11 +574,11 @@ impl Hub {
     pub fn open(&self, id: SessionId, channel_id: ChannelId, hash: String) {
         let mut state = self.lock();
         let state = &mut *state;
-        let current = state.access.channels.get(&channel_id).and_then(|c| c.password_hash.as_ref());
-        let Some(session) = state.sessions.get_mut(&id) else { return };
+        let current = password_hash(&state.access, &state.temporary, channel_id);
         if current != Some(&hash) {
             return;
         }
+        let Some(session) = state.sessions.get_mut(&id) else { return };
         session.opened.insert(channel_id, hash);
         // Tells them again what they may do, which is more now.
         session.permissions = None;
@@ -597,44 +624,43 @@ impl Hub {
         Ok(())
     }
 
-    /// The creator moves into the channel, which exists until the last user leaves.
-    /// In a `parent` they have to be allowed to join.
-    pub fn create_temporary_channel(
+    /// Whether somebody may create such a channel now. That counts as changing the channel, as
+    /// they go there.
+    pub fn allow_temporary_channel(
         &self,
         by: SessionId,
         name: &str,
         parent: Option<ChannelId>,
     ) -> Result<(), Refusal> {
         let mut state = self.lock();
-        if let Some(parent) = parent {
-            if state.temporary.contains_key(&parent) {
-                let message = "temporary channels cannot have subchannels";
-                return Err(refuse(ErrorCode::InvalidRequest, message));
-            }
-            if !state.has_channel(parent) {
-                return Err(UNKNOWN_CHANNEL);
-            }
-        }
-        if !state.can(by, Permission::CreateTemporaryChannels, None)
-            || parent.is_some() && !state.can(by, Permission::Join, parent)
-        {
-            return Err(DENIED);
-        }
-        let name = name.trim();
-        if !valid_name(name) {
-            return Err(refuse(
-                ErrorCode::InvalidRequest,
-                "names have 1 to 32 printable characters",
-            ));
-        }
-        // Whoever creates one goes there, which counts as changing the channel.
+        state.check_temporary(by, name, parent)?;
         let rate = state.access.channel_rate();
         if !allow(&mut state.spent(by)?.channels_until, rate) {
             return Err(TOO_MANY_CHANNEL_CHANGES);
         }
+        Ok(())
+    }
+
+    /// The creator moves into the channel, which exists until the last user leaves.
+    /// In a `parent` they have to be allowed to join. Once [`Self::allow_temporary_channel`] has
+    /// agreed; looks at the rest again, as it may have changed since.
+    pub fn create_temporary_channel(
+        &self,
+        by: SessionId,
+        name: &str,
+        parent: Option<ChannelId>,
+        password_hash: Option<String>,
+    ) -> Result<(), Refusal> {
+        let mut state = self.lock();
+        state.check_temporary(by, name, parent)?;
         let id = state.next_temporary;
         state.next_temporary = id.checked_add(1).unwrap_or(FIRST_TEMPORARY);
-        state.temporary.insert(id, Temporary { name: name.to_owned(), parent });
+        // Whoever has chosen the password knows it.
+        if let (Some(hash), Some(session)) = (&password_hash, state.sessions.get_mut(&by)) {
+            session.opened.insert(id, hash.clone());
+        }
+        let name = name.trim().to_owned();
+        state.temporary.insert(id, Temporary { name, parent, password_hash });
         state.stale = true;
         let channel = temporary_channel(&state.access, id, &state.temporary[&id]);
         self.broadcast(&mut state, &ServerMessage::ChannelCreated { channel });
@@ -1252,23 +1278,26 @@ impl Hub {
         // Whoever was moved somewhere without being allowed to join may stay. Only a
         // permission that has just been taken away has consequences. A new password has none for
         // those inside: they need it when they come back.
-        let current =
-            |id: &ChannelId, a: &Access| a.channels.get(id).and_then(|c| c.password_hash.clone());
+        let temporary = state.temporary.clone();
+        let current = |id: &ChannelId, a: &Access| password_hash(a, &temporary, *id).cloned();
         let renewed: Opened = access
             .channels
             .keys()
             .filter(|id| current(id, &access) != current(id, &old))
             .filter_map(|id| Some((*id, current(id, &access)?)))
             .collect();
-        let temporary = state.temporary.clone();
         self.evacuate(&mut state, |session| {
-            let place = place_of(&temporary, session.user.channel_id);
+            let channel = session.user.channel_id;
+            let place = place_of(&temporary, channel);
             let gone = place.is_some_and(|id| !access.channels.contains_key(&id));
             let mut opened = session.opened.clone();
             opened.extend(renewed.clone());
             let now = Visitor { opened: Some(&opened), ..session.visitor() };
-            gone || old.can(session.visitor(), Permission::Join, place)
-                && !access.can(now, Permission::Join, place)
+            let joins = |access: &Access, who| {
+                access.can(who, Permission::Join, place)
+                    && temporary.get(&channel).is_none_or(|t| t.open_to(access, channel, who))
+            };
+            gone || joins(&old, session.visitor()) && !joins(&access, now)
         });
         for session in state.sessions.values_mut() {
             session.opened.retain(|id, hash| current(id, &access).as_ref() == Some(hash));
@@ -1402,6 +1431,9 @@ impl Hub {
             .find(|id| !state.sessions.values().any(|s| s.user.channel_id == *id))
         {
             state.temporary.remove(&id);
+            for session in state.sessions.values_mut() {
+                session.opened.remove(&id);
+            }
             state.stale = true;
             self.broadcast(state, &ServerMessage::ChannelRemoved { channel_id: id });
         }
@@ -1447,9 +1479,10 @@ impl Hub {
             let channels = access
                 .exceptions(visitor)
                 .into_iter()
-                .chain(state.temporary.iter().filter_map(|(id, temporary)| {
-                    access.exception(visitor, &server, *id, temporary.parent?)
-                }))
+                .chain(
+                    (state.temporary.iter())
+                        .filter_map(|(id, t)| t.exception(access, *id, visitor, &server)),
+                )
                 .collect();
             let message = ServerMessage::Permissions { server, channels };
             if session.permissions.as_ref() != Some(&message) {
@@ -1524,16 +1557,55 @@ impl State {
         stored.or(self.temporary.get(&id).map(|t| &t.name)).cloned().unwrap_or_default()
     }
 
-    /// The channel whose password would let this user into `channel_id`, and its hash. None if
-    /// they get in without, or not even with it.
+    /// Whether somebody may create a temporary channel like this.
+    fn check_temporary(
+        &self,
+        by: SessionId,
+        name: &str,
+        parent: Option<ChannelId>,
+    ) -> Result<(), Refusal> {
+        if let Some(parent) = parent {
+            if self.temporary.contains_key(&parent) {
+                let message = "temporary channels cannot have subchannels";
+                return Err(refuse(ErrorCode::InvalidRequest, message));
+            }
+            if !self.has_channel(parent) {
+                return Err(UNKNOWN_CHANNEL);
+            }
+        }
+        if !self.can(by, Permission::CreateTemporaryChannels, None)
+            || parent.is_some() && !self.can(by, Permission::Join, parent)
+        {
+            return Err(DENIED);
+        }
+        if !valid_name(name.trim()) {
+            return Err(refuse(
+                ErrorCode::InvalidRequest,
+                "names have 1 to 32 printable characters",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The channel whose password this user has to enter next to get into `channel_id`, and its
+    /// hash. None if they get in without, or not even with it. A temporary channel may need two:
+    /// first that of the channel around it, then its own.
     fn lock_on(&self, id: SessionId, channel_id: ChannelId) -> Option<(ChannelId, String)> {
+        let visitor = self.sessions.get(&id)?.visitor();
         let place = place_of(&self.temporary, channel_id);
+        let join = |visitor| self.access.can(visitor, Permission::Join, place);
+        if join(visitor) {
+            let hash = self.temporary.get(&channel_id)?.password_hash.clone()?;
+            return (!self.open_to(visitor, channel_id)).then_some((channel_id, hash));
+        }
         let (lock, hash) = self.access.password_for(place?)?;
         let opened = Opened::from([(lock, hash.to_owned())]);
-        let visitor = self.sessions.get(&id)?.visitor();
-        let with = Visitor { opened: Some(&opened), ..visitor };
-        let join = |visitor| self.access.can(visitor, Permission::Join, place);
-        (!join(visitor) && join(with)).then(|| (lock, hash.to_owned()))
+        join(Visitor { opened: Some(&opened), ..visitor }).then(|| (lock, hash.to_owned()))
+    }
+
+    /// Whether the own password of a temporary channel does not keep this visitor out.
+    fn open_to(&self, who: Visitor, channel: ChannelId) -> bool {
+        self.temporary.get(&channel).is_none_or(|t| t.open_to(&self.access, channel, who))
     }
 
     fn opened_by(&self, by: Mover) -> Option<&Opened> {
@@ -1552,14 +1624,19 @@ impl State {
         let may = |opened| {
             let by = Visitor { account: by.account, opened };
             self.access.may_move(by, user.account_id, from, to)
+                && self.open_to(by, user.channel_id)
+                && self.open_to(by, channel_id)
         };
         if may(self.opened_by(by)) {
             return Ok(user);
         }
         // Says so if only a password is missing.
         let locks = [from, to].into_iter().flatten().filter_map(|c| self.access.password_for(c));
+        let own = [user.channel_id, channel_id]
+            .into_iter()
+            .filter_map(|id| Some((id, self.temporary.get(&id)?.password_hash.clone()?)));
         let mut opened = self.opened_by(by).cloned().unwrap_or_default();
-        opened.extend(locks.map(|(id, hash)| (id, hash.to_owned())));
+        opened.extend(locks.map(|(id, hash)| (id, hash.to_owned())).chain(own));
         Err(match by.session {
             _ if !may(Some(&opened)) => DENIED,
             Some(_) => MOVE_NEEDS_PASSWORD,
@@ -1631,7 +1708,11 @@ impl State {
 
     fn can(&self, id: SessionId, permission: Permission, channel: Option<ChannelId>) -> bool {
         let place = channel.and_then(|id| place_of(&self.temporary, id));
-        self.sessions.get(&id).is_some_and(|s| self.access.can(s.visitor(), permission, place))
+        self.sessions.get(&id).is_some_and(|s| {
+            self.access.can(s.visitor(), permission, place)
+                && (!access::entering(permission)
+                    || channel.is_none_or(|id| self.open_to(s.visitor(), id)))
+        })
     }
 
     /// What a screen of this account may use; 0 if screens are turned off.
@@ -1684,8 +1765,20 @@ fn temporary_channel(access: &Access, id: ChannelId, channel: &Temporary) -> Cha
         parent_id: channel.parent,
         afk: false,
         icon: None,
-        password: channel.parent.is_some_and(|c| access.password_for(c).is_some()),
+        password: channel.password_hash.is_some()
+            || channel.parent.is_some_and(|c| access.password_for(c).is_some()),
     }
+}
+
+/// Of the channel's own password.
+fn password_hash<'a>(
+    access: &'a Access,
+    temporary: &'a BTreeMap<ChannelId, Temporary>,
+    channel: ChannelId,
+) -> Option<&'a String> {
+    let own = |t: &'a Temporary| t.password_hash.as_ref();
+    let stored = access.channels.get(&channel).and_then(|c| c.password_hash.as_ref());
+    stored.or_else(|| temporary.get(&channel).and_then(own))
 }
 
 /// Where the permissions of a channel come from: itself if it is stored, otherwise the

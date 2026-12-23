@@ -23,6 +23,7 @@ const elsewhere = [
   "no random numbers",
   "only restricted channels are opened for groups",
   "only restricted channels have a password",
+  "only temporary channels are created with a password",
   "one of name, max_users, max_screen_kbps, message_rate, channel_rate and password, and only one",
   'send the key as \\"Authorization: Bot <key>\\"',
   "temporary channels cannot have subchannels",

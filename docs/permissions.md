@@ -111,7 +111,8 @@ Denies still count. Two things are different there:
 addition. Whoever may join a private or restricted channel may therefore join what is in it, and a
 deny for a channel counts in all of its subchannels. A subchannel can be private or restricted
 itself: then being allowed to join further up does not open it. Temporary channels have no rules of
-their own.
+their own, but whoever creates one may give it a password. Everybody else then needs that as well,
+except for administrators, and can only move people there or away after entering it.
 
 - Creating a channel inside another one needs `manage_channels` there, for a temporary one
   `create_temporary_channels` and `join`.

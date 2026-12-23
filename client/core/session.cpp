@@ -438,6 +438,7 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
                 state.screenSoundSlots = std::clamp(data.value("screen_sound_slots", 0), 0,
                                                     static_cast<int>(AudioEngine::kScreenSoundSlots));
                 state.ping = data.value("ping", false);
+                state.temporaryPasswords = data.value("temporary_passwords", false);
                 for (const auto& c : data.at("channels"))
                     state.channels[c.at("id")] = parseChannel(c);
                 for (const auto& u : data.at("users"))
@@ -1021,10 +1022,11 @@ void Session::sendFileSignal(std::uint32_t offerId, std::uint32_t to, const std:
 }
 
 void Session::createChannel(const std::string& name, bool temporary,
-                            std::optional<std::uint32_t> parent) {
-    impl_->send("create_channel", {{"name", name},
-                                   {"temporary", temporary},
-                                   {"parent_id", parent ? json(*parent) : json{}}});
+                            std::optional<std::uint32_t> parent, const std::string& password) {
+    json data{{"name", name}, {"temporary", temporary}, {"parent_id", parent ? json(*parent) : json{}}};
+    if (!password.empty())
+        data["password"] = password;
+    impl_->send("create_channel", std::move(data));
 }
 
 void Session::deleteChannel(std::uint32_t channelId) {

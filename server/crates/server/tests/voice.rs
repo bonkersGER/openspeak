@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::{Client, LOBBY, Signaling, TALK, profile_key, say, start_server, start_server_config};
-use openspeak_protocol::{ClientMessage, ErrorCode, ServerMessage};
+use openspeak_protocol::{ClientMessage, ErrorCode, Permission, ServerMessage};
 
 #[tokio::test]
 async fn voice_stays_within_the_channel() {
@@ -189,8 +189,7 @@ async fn temporary_channels_live_as_long_as_somebody_is_in_them() {
     let mut a = Client::connect(server, "a").await;
     let mut b = Client::connect(server, "b").await;
 
-    let create =
-        ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id: None };
+    let create = ClientMessage::temporary_channel("Den", None);
     a.ws.send(&create).await;
     let den =
         b.ws.recv_until(|m| match m {
@@ -215,7 +214,12 @@ async fn temporary_channels_live_as_long_as_somebody_is_in_them() {
 
     // Everything that is stored needs rights that nobody has without a database.
     for message in [
-        ClientMessage::CreateChannel { name: "Den".into(), temporary: false, parent_id: None },
+        ClientMessage::CreateChannel {
+            name: "Den".into(),
+            temporary: false,
+            parent_id: None,
+            password: None,
+        },
         ClientMessage::DeleteChannel { channel_id: TALK },
         ClientMessage::Kick { session_id: b.id, reason: String::new() },
         ClientMessage::Ban { session_id: b.id, reason: String::new(), minutes: None },
@@ -224,6 +228,82 @@ async fn temporary_channels_live_as_long_as_somebody_is_in_them() {
         a.ws.send(&message).await;
         assert_eq!(a.ws.error().await, ErrorCode::PermissionDenied, "{message:?}");
     }
+}
+
+#[tokio::test]
+async fn temporary_channels_can_have_a_password() {
+    let server = start_server(None).await;
+    let mut a = Signaling::open(server).await;
+    let ServerMessage::Welcome { session_id: a_id, temporary_passwords: true, .. } =
+        a.login("a", None).await
+    else {
+        panic!("no passwords for temporary channels")
+    };
+    let mut b = Signaling::open(server).await;
+    let ServerMessage::Welcome { session_id: b_id, .. } = b.login("b", None).await else {
+        panic!("not welcome")
+    };
+    let create = |name: &str, temporary, password: &str| ClientMessage::CreateChannel {
+        name: name.into(),
+        temporary,
+        parent_id: None,
+        password: Some(password.into()),
+    };
+    let created = |m| match m {
+        ServerMessage::ChannelCreated { channel } => Some(channel),
+        ServerMessage::Error { code, .. } => panic!("{code:?}"),
+        _ => None,
+    };
+    let moved = |m| match m {
+        ServerMessage::UserMoved { session_id, channel_id } => Some((session_id, channel_id)),
+        ServerMessage::Error { code, .. } => panic!("{code:?}"),
+        _ => None,
+    };
+    let join = |channel_id, password: &str| ClientMessage::Join {
+        channel_id,
+        password: Some(password.into()),
+    };
+
+    // Bad ones are refused, and others than temporary channels get none this way.
+    for wrong in [create("Den", true, "abc"), create("Den", false, "sesame")] {
+        a.send(&wrong).await;
+        assert_eq!(a.error().await, ErrorCode::InvalidRequest, "{wrong:?}");
+    }
+    a.send(&create("Den", true, "sesame")).await;
+    let den = b.recv_until(created).await;
+    assert!(den.temporary && den.password && den.name == "Den");
+    assert_eq!(a.recv_until(moved).await, (a_id, den.id));
+    // Nobody but those who know it gets in, which clients are told in advance.
+    let may_join = |m| match m {
+        ServerMessage::Permissions { channels, .. } => {
+            let there = channels.iter().find(|c| c.channel_id == den.id);
+            Some(there.is_none_or(|c| c.permissions.contains(&Permission::Join)))
+        }
+        ServerMessage::UserMoved { session_id, .. } if session_id == b_id => panic!("too late"),
+        _ => None,
+    };
+    assert!(!b.recv_until(may_join).await);
+    for wrong in [ClientMessage::join(den.id), join(den.id, ""), join(den.id, "Sesame")] {
+        b.send(&wrong).await;
+        assert_eq!(b.error().await, ErrorCode::ChannelPassword, "{wrong:?}");
+    }
+    b.send(&join(den.id, "sesame")).await;
+    assert!(b.recv_until(may_join).await);
+    assert_eq!(b.recv_until(moved).await, (b_id, den.id));
+    // Once is enough, and whoever has chosen it never needs it.
+    for (ws, id) in [(&mut a, a_id), (&mut b, b_id)] {
+        for channel in [LOBBY, den.id] {
+            ws.send(&ClientMessage::join(channel)).await;
+            assert_eq!(ws.recv_until(|m| moved(m).filter(|(who, _)| *who == id)).await.1, channel);
+        }
+    }
+
+    // An empty one is none.
+    a.send(&create("Open", true, "")).await;
+    let open = b.recv_until(created).await;
+    assert!(!open.password);
+    b.send(&ClientMessage::join(open.id)).await;
+    assert_eq!(b.recv_until(|m| moved(m).filter(|(who, _)| *who == b_id)).await.1, open.id);
 }
 
 #[tokio::test]

@@ -1374,19 +1374,35 @@ void ServerPage::askForChannel(std::optional<std::uint32_t> parent) {
     keep->setChecked(!mayPass);
     question.form->addRow(QString{}, keep);
     question.form->setRowVisible(keep, mayKeep && mayPass);
-    question.confirm->setEnabled(false);
-    connect(name, &QLineEdit::textChanged, &question, [&question](const QString& text) {
-        question.confirm->setEnabled(!text.trimmed().isEmpty());
-    });
+    // Readable, as it is meant to be passed on. Whoever may set one for other channels does it in
+    // the web interface.
+    auto* password = new QLineEdit;
+    password->setObjectName("channelPassword");
+    password->setPlaceholderText(tr("Optional, at least 4 characters"));
+    password->setToolTip(tr("Whoever wants to join has to enter it. Tell it to those you want in the channel."));
+    question.form->addRow(tr("Password"), password);
+    const auto update = [&] {
+        const bool offered = !keep->isChecked() && connection_.server().temporaryPasswords;
+        question.form->setRowVisible(password, offered);
+        const auto length = password->text().trimmed().size();
+        question.confirm->setEnabled(!name->text().trimmed().isEmpty() &&
+                                     (!offered || length == 0 || (length >= 4 && length <= 128)));
+    };
+    connect(name, &QLineEdit::textChanged, &question, update);
+    connect(password, &QLineEdit::textChanged, &question, update);
+    connect(keep, &QCheckBox::toggled, &question, update);
+    update();
     if (question.exec() == QDialog::Accepted)
-        connection_.createChannel(name->text(), !keep->isChecked(), parent);
+        connection_.createChannel(name->text(), !keep->isChecked(), parent,
+                                  keep->isChecked() ? QString{} : password->text().trimmed());
 }
 
 void ServerPage::askForPassword(std::uint32_t id, Connection::PasswordWanted why) {
     using Why = Connection::PasswordWanted;
     if (!connection_.needsPassword(id))
         return;
-    Question question{this, tr("Password of %1").arg(channelName(id)), tr("Join")};
+    const auto lock = connection_.passwordChannel(id);
+    Question question{this, tr("Password of %1").arg(channelName(lock)), tr("Join")};
     if (why != Why::First) {
         auto* hint = new QLabel{why == Why::Wrong ? tr("The password is wrong.") : tr("The password has changed.")};
         auto colors = hint->palette();
@@ -1401,14 +1417,16 @@ void ServerPage::askForPassword(std::uint32_t id, Connection::PasswordWanted why
     keep->setToolTip(tr("Kept on this computer, encrypted for your Windows account."));
     keep->setChecked(why == Why::Wrong && keepPassword_);
     question.form->addRow(QString{}, keep);
-    question.form->setRowVisible(keep, canProtect());
+    // Temporary channels will be gone by then.
+    const auto& channels = connection_.server().channels;
+    question.form->setRowVisible(keep, canProtect() && !channels.at(lock).temporary);
     question.confirm->setEnabled(false);
     connect(password, &QLineEdit::textChanged, &question, [&question](const QString& text) {
         question.confirm->setEnabled(!text.trimmed().isEmpty());
     });
     // It must not go to another server, which a link may lead to meanwhile.
-    const auto check = [this, id, &question] {
-        if (!connection_.needsPassword(id))
+    const auto check = [this, id, lock, &question] {
+        if (!connection_.needsPassword(id) || connection_.passwordChannel(id) != lock)
             question.reject();
     };
     connect(&connection_, &Connection::stateChanged, &question, check);

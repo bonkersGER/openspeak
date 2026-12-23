@@ -436,7 +436,7 @@ impl Connection {
                     }
                     Some(Command::Create { name, reply }) => {
                         let create =
-                            ClientMessage::CreateChannel { name, temporary: true, parent_id: None };
+                            ClientMessage::temporary_channel(&name, None);
                         self.moving(bot);
                         self.ws.send(Message::text(encode(&create))).await?;
                         self.creating = Some(reply);
