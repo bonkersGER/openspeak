@@ -680,6 +680,39 @@ private Q_SLOTS:
         QCOMPARE(quits.count(), 1);
     }
 
+    void trayShowsWhatIsShared() {
+        qputenv("OPENSPEAK_TEST_CAMERA", "1");
+        struct Reset {
+            ~Reset() { qunsetenv("OPENSPEAK_TEST_CAMERA"); }
+        } reset;
+        Window w;
+        w.login(port_, QStringLiteral("anna"));
+        QTRY_VERIFY_WITH_TIMEOUT(w.connection().voiceReady(), 10000);
+        auto* stopSharing = w.tray().menu().findChild<QAction*>(QStringLiteral("trayStopSharing"));
+        auto* stopCamera = w.tray().menu().findChild<QAction*>(QStringLiteral("trayStopCamera"));
+        QVERIFY(stopSharing && stopCamera);
+        QVERIFY(!stopSharing->isVisible() && !stopCamera->isVisible());
+        const auto before = w.tray().toolTip();
+
+        // Also with the window closed, one sees it there and can end it.
+        w.connection().startSharing({});
+        w.get<QPushButton>("camera")->click();
+        QVERIFY(w.connection().sharing() && w.connection().cameraOn() && w.cameraCapture().running());
+        w.hide();
+        QVERIFY(stopSharing->isVisible() && stopCamera->isVisible());
+        const auto both = w.tray().toolTip();
+        QVERIFY(both.startsWith(before) && both != before);
+
+        stopSharing->trigger();
+        QVERIFY(!w.connection().sharing() && w.connection().cameraOn());
+        QVERIFY(!stopSharing->isVisible() && stopCamera->isVisible());
+        QVERIFY(w.tray().toolTip() != both && w.tray().toolTip() != before);
+        stopCamera->trigger();
+        QVERIFY(!w.connection().cameraOn() && !w.cameraCapture().running());
+        QVERIFY(!stopCamera->isVisible());
+        QCOMPARE(w.tray().toolTip(), before);
+    }
+
     void closingQuitsByDefault() {
         Window w;
         QVERIFY(!w.settings().closeToTray);

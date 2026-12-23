@@ -8,8 +8,8 @@ namespace openspeak::app {
 
 class Connection;
 
-/// The icon in the notification area: shows whether we are heard, and turns that on and off
-/// while the window is closed.
+/// The icon in the notification area: shows whether we are heard and what we share, and turns
+/// that on and off while the window is closed.
 class Tray : public QObject {
     Q_OBJECT
 
@@ -37,6 +37,8 @@ private:
     QMenu menu_;
     QAction* muted_;
     QAction* deafened_;
+    QAction* stopSharing_;
+    QAction* stopCamera_;
     QSystemTrayIcon icon_;  // After the menu, which it uses.
 };
 

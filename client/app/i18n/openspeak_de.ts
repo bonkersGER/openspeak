@@ -2261,6 +2261,14 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Ton aus</translation>
     </message>
     <message>
+        <source>Stop sharing your screen</source>
+        <translation>Bildschirm nicht mehr teilen</translation>
+    </message>
+    <message>
+        <source>Turn your camera off</source>
+        <translation>Kamera ausschalten</translation>
+    </message>
+    <message>
         <source>Quit OpenSpeak</source>
         <translation>OpenSpeak beenden</translation>
     </message>
@@ -2275,6 +2283,18 @@ Klicken für den Verbindungsstatus</translation>
     <message>
         <source>Your microphone is off</source>
         <translation>Dein Mikrofon ist aus</translation>
+    </message>
+    <message>
+        <source>Your screen and camera are shared</source>
+        <translation>Bildschirm und Kamera werden geteilt</translation>
+    </message>
+    <message>
+        <source>Your screen is shared</source>
+        <translation>Dein Bildschirm wird geteilt</translation>
+    </message>
+    <message>
+        <source>Your camera is on</source>
+        <translation>Deine Kamera ist an</translation>
     </message>
 </context>
 <context>
