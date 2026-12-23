@@ -135,12 +135,13 @@ docker run -d --name openspeak --restart unless-stopped \
     -v openspeak:/data \
     ghcr.io/bonkersger/openspeak:latest --advertise-ip <address clients reach this machine at>
 
-docker logs openspeak   # shows the password of the account "admin", once
+docker logs openspeak   # shows the password of the account "admin"
 ```
 
 The web interface is then at `https://<address>:9870/`; the browser warns once about the certificate
 the server made for itself. Its overview shows the link to send to others. Anyone who reaches the
-server can join as a guest, unless you add `--password <secret>`.
+server can join as a guest, unless you [set a password](#server-options). Log in as `admin` and
+change the password from the log: it stays valid until then, and Docker keeps the log.
 
 [compose.yaml](compose.yaml) does the same with Docker Compose. [Server options](#server-options)
 has the details on ports, certificates and limits.
@@ -153,9 +154,11 @@ A server started without Docker listens only on its own machine. For others, lis
 openspeak-server --listen 0.0.0.0:9870
 ```
 
-Anyone who reaches the server can then join as a guest. To make it private, add
-`--password <secret>` (or set `OPENSPEAK_PASSWORD`); guests then need it, accounts do not.
-It can be changed in the web interface, too; from then on only that one counts.
+Anyone who reaches the server can then join as a guest. To make it private, set a password in the
+environment variable `OPENSPEAK_PASSWORD`, or put it into a file that only the server can read and
+add `--password-file <file>`. Guests then need it, accounts do not. `--password <secret>` works too,
+but others on the same machine may see it in the list of processes, and the shell keeps it in its
+history. It can be changed in the web interface, too; from then on only that one counts.
 
 - Open TCP 9870 (signaling) and UDP 9871 (voice) in the firewall, and for files UDP 9872 (STUN
   and TURN) and UDP 9880-9979 (relay). `--file-port` and `--relay-ports` change them,
@@ -197,7 +200,7 @@ It can be changed in the web interface, too; from then on only that one counts.
   when somebody searches. `--no-icon-search` turns that off, icons from files still work.
 - The server can hear and see everything it forwards; there is no end-to-end encryption.
 - `/healthz` is reachable without a password. `/metrics` answers only on the server's own
-  machine, and not through a proxy, unless `--metrics-token` lets Prometheus in from elsewhere. With
+  machine, and not through a proxy, unless a token lets Prometheus in from elsewhere. With
   a proxy on the same machine the token is always needed; see
   [docs/monitoring.md](docs/monitoring.md).
 - The desktop client writes what it does into `%LOCALAPPDATA%\OpenSpeak\logs`, without chat
@@ -221,7 +224,13 @@ account `admin` and a random password, which it shows once, in the console:
  Password: dGkJ5-R2fXM-WPbjw-Qqmnn
  Log in at https://127.0.0.1:9870/ and change it there.
  The browser warns once about the certificate the server made for itself.
+ This password is shown only now, but it stays valid, also where a log keeps this.
+ A new one: openspeak-server account password admin
+================================================================
 ```
+
+Change this password after the first login: a log that keeps the output, such as the one of Docker,
+keeps the password as well.
 
 Accounts, groups and permissions are managed at that address in the browser. People in the desktop client need no account: the client creates a profile at its first
 start, and the server lists it under "Accounts" on the first visit, ready to be put into

@@ -2,8 +2,9 @@
 
 Accounts are kept in the server's database, an SQLite file (`--database-url`). The
 first start creates the account `admin` in the group *Admin* with a random password, shown once in
-the console. With `--no-database`, nothing is stored, and everybody may join, speak, whisper,
-write, send files, share their screen, turn on their webcam and create temporary channels.
+the console. It stays valid until somebody changes it, also where a log keeps the output. With
+`--no-database`, nothing is stored, and everybody may join, speak, whisper, write, send files,
+share their screen, turn on their webcam and create temporary channels.
 
 ## Who somebody is
 

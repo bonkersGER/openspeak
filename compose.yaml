@@ -7,12 +7,16 @@
 #
 #   OPENSPEAK_PASSWORD=<password for guests>
 #
+# "docker inspect" shows it. To avoid that, put it into a file such as /etc/openspeak/password,
+# readable for user 65532, and remove the # from the two lines with that file below instead.
+#
 # Then:
 #
 #   docker compose up -d --build
 #   docker compose logs server
 #
-# At the first start the log shows the password of the account "admin", once. A new one:
+# At the first start the log shows the password of the account "admin". It stays there and valid, so
+# change it after the first login. A new one:
 #
 #   docker compose exec server openspeak-server account password admin
 #
@@ -55,6 +59,7 @@ services:
       OPENSPEAK_DATABASE_URL: sqlite:///data/openspeak.db
       OPENSPEAK_ADVERTISE_IP: ${OPENSPEAK_ADVERTISE_IP:?is missing in .env}
       OPENSPEAK_PASSWORD: ${OPENSPEAK_PASSWORD:-}
+      # OPENSPEAK_PASSWORD_FILE: /run/password
       OPENSPEAK_NAME: ${OPENSPEAK_NAME:-OpenSpeak}
       OPENSPEAK_METRICS_TOKEN: ${OPENSPEAK_METRICS_TOKEN:-}
       # The server encrypts with a certificate it makes for itself. One of an authority instead:
@@ -63,6 +68,7 @@ services:
     volumes:
       - data:/data
     #   - ./tls:/tls:ro
+    #   - /etc/openspeak/password:/run/password:ro
     # The server only writes into /data, and SQLite now and then into /tmp. It runs as an ordinary
     # user on ports above 1024 and needs no special rights. All of this is for the case that
     # somebody finds a way to run code of their own in it.

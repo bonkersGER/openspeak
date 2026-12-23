@@ -19,7 +19,8 @@ after a restart it starts again. Every account that can log in to the web interf
 answers on the server's own machine. To read it from elsewhere, start the server with a token:
 
 ```sh
-openspeak-server --metrics-token "$(openssl rand -hex 24)"   # or OPENSPEAK_METRICS_TOKEN
+(umask 077 && openssl rand -hex 24 > metrics-token)
+openspeak-server --metrics-token-file metrics-token   # or OPENSPEAK_METRICS_TOKEN=<token>
 ```
 
 A proxy on the same machine that does not send `X-Forwarded-For` looks like that machine itself. So

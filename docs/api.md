@@ -116,9 +116,9 @@ sent on, as the password or token in it was already readable for others on the w
   except bots, and answers `{"people": 3}`: how many got it. The audit log says who sent one, not
   what it said.
 - The `password` of the server is what guests need to get in. Set here, it counts instead of
-  `--password` from then on, also after a restart, and also if it was removed here. The server
-  keeps only a hash; `GET /server` says with `password` whether one is needed. Whoever is connected
-  stays.
+  the one given at the start from then on, also after a restart, and also if it was removed here.
+  The server keeps only a hash; `GET /server` says with `password` whether one is needed. Whoever is
+  connected stays.
 - `GET /server` answers `name`, `max_users` and `max_screen_kbps`, which is 0 if screens were
   turned off when the server started; then it cannot be changed either. `message_rate` limits
   text messages and offered files together, `channel_rate` how often somebody changes the
