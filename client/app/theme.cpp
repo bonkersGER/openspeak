@@ -112,6 +112,11 @@ QPushButton[off="true"] { color: @warn; background: @tint; border-color: @warn; 
 QPushButton[quiet="true"] { background: transparent; border-color: transparent; padding: 9px 6px; }
 QPushButton[quiet="true"]:hover { background: @chosen; }
 QPushButton[quiet="true"]:focus { border-color: @accent; }
+/* A button and the arrow that opens its menu look like one. */
+QPushButton#microphone, QPushButton#sound { padding: 8px 10px; }
+QPushButton[joined="true"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+QPushButton[arrow="true"] { padding: 8px 3px; border-left: none; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+QPushButton[arrow="true"][quiet="true"] { padding: 9px 1px; }
 
 QLineEdit, QComboBox, QAbstractSpinBox {
     background: @base; border: 1px solid @edge; border-radius: 8px; padding: 6px 10px; }
@@ -170,6 +175,9 @@ QMenu { background: @base; border: 1px solid @line; padding: 5px; }
 QMenu::item { padding: 7px 24px 7px 28px; border-radius: 6px; }
 QMenu::item:selected { color: @text; background: @chosen; }
 QMenu::item:disabled { color: @quiet; }
+QMenu::indicator { width: 14px; height: 14px; left: 7px; }
+QMenu::indicator:checked { image: url(:/icons/check-@mark.svg); }
+QMenu::indicator:checked:disabled { image: url(:/icons/check.svg); }
 QMenu::separator { height: 1px; margin: 4px; background: @line; }
 
 QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: @line; }
@@ -190,6 +198,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
           {"@quiet", c.quiet}, {"@accent", c.accent}, {"@inverse", c.onAccent}, {"@chosen", c.selected},
           {"@hover", mix(c.base, c.selected, 0.67)}, {"@warn", warningColor()}, {"@tint", c.warning}})
         sheet.replace(QLatin1StringView{name}, color.name());
+    sheet.replace(QLatin1StringView{"@mark"}, c.text.lightness() < 128 ? QStringLiteral("dark") : QStringLiteral("light"));
     sheet.replace(QLatin1StringView{"@check"}, c.onAccent.lightness() < 128 ? QStringLiteral("dark") : QStringLiteral("light"));
     return sheet;
 }

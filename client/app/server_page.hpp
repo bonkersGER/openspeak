@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <map>
+
 #include "app/connection.hpp"
 #include "app/connection_stats.hpp"
 
@@ -61,8 +63,9 @@ Q_SIGNALS:
     void shareRequested();
     /// The person wants to turn their webcam on or off.
     void cameraRequested();
-    /// A right click on one of these buttons.
-    void deviceMenuRequested(openspeak::app::ServerPage::Device device, const QPoint& where);
+    /// A right click on one of these buttons, or a click on the arrow next to it: then the menu
+    /// belongs `above` that place.
+    void deviceMenuRequested(openspeak::app::ServerPage::Device device, const QPoint& where, bool above);
     /// The person wants to see the webcams of the channel.
     void camerasRequested();
     /// The person says they are away, or back.
@@ -87,6 +90,7 @@ private:
     /// Shows the button only to those who may, and lets go of it otherwise.
     void updatePriority();
     void updateHint();
+    static QString unheardText();
     void updateSharing();
     void updateShareCodec();
     void updateCamera();
@@ -144,6 +148,8 @@ private:
     QPushButton* sound_;
     QPushButton* share_;
     QPushButton* camera_;
+    /// Next to microphone, sound and camera; each opens the menu of its button.
+    std::map<QPushButton*, QPushButton*> arrows_;
     QPushButton* priority_;
     QString priorityKey_;
     QPushButton* link_;

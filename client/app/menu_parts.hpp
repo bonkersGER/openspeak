@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 class QMenu;
 class QSlider;
@@ -28,6 +29,9 @@ public:
 
     /// A volume between 0 and 200 percent, which `changed` hears of while it is dragged.
     static QSlider* addVolume(QMenu& menu, int percent, const std::function<void(int percent)>& changed);
+
+    /// How loud the microphone is while the menu is open, and from which `threshold` on it is heard.
+    static void addLevel(QMenu& menu, const std::function<float()>& db, std::optional<int> threshold);
 };
 
 }  // namespace openspeak::app

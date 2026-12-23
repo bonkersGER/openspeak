@@ -5,10 +5,22 @@
 #include <QMenu>
 #include <QSet>
 #include <QSlider>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
+#include "app/level_meter.hpp"
+
 namespace openspeak::app {
+namespace {
+
+void addPanel(QMenu& menu, QWidget* panel) {
+    auto* action = new QWidgetAction{&menu};
+    action->setDefaultWidget(panel);
+    menu.addAction(action);
+}
+
+}  // namespace
 
 void MenuParts::addDevices(QMenu& menu, const QList<Device>& devices, const QString& standard, const QString& chosen,
                            const QString& missing, const std::function<void(const QString& id)>& choose) {
@@ -54,10 +66,21 @@ QSlider* MenuParts::addVolume(QMenu& menu, int percent, const std::function<void
     });
     layout->addWidget(label);
     layout->addWidget(slider);
-    auto* action = new QWidgetAction{&menu};
-    action->setDefaultWidget(panel);
-    menu.addAction(action);
+    addPanel(menu, panel);
     return slider;
+}
+
+void MenuParts::addLevel(QMenu& menu, const std::function<float()>& db, std::optional<int> threshold) {
+    auto* panel = new QWidget;
+    auto* layout = new QVBoxLayout{panel};
+    auto* meter = new LevelMeter;
+    meter->setThreshold(threshold);
+    layout->addWidget(new QLabel{tr("Level")});
+    layout->addWidget(meter);
+    addPanel(menu, panel);
+    auto* timer = new QTimer{meter};
+    QObject::connect(timer, &QTimer::timeout, meter, [meter, db] { meter->setLevel(db()); });
+    timer->start(40);
 }
 
 }  // namespace openspeak::app

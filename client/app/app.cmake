@@ -14,6 +14,7 @@ add_library(openspeak_ui STATIC
     app/connection_status.cpp app/connection_status.hpp
     app/flow_layout.cpp app/flow_layout.hpp
     app/icons.cpp app/icons.hpp
+    app/level_meter.cpp app/level_meter.hpp
     app/log_file.cpp app/log_file.hpp
     app/profile_store.cpp app/profile_store.hpp
     app/main_window.cpp app/main_window.hpp

@@ -136,7 +136,7 @@ private:
     void showWatching();
     /// Who the meeting window shows, and which webcams are drawn over screens.
     void updateCameras();
-    void showDeviceMenu(ServerPage::Device device, const QPoint& where);
+    void showDeviceMenu(ServerPage::Device device, const QPoint& where, bool above);
     void fillCameraMenu(QMenu& menu);
     ScreenWindow* newScreenWindow();
     void applySettings(const Settings& settings);

@@ -80,6 +80,7 @@
 #undef small
 #endif
 
+#include "app/level_meter.hpp"
 #include "app/log_file.hpp"
 #include "app/connect_page.hpp"
 #include "app/connection_stats.hpp"
@@ -639,11 +640,12 @@ private Q_SLOTS:
             QTRY_COMPARE_WITH_TIMEOUT(w.connection().state(), Connection::State::Online, 10000);
             const auto lobby = w.connection().self()->channelId;
             const auto& channels = w.connection().server().channels;
-            const auto talk = std::ranges::find_if(channels, [](const auto& c) { return c.second.name == "Talk"; });
-            QVERIFY(talk != channels.end() && talk->first != lobby);
-            w.connection().join(talk->first);
-            QTRY_COMPARE(w.connection().self()->channelId, talk->first);
-            QTRY_VERIFY(w.settings().servers.first().channel == talk->first);
+            const auto found = std::ranges::find_if(channels, [](const auto& c) { return c.second.name == "Talk"; });
+            QVERIFY(found != channels.end() && found->first != lobby);
+            const auto talk = found->first;  // Every change replaces the channels.
+            w.connection().join(talk);
+            QTRY_COMPARE(w.connection().self()->channelId, talk);
+            QTRY_VERIFY(w.settings().servers.first().channel == talk);
         }
         if (!canProtect())
             QSKIP("passwords are kept on Windows only");
@@ -852,9 +854,46 @@ private Q_SLOTS:
         QVERIFY(std::abs(beep() - loud / 2) < 0.01f);
         QCOMPARE(Settings::load().speakerPercent, 50);
 
+        // The level moves while one speaks, which tells whether the microphone hears anything.
+        {
+            QMenu menu;
+            w.fillDeviceMenu(menu, Device::Microphone);
+            auto* meter = menu.findChild<LevelMeter*>();
+            QVERIFY(meter);
+            const auto filled = [&] {
+                const auto shot = meter->grab().toImage();
+                return shot.pixelColor(shot.width() / 2, shot.height() / 2);
+            };
+            w.speak(0, 20);
+            const auto silent = filled();
+            w.speak(0.2f, 10);
+            QTRY_VERIFY(filled() != silent);
+        }
+        {
+            QMenu menu;
+            w.fillDeviceMenu(menu, Device::Speaker);
+            QVERIFY(!menu.findChild<LevelMeter*>());
+        }
+        w.audio().setDeviceList([](bool microphone) {
+            return microphone ? std::vector<DeviceInfo>{{"Microphone (HD Pro Webcam C920)"}, {"Headset (Jabra Evolve2)", true}}
+                              : std::vector<DeviceInfo>{{"Speakers (Realtek Audio)", true}, {"Headphones (Jabra Evolve2)"}};
+        });
+        for (const auto theme : kThemes) {
+            applyTheme(theme, QApplication::font());
+            for (const auto device : {Device::Microphone, Device::Speaker, Device::Camera}) {
+                QMenu menu;
+                w.fillDeviceMenu(menu, device);
+                menu.setActiveAction(menu.actions()[1]);
+                menu.ensurePolished();
+                menu.resize(menu.sizeHint());
+                picture(menu, QStringLiteral("30-menu-%1-%2").arg(static_cast<int>(device)).arg(static_cast<int>(theme)));
+            }
+        }
+        applyTheme(Theme::System, QApplication::font());
+
         // Looking does not turn anything on, and a right click asks for the menu.
         w.connection().setMuted(true);
-        choose(Device::Microphone, QStringLiteral("Headset"));
+        choose(Device::Microphone, QStringLiteral("Headset (Jabra Evolve2)"));
         QVERIFY(w.connection().muted());
         disconnect(w.findChild<ServerPage*>(), &ServerPage::deviceMenuRequested, nullptr, nullptr);
         QSignalSpy asked{w.findChild<ServerPage*>(), &ServerPage::deviceMenuRequested};
@@ -863,8 +902,19 @@ private Q_SLOTS:
             auto* button = w.get<QPushButton>(name);
             QContextMenuEvent click{QContextMenuEvent::Mouse, button->rect().center(), button->mapToGlobal(button->rect().center())};
             QCoreApplication::sendEvent(button, &click);
-            QCOMPARE(asked.last().first().value<Device>(), device);
+            QCOMPARE(asked.last()[0].value<Device>(), device);
+            QCOMPARE(asked.last()[2].toBool(), false);
+            // So does the arrow next to it, above both of them.
+            auto* arrow = w.get<QPushButton>(QByteArray{name} + "Menu");
+            QVERIFY(arrow->isVisible() && !arrow->accessibleName().isEmpty());
+            arrow->click();
+            QCOMPARE(asked.last()[0].value<Device>(), device);
+            QCOMPARE(asked.last()[1].toPoint(), button->mapToGlobal(QPoint{0, 0}));
+            QCOMPARE(asked.last()[2].toBool(), true);
+            QVERIFY(button->nextInFocusChain() == arrow);
         }
+        QCOMPARE(asked.count(), 6);
+        QVERIFY(w.get<QPushButton>("microphoneMenu")->property("off").toBool());  // One button in two parts.
     }
 
     void camerasAreChosenNextToTheirButton() {
@@ -3159,11 +3209,27 @@ private Q_SLOTS:
         a.connection().startSharing({});
         const auto font = QApplication::font();
         const auto cut = [&]() -> QString {
-            for (const auto* name : {"microphone", "sound", "share", "camera", "priority", "link", "shareChange", "shareStop"}) {
+            for (const auto* name : {"microphone", "microphoneMenu", "sound", "soundMenu", "share", "camera", "cameraMenu",
+                                     "priority", "link", "shareChange", "shareStop"}) {
                 const auto* button = a.get<QPushButton>(name);
-                if (button->isVisible() && button->width() < button->sizeHint().width())
+                if (button->isVisible() && (button->width() < button->sizeHint().width() ||
+                                            !a.rect().contains({button->mapTo(&a, QPoint{}), button->size()})))
                     return QString::fromLatin1(name);
             }
+            // The arrow is a part of its button.
+            for (const auto* name : {"microphone", "sound", "camera"}) {
+                const auto* button = a.get<QPushButton>(name);
+                const auto* arrow = a.get<QPushButton>(QByteArray{name} + "Menu");
+                if (arrow->isVisible() && (arrow->mapTo(&a, QPoint{}) != button->mapTo(&a, QPoint{button->width(), 0}) ||
+                                           arrow->height() != button->height()))
+                    return QStringLiteral("the arrow of ") + QLatin1StringView{name};
+            }
+            // Next to the buttons, also the warning has room, which comes and goes.
+            const auto* hint = a.get<QLabel>("hint");
+            const auto warning = ServerPage::tr("Nobody hears you, your microphone is off.");
+            if (std::max(hint->sizeHint().width(), hint->fontMetrics().horizontalAdvance(warning)) > hint->width() &&
+                a.width() >= 760)
+                return QStringLiteral("the text next to the buttons");
             const auto* input = a.get<MessageInput>("message");
             if (input->fontMetrics().horizontalAdvance(input->placeholderText()) > input->viewport()->width() - 10)
                 return QStringLiteral("hint");
@@ -3176,7 +3242,7 @@ private Q_SLOTS:
         };
         for (const auto theme : kThemes)
             for (const int percent : {100, 150})
-                for (const int width : {460, 380, 440, 500, 640, 800}) {
+                for (const int width : {460, 380, 440, 500, 640, 760, 800, 1000}) {
                     applyTheme(theme, font, percent);
                     a.get<QPushButton>("priority")->show();  // Not everybody has it.
                     a.resize(width, 620);
@@ -3184,8 +3250,11 @@ private Q_SLOTS:
                     const auto where = QStringLiteral("%1-%2-%3").arg(static_cast<int>(theme)).arg(percent).arg(width);
                     picture(a, QStringLiteral("room-") + where);
                     QTRY_VERIFY2(cut().isEmpty(), qPrintable(where + u' ' + cut()));
-                    if (width == 800 && percent == 100)
+                    if (width == 1000 && percent == 100)
                         QVERIFY(!a.get<QPushButton>("microphone")->text().isEmpty());
+                    // The arrows are what goes last, and only where the window can hardly be narrower.
+                    QCOMPARE(a.get<QPushButton>("microphoneMenu")->isVisible(), width >= 440);
+                    QCOMPARE(a.get<QPushButton>("cameraMenu")->isVisible(), width >= 440);
                     QVERIFY(!a.get<QPushButton>("microphone")->shortcut().isEmpty());
                 }
         applyTheme(Theme::System, font);
@@ -3719,6 +3788,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(a.connection().voiceReady() && b.connection().voiceReady(), 10000);
         const auto anna = a.connection().self()->sessionId;
         QVERIFY(b.connection().server().channels.at(2).afk);
+        QTRY_VERIFY(a.item(QStringLiteral("Anna (you)")));  // The tree follows a moment later.
 
         // From the menu of one's own name.
         QMenu menu;

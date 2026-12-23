@@ -78,6 +78,12 @@ int compareNames(const QCollator& collator, const QString& a, const QString& b) 
     return (i < a.size()) - (j < b.size());
 }
 
+/// Lets the style sheet look at the properties of a widget again.
+void restyle(QWidget* widget) {
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+}
+
 constexpr int kIdRole = Qt::UserRole;
 constexpr int kLookRole = Qt::UserRole + 1;  ///< What is currently shown, to avoid repainting.
 constexpr int kScreenColumn = 1;
@@ -469,11 +475,41 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     for (auto* button : {microphone_, sound_, priority_, share_, camera_, link_, settings_, disconnect_})
         button->setIconSize({19, 19});
 
+    // Hardly anybody would find a menu that only a right click opens.
+    const auto withArrow = [this](QPushButton* button, Device device, const QString& name) {
+        auto* arrow = new QPushButton;
+        arrow->setObjectName(button->objectName() + QStringLiteral("Menu"));
+        arrow->setIcon(QIcon{QStringLiteral(":/icons/chevron-up.svg")});
+        arrow->setIconSize({10, 10});
+        arrow->setToolTip(name);
+        arrow->setAccessibleName(name);
+        arrow->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        for (const auto* property : {"quiet", "off"})
+            arrow->setProperty(property, button->property(property));
+        arrow->setProperty("arrow", true);
+        button->setProperty("joined", true);
+        arrows_[button] = arrow;
+        auto* both = new QWidget;
+        both->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        auto* row = new QHBoxLayout{both};
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(0);
+        row->addWidget(button);
+        row->addWidget(arrow);
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(button, &QWidget::customContextMenuRequested, this, [this, button, device](const QPoint& at) {
+            Q_EMIT deviceMenuRequested(device, button->mapToGlobal(at), false);
+        });
+        connect(arrow, &QPushButton::clicked, this, [this, button, device] {
+            Q_EMIT deviceMenuRequested(device, button->mapToGlobal(QPoint{0, 0}), true);
+        });
+        return both;
+    };
     controls_ = new QHBoxLayout;
-    controls_->addWidget(microphone_);
-    controls_->addWidget(sound_);
+    controls_->addWidget(withArrow(microphone_, Device::Microphone, tr("Choose the microphone and its volume")));
+    controls_->addWidget(withArrow(sound_, Device::Speaker, tr("Choose the speaker and the volume")));
     controls_->addWidget(share_);
-    controls_->addWidget(camera_);
+    controls_->addWidget(withArrow(camera_, Device::Camera, tr("Choose the camera or turn its picture")));
     controls_->addWidget(priority_);
     controls_->addStretch(1);
     controls_->addWidget(link_);
@@ -522,12 +558,6 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
                 .arg(QString::fromStdString(user.nickname)));
     });
     connect(camera_, &QPushButton::clicked, this, &ServerPage::cameraRequested);
-    for (const auto& [button, device] : {std::pair{microphone_, Device::Microphone}, {sound_, Device::Speaker},
-                                         {camera_, Device::Camera}}) {
-        button->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(button, &QWidget::customContextMenuRequested, this,
-                [this, button, device](const QPoint& at) { Q_EMIT deviceMenuRequested(device, button->mapToGlobal(at)); });
-    }
     connect(&connection_, &Connection::screenShared, this, [this](const User& user) {
         log(tr("%1 is sharing a screen. Click \"Watch\" next to the name to see it.")
                 .arg(QString::fromStdString(user.nickname)));
@@ -620,6 +650,7 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
 void ServerPage::setTransmitHint(const QString& hint) {
     transmitHint_ = hint;
     updateHint();
+    fitButtons();
 }
 
 void ServerPage::setWhisperKey(const QString& name) {
@@ -688,10 +719,12 @@ void ServerPage::updateWhisper() {
     whisperBar_->setVisible(!targets.isEmpty() || held);
 }
 
+QString ServerPage::unheardText() { return tr("Nobody hears you, your microphone is off."); }
+
 void ServerPage::updateHint() {
     const bool whispered = !whisperer_.isEmpty();
     const auto text = whispered  ? tr("%1 is whispering to you").arg(whisperer_)
-                      : unheard_ ? tr("Nobody hears you, your microphone is off.")
+                      : unheard_ ? unheardText()
                                  : transmitHint_;
     if (hint_->text() == text)
         return;
@@ -742,7 +775,7 @@ void ServerPage::updateSharing() {
 
 void ServerPage::updateCamera() {
     const bool on = connection_.cameraOn();
-    camera_->setVisible(connection_.camerasSupported());
+    camera_->parentWidget()->setVisible(connection_.camerasSupported());  // With its arrow.
     camera_->setEnabled(on || connection_.mayShowCamera());
     camera_->setIcon(icon(QStringLiteral("camera"), on ? warningColor() : palette().color(QPalette::ButtonText)));
     const auto watchers = static_cast<int>(connection_.cameraWatchers().size());
@@ -833,9 +866,7 @@ void ServerPage::dress() {
     font.setWeight(QFont::DemiBold);
     own_->setFont(font);
     own_->setVisible(wide);
-    bottom_->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    bottom_->setStretch(0, wide ? 1 : 0);
-    sharing_->setDirection(bottom_->direction());
+    sharing_->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 }
 
 void ServerPage::fitButtons() {
@@ -850,15 +881,46 @@ void ServerPage::fitButtons() {
             button->setShortcut(shortcut);  // Changing the text removes it.
         }
     };
-    show(true);
-    controls_->setSpacing(6);
-    const auto around = layout()->contentsMargins() + footer_->layout()->contentsMargins();
-    int free = width() - around.left() - around.right();
-    for (int i = 0; i < controls_->count(); ++i)
-        if (const auto* button = controls_->itemAt(i)->widget(); button && !button->isHidden())
-            free -= button->sizeHint().width() + std::max(controls_->spacing(), 6);
-    show(free >= 0);
-    controls_->setSpacing(free >= 0 ? 6 : 3);
+    bool beside = width() >= kWideFrom;  // Whether name and hint are next to the buttons, or above them.
+    const auto fits = [&](bool arrows, int spacing) {
+        const auto around = layout()->contentsMargins() + footer_->layout()->contentsMargins();
+        int free = width() - around.left() - around.right();
+        for (int i = 0; i < controls_->count(); ++i)
+            if (const auto* button = controls_->itemAt(i)->widget(); button && !button->isHidden())
+                free -= button->sizeHint().width() + spacing;
+        for (const auto& [button, arrow] : arrows_)
+            if (!button->parentWidget()->isHidden() && arrow->isHidden() == arrows)
+                free += arrows ? -arrow->sizeHint().width() : arrow->sizeHint().width();
+        if (beside) {  // The same for every state, or the buttons would jump when a warning comes.
+            const auto metrics = hint_->fontMetrics();
+            free -= std::max(metrics.horizontalAdvance(transmitHint_), metrics.horizontalAdvance(unheardText())) + spacing;
+        }
+        return free >= 0;
+    };
+    // First the texts go, and in the narrowest window the arrows: a right click does the same.
+    const auto withTexts = [&] {
+        show(true);
+        const bool fit = fits(true, 6);
+        show(fit);
+        return fit;
+    };
+    bool texts = withTexts();
+    if (beside && !texts && !fits(true, 3)) {
+        beside = false;
+        texts = withTexts();
+    }
+    bottom_->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    bottom_->setStretch(0, beside ? 1 : 0);
+    const int spacing = texts ? 6 : 3;
+    controls_->setSpacing(spacing);
+    const bool arrows = texts || fits(true, spacing);
+    for (const auto& [button, arrow] : arrows_) {
+        if (arrow->isHidden() != arrows)
+            continue;
+        arrow->setVisible(arrows);
+        button->setProperty("joined", arrows);
+        restyle(button);
+    }
 }
 
 void ServerPage::updateState() {
@@ -885,11 +947,11 @@ void ServerPage::updateState() {
         button->setIcon(icon(off ? name + QStringLiteral("-off") : name, off ? warningColor() : normal));
         button->setAccessibleName(text);  // Also its text, see fitButtons().
         button->setShortcut(shortcut);
-        if (button->property("off").toBool() != off) {
-            button->setProperty("off", off);  // For the style sheet, which has to look again.
-            button->style()->unpolish(button);
-            button->style()->polish(button);
-        }
+        if (button->property("off").toBool() != off)
+            for (auto* part : {button, arrows_.at(button)}) {
+                part->setProperty("off", off);
+                restyle(part);
+            }
     };
     update(microphone_, muted || deafened, QStringLiteral("microphone"),
            muted || deafened ? tr("Microphone off") : tr("Microphone on"), Qt::CTRL | Qt::Key_M);

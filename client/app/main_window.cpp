@@ -746,10 +746,17 @@ void MainWindow::chooseCamera(const QString& id) {
     settings_.save();
 }
 
-void MainWindow::showDeviceMenu(ServerPage::Device device, const QPoint& where) {
+void MainWindow::showDeviceMenu(ServerPage::Device device, const QPoint& where, bool above) {
     QMenu menu{this};
     fillDeviceMenu(menu, device);
-    menu.exec(where);
+    if (!above) {
+        menu.exec(where);
+        return;
+    }
+    // A second click on the arrow closes the menu, and must not open it again.
+    menu.setAttribute(Qt::WA_NoMouseReplay);
+    menu.ensurePolished();
+    menu.exec(where - QPoint{0, menu.sizeHint().height() + 4});
 }
 
 void MainWindow::fillDeviceMenu(QMenu& menu, ServerPage::Device device) {
@@ -787,6 +794,11 @@ void MainWindow::fillDeviceMenu(QMenu& menu, ServerPage::Device device) {
         percent = value;
         audio_.apply(settings_);
     });
+    if (microphone)
+        MenuParts::addLevel(menu, [this] { return audio_.engine().microphoneDb(); },
+                            settings_.gate.mode == TransmitMode::VoiceActivation
+                                ? std::optional{static_cast<int>(settings_.gate.thresholdDb)}
+                                : std::nullopt);
     // Not with every step of the slider.
     connect(&menu, &QMenu::aboutToHide, this, [this] { settings_.save(); });
     menu.addSeparator();

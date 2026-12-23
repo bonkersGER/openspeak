@@ -1062,6 +1062,10 @@
         <source>Volume: %1 %</source>
         <translation>Lautstärke: %1 %</translation>
     </message>
+    <message>
+        <source>Level</source>
+        <translation>Pegel</translation>
+    </message>
 </context>
 <context>
     <name>openspeak::app::ScreenCapture</name>
@@ -1259,6 +1263,18 @@ Klicken für den Verbindungsstatus</translation>
     <message>
         <source>Disconnect</source>
         <translation>Trennen</translation>
+    </message>
+    <message>
+        <source>Choose the microphone and its volume</source>
+        <translation>Mikrofon und seine Lautstärke wählen</translation>
+    </message>
+    <message>
+        <source>Choose the speaker and the volume</source>
+        <translation>Lautsprecher und Lautstärke wählen</translation>
+    </message>
+    <message>
+        <source>Choose the camera or turn its picture</source>
+        <translation>Kamera wählen oder ihr Bild drehen</translation>
     </message>
     <message>
         <source>%1 has turned the camera on. Click the camera next to the name to see the cameras.</source>
