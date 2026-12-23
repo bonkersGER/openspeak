@@ -4699,8 +4699,9 @@ private Q_SLOTS:
             anna.login(port_, QStringLiteral("Anna2"));
             QTRY_COMPARE_WITH_TIMEOUT(channelOf(anna), clanId, 10000);
             anna.login({QStringLiteral("localhost:%1").arg(port_), false, {}}, QStringLiteral("Anna2"), QStringLiteral("pw"));
-            QTRY_COMPARE_WITH_TIMEOUT(note(anna, "Clan"), text("password"), 10000);
-            QVERIFY(anna.connection().needsPassword(clanId));
+            // The tree follows a moment later, and still shows the server before.
+            QTRY_VERIFY_WITH_TIMEOUT(anna.connection().needsPassword(clanId), 10000);
+            QTRY_COMPARE(note(anna, "Clan"), text("password"));
             anna.login(port_, QStringLiteral("Anna2"));
             QTRY_COMPARE_WITH_TIMEOUT(channelOf(anna), clanId, 10000);
 
@@ -4724,7 +4725,8 @@ private Q_SLOTS:
             anna.connection().join(1);
             anna.connection().close();
             anna.login(port_, QStringLiteral("Anna2"));
-            QTRY_COMPARE_WITH_TIMEOUT(note(anna, "Clan"), text("password"), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(anna.connection().locked(clanId), 10000);
+            QTRY_COMPARE(note(anna, "Clan"), text("password"));
             QCOMPARE(anna.enter("Clan", {}, false), QStringList{});
             QCOMPARE(channelOf(anna), clanId);
         }
