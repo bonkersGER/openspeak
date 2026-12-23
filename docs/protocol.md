@@ -24,7 +24,8 @@ than the one they trusted, unless the user confirms it.
 The challenge below names the server by an id. As the server it comes from could have got it from
 another one, to log in there with the answer, clients remember at which addresses and with which
 keys they met an id. They do not answer for a known id from another address with another key, unless
-the user confirms that it is the same server.
+the user confirms that it is the same server. They answer only the first challenge of a connection,
+and take no `welcome` before it.
 
 Clients before 0.1.6 that connect without TLS from another computer get only `error` with
 `unsupported_version` and `client` set to `0.1.6`, and the connection closes.

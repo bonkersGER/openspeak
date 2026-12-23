@@ -288,3 +288,40 @@ TEST_CASE("a server does not get a login meant for another one") {
     CHECK(welcomed());
     CHECK(logins == 3);
 }
+
+TEST_CASE("a welcome only counts after the challenge") {
+    FakeServer server{[](rtc::WebSocket& socket) { say(socket, "welcome", kWelcome); }};
+    server.challenges.insert(server.challenges.begin(), R"({"v":2,"type":"welcome","data":)" + kWelcome + "}");
+    AudioEngine engine{quiet()};
+    Recorder recorder;
+    Session session{to(server), engine, recorder};
+    CHECK(recorder.waitFor([&] { return recorder.welcomes == 1 && recorder.errors.size() == 1; }));
+}
+
+TEST_CASE("a server is not remembered by an id that was refused") {
+    FakeServer server{[](rtc::WebSocket&) {}, true};
+    // Around the challenge, so that one of them would count if its place did not matter.
+    const auto welcome = R"({"v":2,"type":"welcome","data":)" + kWelcome + "}";
+    server.challenges.insert(server.challenges.begin(), welcome);
+    server.challenges.push_back(welcome);
+    AudioEngine engine{quiet()};
+    auto config = to(server);
+    config.profile = Profile::create("tester");
+    {
+        Recorder recorder;
+        Session session{config, engine, recorder};
+        REQUIRE(recorder.waitFor([&] { return recorder.closed.has_value(); }));
+        config.trustedKey = recorder.closed->fingerprint;
+    }
+    config.knownServers["s"] = {"wss://voice.example.org:9870/ws", std::string(43, 'A')};
+    Recorder recorder;
+    Session session{config, engine, recorder};
+    REQUIRE(recorder.waitFor([&] { return recorder.closed.has_value(); }));
+    CHECK(recorder.closed->code == "server_elsewhere");
+    // The last welcome is on its way, or already here.
+    std::this_thread::sleep_for(200ms);
+    CHECK(recorder.welcomes == 0);
+    CHECK(session.identity().id.empty());
+    CHECK(session.state().ownSessionId == 0);
+    CHECK(server.hellos().empty());
+}

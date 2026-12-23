@@ -310,11 +310,13 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
     /// Before we prove who we are, see Config::knownServers. ws:// only goes to this computer.
     bool checkServer(const std::string& id) {
         const std::lock_guard lock{listenerMutex};
-        identity.id = id;
         const auto known = config.knownServers.find(id);
         if (!config.profile || identity.key.empty() || known == config.knownServers.end() ||
-            known->second.contains(config.url) || known->second.contains(identity.key))
+            known->second.contains(config.url) || known->second.contains(identity.key)) {
+            // Only now, as the id is remembered for this address and key after the welcome.
+            identity.id = id;
             return true;
+        }
         refusal = Closed{CloseReason::Untrusted, "server_elsewhere",
                          "the server says it is one that we know from another address, with another key", {},
                          identity.key, id};
@@ -357,7 +359,15 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
         send("hello", std::move(data));
     }
 
+    bool isFinished() {
+        const std::lock_guard lock{listenerMutex};
+        return finished;
+    }
+
     void onText(const std::string& text) {
+        // The connection may stay open for a moment, but nothing the server says counts any more.
+        if (isFinished())
+            return;
         try {
             const auto message = json::parse(text);
             if (message.at("v") != kProtocolVersion) {
@@ -391,6 +401,9 @@ struct Session::Impl : std::enable_shared_from_this<Impl> {
             else
                 finish(CloseReason::Untrusted, {});
         } else if (type == "welcome") {
+            // What is remembered about the server with it must have been checked first.
+            if (!challenged)
+                throw std::runtime_error{"a welcome before the login"};
             ServerState snapshot;
             {
                 const std::lock_guard lock{stateMutex};

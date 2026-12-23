@@ -246,7 +246,8 @@ public:
         std::map<std::string, std::set<std::string>> knownServers;
     };
     struct Identity {
-        std::string id;   ///< What the server calls itself; empty before it did.
+        /// What the server calls itself; empty before it did, and if we did not log in to that id.
+        std::string id;
         std::string key;  ///< The keyFingerprint() of its certificate; empty on ws://.
     };
 
