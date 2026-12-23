@@ -59,13 +59,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # A release takes nothing over from earlier runs: whatever got into a cache there would get into
+      # the installer, without anybody seeing it. This takes some minutes longer.
       - name: Restore Qt
+        if: github.ref_type != 'tag'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tools/qt
           key: qt-${{ matrix.os }}-${{ hashFiles('scripts/get-qt.py') }}
       - name: Restore the other libraries
         id: libraries
+        if: github.ref_type != 'tag'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tools/vcpkg-cache
@@ -74,6 +78,7 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        if: github.ref_type != 'tag'
         with:
           workspaces: server
       - name: Build the server for the tests
@@ -98,7 +103,7 @@ jobs:
         run: scripts\build-client.ps1
       # Also after failed tests: building the libraries takes the longest.
       - name: Save the other libraries
-        if: always() && steps.libraries.outputs.cache-hit != 'true' && hashFiles('.tools/vcpkg-cache/**') != ''
+        if: always() && github.ref_type != 'tag' && steps.libraries.outputs.cache-hit != 'true' && hashFiles('.tools/vcpkg-cache/**') != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tools/vcpkg-cache
@@ -162,13 +167,16 @@ jobs:
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/server.yml
 
-  # A tag v1.2.3 becomes a release with the installer and the plugin. Only this job may write to the repository.
+  # A tag v1.2.3 becomes a release with the installer and the plugin. Only this job may write to the
+  # repository, and sign that its files come from this workflow.
   release:
     if: github.ref_type == 'tag'
     needs: [client, streamdeck, server]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -180,6 +188,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: openspeak-streamdeck
+      # Says from which commit and by which run the files were built. README.md shows how to check it.
+      - name: Attest where the files come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            OpenSpeak-Setup-*.exe
+            OpenSpeak-*-symbols.zip
+            OpenSpeak-StreamDeck-*.streamDeckPlugin
       # The notes are the version's part of CHANGELOG.md, which the client shows as "what is new".
       - name: Publish the release
         env:

@@ -111,6 +111,7 @@ drawings.</sub>
 Download `OpenSpeak-Setup-<version>.exe` from the
 [latest release](https://github.com/bonkersGER/openspeak/releases/latest) and start it. It needs no
 administrator rights. The installer is not signed yet, so Windows warns about an unknown publisher.
+[Where a release comes from](#where-a-release-comes-from) shows how to check it.
 
 Then enter the address of a server, or click on its `openspeak://` link.
 
@@ -133,10 +134,15 @@ The server is a single program written in Rust, and keeps everything in one SQLi
 docker run -d --name openspeak --restart unless-stopped \
     -p 9870:9870 -p 9871-9872:9871-9872/udp -p 9880-9979:9880-9979/udp \
     -v openspeak:/data \
-    ghcr.io/bonkersger/openspeak:latest --advertise-ip <address clients reach this machine at>
+    ghcr.io/bonkersger/openspeak:<version> --advertise-ip <address clients reach this machine at>
 
 docker logs openspeak   # shows the password of the account "admin"
 ```
+
+`<version>` is that of the [latest release](https://github.com/bonkersGER/openspeak/releases/latest)
+without the `v`, such as `0.1.32`. There is also `latest`, but then the server changes whenever Docker
+happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
+start it with the new version: everything the server keeps is in the volume.
 
 The web interface is then at `https://<address>:9870/`; the browser warns once about the certificate
 the server made for itself. Its overview shows the link to send to others. Anyone who reaches the
@@ -358,6 +364,18 @@ sudo apt install build-essential cmake nasm ninja-build pkg-config git curl zip 
     libgl-dev libegl-dev libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
     libpulse0 libdrm2 libxext6 libxrandr2
 scripts/build-client.sh
+```
+
+### Where a release comes from
+
+GitHub Actions builds the installer and the Docker image from a commit on `main`, and signs which
+commit and which run that was. With the [command line of GitHub](https://cli.github.com), anybody can
+check that a file or an image is the one that was built there. Releases from before this was added
+have no such signature.
+
+```sh
+gh attestation verify OpenSpeak-Setup-<version>.exe --repo bonkersGER/openspeak
+gh attestation verify oci://ghcr.io/bonkersger/openspeak:<version> --repo bonkersGER/openspeak
 ```
 
 ### Try it

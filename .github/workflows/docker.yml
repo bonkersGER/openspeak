@@ -33,9 +33,6 @@ jobs:
     if: ${{ !cancelled() && !failure() }}  # Without a tag, the tests run on their own.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -63,12 +60,40 @@ jobs:
         env:
           OPENSPEAK_ADVERTISE_IP: 127.0.0.1
         run: docker compose logs
-      - name: Publish
+      - name: Pack the image
         if: github.ref_type == 'tag'
+        run: docker save --output openspeak-server.tar openspeak-server
+      - name: Hand the image over
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: openspeak-image
+          path: openspeak-server.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # The image that was just tried. Only this job may write to the registry, and sign that the image
+  # comes from this workflow.
+  publish:
+    if: github.ref_type == 'tag'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: openspeak-image
+      - name: Publish
+        id: publish
         env:
           TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker load --input openspeak-server.tar
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           for tag in "${GITHUB_REF_NAME#v}" latest; do
               docker tag openspeak-server "$image:$tag"
@@ -79,3 +104,14 @@ jobs:
                   sleep 15
               done
           done
+          # The registry knows the image by this checksum, which is the same for both tags.
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' openspeak-server | sed -n "s|^$image@||p" | head -n 1)
+          test -n "$digest"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # Says from which commit and by which run the image was built. README.md shows how to check it.
+      - name: Attest where the image comes from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.image }}
+          subject-digest: ${{ steps.publish.outputs.digest }}

@@ -36,6 +36,15 @@ jobs:
           client=$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' client/CMakeLists.txt)
           echo "tag $TAG, server $server, client $client"
           test "$TAG" = "v$server" && test "$TAG" = "v$client"
+      # Only what is on main is published, not a tag on some other branch.
+      - name: Check that the tag is on main
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          echo "compared with main, the tag is $status"
+          test "$status" = identical || test "$status" = behind
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26.15.0
