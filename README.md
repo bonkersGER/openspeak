@@ -118,8 +118,9 @@ drawings.</sub>
 ## Get the client
 
 Download `OpenSpeak-Setup-<version>.exe` from the
-[latest release](https://github.com/bonkersGER/openspeak/releases/latest) and start it. It needs no
-administrator rights. The installer is not signed yet, so Windows warns about an unknown publisher.
+[latest release](https://github.com/bonkersGER/openspeak/releases/latest) and start it. It installs
+for all users, so Windows asks for administrator rights, for updates, too. Without them, choose to
+install only for you. The installer is not signed yet, so Windows warns about an unknown publisher.
 [Where a release comes from](#where-a-release-comes-from) shows how to check it.
 
 Then enter the address of a server, or click on its `openspeak://` link.
@@ -365,9 +366,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build-client.ps1
 ```
 
 **Installer for Windows**, after the client. It downloads Inno Setup into `.tools` and writes
-`client\build\installer\OpenSpeak-Setup-<version>.exe`. It installs only for the current user by
-default, so that updates need no administrator rights; "for all users" needs them and adds a
-firewall rule. Updates keep the choice of the first installation. `/VERYSILENT` installs without
+`client\build\installer\OpenSpeak-Setup-<version>.exe`. It installs for all users by default, into
+`Program Files` and with a firewall rule, which needs administrator rights, for updates, too. "Only
+for me" needs none. Updates keep the choice of the first installation. `/VERYSILENT` installs without
 questions, with `/CURRENTUSER` or `/ALLUSERS`. The client asks GitHub once a day for a newer
 release, downloads it in the background after checking the SHA-256 checksum that GitHub gives for
 it, and offers to install it now or when OpenSpeak is closed. A server that needs a newer client

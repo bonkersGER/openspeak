@@ -40,10 +40,12 @@ if (-not (Test-Path $oldSetup)) {
 }
 if ((Get-FileHash -Algorithm SHA256 $oldSetup).Hash -ne $oldHash) { throw "$oldSetup is not OpenSpeak $oldVersion, delete it" }
 
+# Without a mode, the installer decides itself: as before, or for all users.
 function Install([string]$Mode, [string]$Folder, [string]$Log, [string[]]$Extra = @(), [string]$From = $Setup) {
+    if ($Mode) { $Extra += "/$Mode" }
     # Not -Wait, which would also wait for the OpenSpeak it starts.
     $process = Start-Process $From -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-        "/$Mode", "/DIR=`"$Folder`"", "/LOG=`"$Log`"") + $Extra)
+        "/DIR=`"$Folder`"", "/LOG=`"$Log`"") + $Extra)
     $process.WaitForExit()
     return $process.ExitCode
 }
@@ -81,10 +83,17 @@ function Test-Mode([string]$Mode) {
         Write-Host "skipped: OpenSpeak is installed here already ($Mode)"
         return
     }
+    # OpenSpeak updates itself without naming the mode, which must stay the same then. Not where
+    # OpenSpeak is installed the other way: the installer could take that one for the one to update.
+    $other = if ($Mode -eq 'ALLUSERS') { 'HKCU:' } else { 'HKLM:' }
+    $keep = if (Test-Path "$other\$uninstallKey") { $Mode } else { '' }
+    if ($keep) { Write-Host 'names the mode for updates, too: OpenSpeak is installed here the other way' }
+    # For all users is the default.
+    $first = if ($Mode -eq 'ALLUSERS') { $keep } else { $Mode }
     $folder = Join-Path ([IO.Path]::GetTempPath()) ('openspeak-install-' + [Guid]::NewGuid())
     $log = "$folder.log"
     try {
-        Test-That ((Install $Mode $folder $log @('/NOUPDATECHECK')) -eq 0) 'installs'
+        Test-That ((Install $first $folder $log @('/NOUPDATECHECK')) -eq 0) 'installs'
         $program = Join-Path $folder 'openspeak.exe'
         foreach ($file in 'openspeak.exe', 'Qt6Core.dll', 'platforms\qwindows.dll', 'iconengines\qsvgicon.dll',
                 'vcruntime140.dll', 'msvcp140.dll', 'translations\qt_de.qm', 'LICENSE.txt', 'licenses\Qt.txt', 'licenses\FFmpeg.txt',
@@ -110,7 +119,8 @@ function Test-Mode([string]$Mode) {
         # Like an update from the program itself, which starts it again afterwards.
         $extra = @('/CLOSEAPPLICATIONS')
         if (-not $NoStart) { $extra += '/RESTARTAPP' }
-        Test-That ((Install $Mode $folder $log $extra) -eq 0) 'installs again over it'
+        Test-That ((Install $keep $folder $log $extra) -eq 0) 'installs again over it'
+        Test-That ((Test-Path "$hive\$uninstallKey") -and ($keep -or -not (Test-Path "$other\$uninstallKey"))) 'in the same mode'
         if (-not $NoStart) {
             $deadline = (Get-Date).AddSeconds(20)
             do {
@@ -139,7 +149,8 @@ function Test-Mode([string]$Mode) {
         # Files that the new version no longer brings must go, or Qt may trip over them.
         Test-That ((Install $Mode $folder $log -From $oldSetup) -eq 0) "installs $oldVersion"
         Test-Start $program $oldVersion
-        Test-That ((Install $Mode $folder $log @('/CLOSEAPPLICATIONS')) -eq 0) "installs $version over $oldVersion"
+        Test-That ((Install $keep $folder $log @('/CLOSEAPPLICATIONS')) -eq 0) "installs $version over $oldVersion"
+        Test-That ((Test-Path "$hive\$uninstallKey") -and ($keep -or -not (Test-Path "$other\$uninstallKey"))) 'in the same mode'
         Test-Start $program $version
         $different = Compare-Object $fresh @(Get-Installed $folder) |
             ForEach-Object { $(if ($_.SideIndicator -eq '=>') { 'left over: ' } else { 'missing: ' }) + $_.InputObject }

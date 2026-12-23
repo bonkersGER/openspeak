@@ -3,6 +3,12 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.39
+
+- **Installer:** New installations are for all users by default again, in `Program Files`. Windows therefore
+  asks for administrator rights when installing and updating. Installing only for you, without these rights,
+  is still possible. An OpenSpeak that is already installed stays where it is, and updates as before.
+
 ## 0.1.38
 
 Windows that open without a flash, and keys of the Stream Deck that answer in color. Old and new versions
