@@ -20,6 +20,14 @@
 #
 #   docker compose cp server:/data/backups .
 #
+# If the log warns that everybody seems to come from one address, the server does not see the real
+# ones, and all share the limits for logins. On Linux, put
+#
+#   network_mode: host
+#
+# in place of "ports" and its lines below. Prometheus then no longer finds the server under the name
+# "server", so change that in deploy/prometheus/prometheus.yml as well.
+#
 # The server encrypts with a certificate of its own. To use one of an authority, put cert.pem
 # and key.pem, readable for user 65532, into ./tls and remove the # from the lines below.
 #

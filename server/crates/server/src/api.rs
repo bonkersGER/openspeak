@@ -22,7 +22,7 @@ use crate::access::{
 use crate::icon_search::Findings;
 use crate::password;
 use crate::refusal::{DENIED, NOT_FOUND, Refusal};
-use crate::server::{Server, new_bot_key};
+use crate::server::{Entrance, Server, new_bot_key};
 use crate::store::{Actor, AuditEntry, Backup, Change};
 use crate::text::{clean_message, clean_reason};
 use crate::two_factor;
@@ -189,7 +189,7 @@ async fn login(
     ClientIp(ip): ClientIp,
     Body(body): Body<Login>,
 ) -> Result<Json<Value>> {
-    let login = server.check_account(&body.name, &body.password, ip).await?;
+    let login = server.check_account(Entrance::Web, &body.name, &body.password, ip).await?;
     server.check_code(login.account, body.code.as_deref(), ip).await?;
     server.check_welcome(login.account)?;
     server.note_login(login.account, ip).await?;
@@ -488,7 +488,7 @@ async fn change_own_password(
 ) -> Result<StatusCode> {
     let name = account_name(&server, user.0)?;
     // A stolen token must not be enough to take over the account.
-    server.check_account(&name, &body.old_password, ip).await?;
+    server.check_account(Entrance::Web, &name, &body.old_password, ip).await?;
     let password_hash = password::hash(&body.password).await?;
     user.change(&server, Change::SetPassword { account_id: user.0, password_hash }).await
 }
@@ -528,7 +528,7 @@ async fn enable_two_factor(
 ) -> Result<StatusCode> {
     let name = account_name(&server, user.0)?;
     // As for a new password: a stolen token must not be enough.
-    server.check_account(&name, &body.password, ip).await?;
+    server.check_account(Entrance::Web, &name, &body.password, ip).await?;
     let secret =
         two_factor::decode(&body.secret)
             .filter(|s| s.len() == two_factor::SECRET_BYTES)
@@ -557,7 +557,7 @@ async fn disable_two_factor(
     Body(body): Body<DisableTwoFactor>,
 ) -> Result<StatusCode> {
     let name = account_name(&server, user.0)?;
-    server.check_account(&name, &body.password, ip).await?;
+    server.check_account(Entrance::Web, &name, &body.password, ip).await?;
     server.check_code(user.0, Some(&body.code), ip).await?;
     user.change(&server, Change::SetTwoFactor { account_id: user.0, secret: None }).await
 }

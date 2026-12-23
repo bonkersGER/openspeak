@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ use crate::store::{Actor, Backup, Change, Store, allowed};
 use crate::text::{clean_reason, name_key, valid_name};
 use crate::two_factor;
 
-/// Failed logins per address within the window.
+/// Failed logins per address and way in within the window.
 const MAX_FAILURES: u32 = 10;
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 /// How many times that, and as many logins and new profiles, a whole network of IPv6 may have.
@@ -46,6 +46,22 @@ const CODE_LOCK: Duration = Duration::from_secs(15 * 60);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 /// Keys start with this, so that they are recognized when they turn up somewhere.
 const KEY_PREFIX: &str = "osbot_";
+
+/// The ways in. Failed logins count for each on its own, so that whoever guesses at one of them
+/// does not keep others at the same address from the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Entrance {
+    /// To the voice server with the server password.
+    Guest,
+    /// To the voice server with the password of an account.
+    Account,
+    /// To the web interface.
+    Web,
+    Bot,
+}
+
+/// When the first failure within the window was and how many there are, by way in and address.
+type Failures = HashMap<(Entrance, String), (Instant, u32)>;
 
 /// How somebody logs in to the voice server.
 pub enum Credentials<'a> {
@@ -138,9 +154,11 @@ pub struct Server {
     store: Option<Store>,
     /// Held while the hub takes over a new state, so that an older one cannot win.
     updating: tokio::sync::Mutex<()>,
-    failures: Mutex<HashMap<String, (Instant, u32)>>,
+    failures: Mutex<Failures>,
     /// The wrong passwords for each account.
     guesses: Mutex<Guesses>,
+    /// Whether the log says already that everybody comes from one address.
+    one_address: AtomicBool,
     /// When the logins of each address are paid off, see [`LOGIN_RATE`].
     logins: Mutex<HashMap<String, Instant>>,
     /// The same for new profiles, see [`PROFILE_RATE`].
@@ -239,6 +257,7 @@ impl Server {
             updating: tokio::sync::Mutex::default(),
             failures: Mutex::default(),
             guesses: Mutex::default(),
+            one_address: AtomicBool::default(),
             logins: Mutex::default(),
             new_profiles: Mutex::default(),
             tokens: Mutex::default(),
@@ -379,7 +398,7 @@ impl Server {
         let (account, password_version, fingerprint) = match credentials {
             Credentials::Account(password) => {
                 let LoggedIn { account, password_version } =
-                    self.check_account(nickname, password, ip).await?;
+                    self.check_account(Entrance::Account, nickname, password, ip).await?;
                 // The voice client cannot ask for the code, and the password alone is not enough.
                 if self.hub.with_access(|a| a.accounts.get(&account).is_some_and(|a| a.two_factor))
                 {
@@ -396,7 +415,18 @@ impl Server {
                 (account, None, Some(fingerprint(public_key)))
             }
         };
-        self.hub.login(nickname, account, password_version, fingerprint, ip, outbox)
+        let id = self.hub.login(nickname, account, password_version, fingerprint, ip, outbox)?;
+        if let Some(address) = self.hub.one_address()
+            && !self.one_address.swap(true, Relaxed)
+        {
+            warn!(
+                "everybody connected seems to come from {address}. If this is not one computer, \
+                 the server does not see the real addresses, as in some setups of Docker or behind \
+                 a proxy, and they all share the limits for failed logins and new profiles; see \
+                 \"Server options\" in the README"
+            );
+        }
+        Ok(id)
     }
 
     /// Profiles derive their key for this server from it. A restored backup brings its own.
@@ -483,9 +513,9 @@ impl Server {
     /// The bot a key belongs to. Failures count like wrong passwords.
     pub fn check_bot(&self, key: &str, ip: IpAddr) -> Result<AccountId, Refusal> {
         self.store()?;
-        self.check_attempts(ip)?;
+        self.check_attempts(Entrance::Bot, ip)?;
         let Some(id) = self.hub.with_access(|a| a.bot_with_key(&key_hash(key))) else {
-            self.count_failure(ip);
+            self.count_failure(Entrance::Bot, ip);
             self.failed_login();
             warn!(%ip, "failed login: unknown bot key");
             return Err(refuse(ErrorCode::AuthenticationFailed, "unknown bot key"));
@@ -533,7 +563,7 @@ impl Server {
         ip: IpAddr,
     ) -> Result<(), Refusal> {
         const WRONG: Refusal = refuse(ErrorCode::AuthenticationFailed, "wrong server password");
-        self.check_attempts(ip)?;
+        self.check_attempts(Entrance::Guest, ip)?;
         let given = password.unwrap_or_default();
         if let Some(hash) = self.hub.with_access(|a| a.server_password.clone()) {
             if hash.is_empty() {
@@ -549,19 +579,19 @@ impl Server {
                 return Ok(());
             }
             // Counted in advance, as for accounts.
-            self.count_failure(ip);
+            self.count_failure(Entrance::Guest, ip);
             if !password::verify(given, Some(hash.clone())).await {
                 self.failed_login();
                 warn!(%ip, "failed login: wrong server password");
                 return Err(WRONG);
             }
-            self.forgive(ip);
+            self.forgive(Entrance::Guest, ip);
             *self.right_password() = Some((hash, digest));
         } else if let Some(expected) = &self.password
             && !bool::from(expected.as_bytes().ct_eq(given.as_bytes()))
         {
             if !given.is_empty() {
-                self.count_failure(ip);
+                self.count_failure(Entrance::Guest, ip);
                 self.failed_login();
                 warn!(%ip, "failed login: wrong server password");
             }
@@ -572,12 +602,13 @@ impl Server {
 
     pub async fn check_account(
         &self,
+        entrance: Entrance,
         name: &str,
         password: &str,
         ip: IpAddr,
     ) -> Result<LoggedIn, Refusal> {
         let store = self.store()?;
-        self.check_attempts(ip)?;
+        self.check_attempts(entrance, ip)?;
         // Counted in advance, as many attempts could be made while the first is checked.
         // Names no account can have are kept as one, as they could be very long.
         let name = Some(name.trim()).filter(|name| valid_name(name)).unwrap_or_default();
@@ -589,7 +620,7 @@ impl Server {
                 "too many wrong passwords for this account, try again in 15 minutes",
             ));
         };
-        self.count_failure(ip);
+        self.count_failure(entrance, ip);
         let account = self.hub.with_access(|a| a.account_named(name));
         let stored = match account {
             Some(id) => store.password_hash(id).await?,
@@ -599,7 +630,7 @@ impl Server {
         let correct = password::verify(password, stored.map(|(hash, _)| hash)).await;
         match account.zip(version) {
             Some((account, password_version)) if correct => {
-                self.forgive(ip);
+                self.forgive(entrance, ip);
                 self.guesses().right(&key, &address);
                 Ok(LoggedIn { account, password_version })
             }
@@ -650,7 +681,7 @@ impl Server {
             let message = "enter the code from your authenticator app";
             return Err(refuse(ErrorCode::TwoFactorRequired, message));
         };
-        self.check_attempts(ip)?;
+        self.check_attempts(Entrance::Web, ip)?;
         // Counted in advance, like passwords.
         let count = {
             let mut wrong = self.wrong_codes();
@@ -666,7 +697,7 @@ impl Server {
             *count += 1;
             *count
         };
-        self.count_failure(ip);
+        self.count_failure(Entrance::Web, ip);
         let step = two_factor::check(&secret, code);
         if step.is_none() {
             self.failed_login();
@@ -688,7 +719,7 @@ impl Server {
             return Err(refuse(ErrorCode::AuthenticationFailed, message));
         }
         self.wrong_codes().remove(&account);
-        self.forgive(ip);
+        self.forgive(Entrance::Web, ip);
         Ok(())
     }
 
@@ -844,10 +875,10 @@ impl Server {
         self.hub.with_access(|access| unwelcome(access, Some(account), None).map_or(Ok(()), Err))
     }
 
-    fn check_attempts(&self, ip: IpAddr) -> Result<(), Refusal> {
+    fn check_attempts(&self, entrance: Entrance, ip: IpAddr) -> Result<(), Refusal> {
         let failures = self.failures();
         for (key, share) in shares(ip) {
-            if failures.get(&key).is_some_and(|(since, count)| {
+            if failures.get(&(entrance, key)).is_some_and(|(since, count)| {
                 *count >= MAX_FAILURES * share && since.elapsed() < FAILURE_WINDOW
             }) {
                 let message = "too many failed logins, wait a minute";
@@ -863,20 +894,20 @@ impl Server {
         self.counters.failed_logins.fetch_add(1, Relaxed);
     }
 
-    fn count_failure(&self, ip: IpAddr) {
+    fn count_failure(&self, entrance: Entrance, ip: IpAddr) {
         let mut failures = self.failures();
         failures.retain(|_, (since, _)| since.elapsed() < FAILURE_WINDOW);
         for (key, _) in shares(ip) {
-            failures.entry(key).or_insert((Instant::now(), 0)).1 += 1;
+            failures.entry((entrance, key)).or_insert((Instant::now(), 0)).1 += 1;
         }
     }
 
     /// Takes back one failure, but not those before: whoever knows one password could
     /// otherwise try others without limit.
-    fn forgive(&self, ip: IpAddr) {
+    fn forgive(&self, entrance: Entrance, ip: IpAddr) {
         let mut failures = self.failures();
         for (key, _) in shares(ip) {
-            if let Some((_, count)) = failures.get_mut(&key) {
+            if let Some((_, count)) = failures.get_mut(&(entrance, key)) {
                 *count = count.saturating_sub(1);
             }
         }
@@ -886,7 +917,7 @@ impl Server {
         self.right_password.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn failures(&self) -> MutexGuard<'_, HashMap<String, (Instant, u32)>> {
+    fn failures(&self) -> MutexGuard<'_, Failures> {
         self.failures.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

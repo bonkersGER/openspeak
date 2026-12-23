@@ -90,6 +90,7 @@ both!(
     wrong_codes_lock_the_account_for_every_address,
     guessing_from_many_addresses_gets_slower_but_locks_nobody_out,
     logins_to_the_web_interface_are_in_the_audit_log,
+    guessing_at_one_way_in_does_not_close_the_others,
 );
 
 struct Database {
@@ -2528,6 +2529,39 @@ async fn logins_to_the_web_interface_are_in_the_audit_log(kind: Kind) {
     assert_eq!(logins.len(), 1, "{log}");
     assert_eq!((&logins[0]["actor"], &logins[0]["target"]), (&json!("Admin"), &json!("Admin")));
     assert_eq!(logins[0]["details"], json!({ "account_id": admin, "ip": "127.0.0.1" }));
+    db.drop().await;
+}
+
+async fn guessing_at_one_way_in_does_not_close_the_others(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_with(Some("party"), Some(store)).await;
+    let guest = async |password: &str| {
+        let mut ws = Signaling::open(server).await;
+        match ws.login("Anna", Some(password)).await {
+            ServerMessage::Welcome { .. } => None,
+            other => Some(error_code(other)),
+        }
+    };
+    for _ in 0..10 {
+        assert_eq!(guest("guess").await, Some(ErrorCode::AuthenticationFailed));
+    }
+    assert_eq!(guest("party").await, Some(ErrorCode::TooManyAttempts));
+
+    // The web interface still opens, until somebody guesses there. Too long for any password, so
+    // that no time goes into hashing it.
+    Api::login(server, "Admin").await;
+    let anonymous = Api { server, token: String::new() };
+    let wrong = json!({ "name": "Admin", "password": "x".repeat(2000) });
+    for _ in 0..10 {
+        let refused = anonymous.err("POST", "/login", wrong.clone()).await;
+        assert_eq!(refused, "authentication_failed");
+    }
+    let right = json!({ "name": "Admin", "password": PASSWORD });
+    assert_eq!(anonymous.err("POST", "/login", right).await, "too_many_attempts");
+    // And so does the voice server for those with an account.
+    enter_quietly(server, "Admin").await;
     db.drop().await;
 }
 

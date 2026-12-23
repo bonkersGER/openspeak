@@ -194,6 +194,11 @@ impl Hub {
         }
     }
 
+    /// The address everybody seems to come from, see [`shared`].
+    pub fn one_address(&self) -> Option<IpAddr> {
+        shared(self.lock().sessions.values().filter(|s| !s.user.bot).map(|s| s.ip))
+    }
+
     pub fn relayed_bytes(&self) -> u64 {
         self.relay.as_ref().map_or(0, Relay::relayed_bytes)
     }
@@ -1534,6 +1539,20 @@ pub fn banned(ban: &Ban) -> Refusal {
     Refusal { code: ErrorCode::Banned, message: ban.reason.clone().into() }
 }
 
+/// The one address all people come from, if they are many and it belongs to a private network. Then
+/// the server perhaps sees a router or proxy instead of them. A public address is nothing special,
+/// as a whole party may come through one router.
+fn shared(people: impl IntoIterator<Item = IpAddr>) -> Option<IpAddr> {
+    let mut people = people.into_iter().map(|ip| ip.to_canonical());
+    let first = people.next()?;
+    let private = match first {
+        IpAddr::V4(ip) => ip.is_private(),
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+    };
+    let count = people.try_fold(1, |count, ip| (ip == first).then_some(count + 1))?;
+    (private && count >= CROWD).then_some(first)
+}
+
 /// Whether a signal between clients is no larger than what they need to connect. Many of them may
 /// wait for a receiver, and a list of small values takes far more memory than its text.
 fn small(signal: &serde_json::Value) -> bool {
@@ -1574,4 +1593,24 @@ pub(crate) fn allow(until: &mut Instant, rate: Rate) -> bool {
     }
     *until = next;
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_people_at_one_private_address_are_noticed() {
+        let from = |ips: &[&str]| shared(ips.iter().map(|ip| ip.parse().unwrap()));
+        let gateway: IpAddr = "172.17.0.1".parse().unwrap();
+        assert_eq!(from(&["172.17.0.1"; 5]), Some(gateway));
+        assert_eq!(from(&["::ffff:172.17.0.1"; 5]), Some(gateway));
+        assert_eq!(from(&["fd00::1"; 5]), Some("fd00::1".parse().unwrap()));
+        assert_eq!(from(&["172.17.0.1"; 4]), None, "too few to tell");
+        assert_eq!(from(&["203.0.113.7"; 9]), None, "a party behind a router");
+        assert_eq!(from(&["127.0.0.1"; 9]), None, "this computer");
+        let lan = ["192.168.0.2", "192.168.0.2", "192.168.0.2", "192.168.0.2", "192.168.0.2"];
+        assert_eq!(from(&[&lan[..], &["192.168.0.3"]].concat()), None);
+        assert_eq!(from(&[]), None);
+    }
 }

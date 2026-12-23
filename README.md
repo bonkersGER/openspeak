@@ -165,6 +165,7 @@ It can be changed in the web interface, too; from then on only that one counts.
   and for IPv6 clients of a container that only has IPv4. Bans and the log then show the same address
   of Docker's network for everybody, who share the limits for logins, and banning that address
   locks everybody out. On Linux, `--network host` or IPv6 in Docker's network helps.
+  The log warns when five or more people are connected and all seem to come from one private address.
 - **Everything is encrypted.** At its first start the server makes a certificate for itself,
   valid for ten years and renewed with the same key, kept in the database and in backups. It
   prints the key of the certificate and a link with it, `openspeak://<address>:9870#<key>`,
