@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGroupBox>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -124,6 +125,24 @@ void picture(QWidget& widget, const QString& name) {
     if (!folder.isEmpty())
         widget.grab().save(QDir{folder}.filePath(name + QStringLiteral(".png")));
 }
+
+/// The windows that open while it exists. A widget made visible before it has a parent is one of them
+/// for a moment, and flashes up on the screen.
+struct OpenedWindows : QObject {
+    QStringList names;
+
+    OpenedWindows() { qApp->installEventFilter(this); }
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() != QEvent::Show || event->spontaneous() || !object->isWidgetType())
+            return false;
+        if (const auto* widget = static_cast<QWidget*>(object); widget->isWindow()) {
+            const auto* box = qobject_cast<const QGroupBox*>(widget);
+            names << QStringLiteral("%1 “%2”").arg(QLatin1StringView{widget->metaObject()->className()},
+                                                   box ? box->title() : widget->windowTitle());
+        }
+        return false;
+    }
+};
 
 /// What a tab of the chat shows, with messages as "Anna: hello" and without their time.
 QString chatText(const QTextBrowser* view) {
@@ -5020,6 +5039,7 @@ private Q_SLOTS:
     }
 
     void settingsBeforeConnecting() {
+        const OpenedWindows windows;
         MainWindow window{false};
         window.setAttribute(Qt::WA_DontShowOnScreen);
         window.show();
@@ -5032,6 +5052,9 @@ private Q_SLOTS:
         });
         window.findChild<QPushButton*>(QStringLiteral("settings"))->click();
         QVERIFY(opened);
+        // Nothing else flashed up.
+        QCOMPARE(windows.names.join(u'\n'), QStringLiteral("openspeak::app::MainWindow “OpenSpeak”\n"
+                                                           "openspeak::app::SettingsDialog “Settings”"));
     }
 
     void microphoneIsTested() {

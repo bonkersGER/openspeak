@@ -40,7 +40,6 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
     remember_ = new QCheckBox{tr("&Remember password")};
     remember_->setObjectName("rememberPassword");
     remember_->setToolTip(tr("Kept on this computer once you are connected, encrypted for your Windows account."));
-    remember_->setVisible(canProtect());
 
     form_ = new QWidget;
     auto* form = new QFormLayout{form_};
@@ -50,10 +49,12 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
     form->addRow(tr("&Address"), host_);
     form->addRow(tr("&Nickname"), nickname_);
     form->addRow(tr("&Password"), password_);
-    if (canProtect())
+    if (canProtect()) {
         form->addRow(QString{}, remember_);
-    else
+    } else {
         remember_->setParent(this);
+        remember_->hide();
+    }
 
     error_ = new QLabel;
     error_->setObjectName("error");

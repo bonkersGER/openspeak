@@ -219,7 +219,9 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     keysForm->addRow(tr("Sound off and on"), keyRow(deafenKey_, "deafenKey"));
     keys->setToolTip(tr("They do nothing while a program with administrator rights is in front, as Windows keeps "
                         "keys from others then."));
-    keys->setVisible(KeyWatcher::supported());
+    // Only ever hidden here: made visible without a parent, it would flash up as a window of its own.
+    if (!KeyWatcher::supported())
+        keys->hide();
 
     remoteControl_ = check(tr("Let a Stream Deck control OpenSpeak"), settings.remoteControl.value_or(false));
     remoteControl_->setObjectName("remoteControl");
@@ -449,7 +451,8 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
         updateStatus_->setText(tr("Turned off for this computer at installation."));
         lastCheck_->hide();
     }
-    updates->setVisible(updatesSupported());
+    if (!updatesSupported())
+        updates->hide();  // Never shown here, like the keys above.
 
     auto* profile = new QGroupBox{tr("Profile")};
     auto* profileLayout = new QVBoxLayout{profile};

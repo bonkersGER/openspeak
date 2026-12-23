@@ -3,6 +3,11 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.37
+
+- **Settings:** Nothing flashes up any more when the settings open. Two small windows appeared for a moment
+  before, and another one when OpenSpeak started.
+
 ## 0.1.36
 
 A change for the Stream Deck. Old and new versions still work together, and servers need no update. If your
