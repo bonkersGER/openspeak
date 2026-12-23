@@ -3,6 +3,11 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.34
+
+- **Stream Deck:** The key that changes the shared window shows a tick when it worked, and the warning
+  sign when that window is already shared. Thanks to davidh2k. The tick needs the new plugin.
+
 ## 0.1.33
 
 Safer everywhere, mostly thanks to Nigcra, who sent more than thirty changes. Old and new versions
