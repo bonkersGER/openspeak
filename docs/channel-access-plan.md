@@ -179,8 +179,8 @@ Zugang zu „Clan“
 
 ## Schritt 7: Abschluss
 
-- [ ] `permissions.md`, `protocol.md`, `api.md`, `bots.md`, Einträge in `CHANGELOG.md` (Englisch).
-- [ ] Alle Tests von Server, Web, Client und Bots.
+- [x] `permissions.md`, `protocol.md`, `api.md`, `bots.md`, Einträge in `CHANGELOG.md` (Englisch).
+- [x] Alle Tests von Server, Web, Client und Bots.
 - [ ] Zu zweit ausprobieren: Passwort eingeben, jemanden hineinziehen, Verbindung trennen und
       wiederkommen.
 

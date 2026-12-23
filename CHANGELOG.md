@@ -5,6 +5,9 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.34
 
+Channels can be kept for some groups or closed with a password, all looks are arranged alike, and other
+devices are chosen without opening the settings. Old and new versions still work together.
+
 - **Channels:** Every channel is a bar now, with the people below it, and tells how many are in it, also
   while it is folded.
 - **Notification area:** The icon gets a green frame while others hear you, and a violet one while you

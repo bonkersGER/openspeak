@@ -34,7 +34,7 @@ with screen sharing, webcams, files and bots
 | 📷 **Webcams** | As a meeting, or over a shared screen |
 | 💬 **Chat** | In channels and between two people; the server keeps none of it |
 | 📁 **Files&nbsp;and&nbsp;folders** | Directly between clients, encrypted on the way, never stored on the server |
-| 🗂️ **Channels** | Permanent or temporary, inside each other, private, with icons of their own |
+| 🗂️ **Channels** | Permanent or temporary, inside each other, private, for some groups only or with a password, with icons of their own |
 | 🛡️ **Rights** | Groups, permissions per server and channel, bans and an audit log |
 | 🤖 **Bots** | A Python library, music in stereo, and an HTTP request for simple scripts |
 | 🔒 **Encryption** | Every connection to the server, with a certificate it makes for itself |
@@ -141,7 +141,7 @@ docker logs openspeak   # shows the password of the account "admin"
 ```
 
 `<version>` is that of the [latest release](https://github.com/bonkersGER/openspeak/releases/latest)
-without the `v`, such as `0.1.33`. There is also `latest`, but then the server changes whenever Docker
+without the `v`, such as `0.1.34`. There is also `latest`, but then the server changes whenever Docker
 happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
 start it with the new version: everything the server keeps is in the volume.
 
