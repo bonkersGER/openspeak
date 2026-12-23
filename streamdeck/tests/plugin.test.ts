@@ -103,6 +103,7 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   const state = (context: string) => told.findLast((m) => m["event"] === "setState" && m["context"] === context)?.["payload"].state;
   const shows = (context: string, name: string) => until(`${context} shows ${name}`, () => image(context) === `imgs/keys/${name}.svg`);
   const alerts = () => told.filter((m) => m["event"] === "showAlert").length;
+  const ticks = () => told.filter((m) => m["event"] === "showOk").map((m) => m["context"]);
 
   await until("registered", () => told.some((m) => m["event"] === "registerPlugin" && m["uuid"] === "me"));
   for (const name of ["microphone", "sound", "camera", "screen", "switch"]) send("willAppear", name);
@@ -132,7 +133,9 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   send("keyDown", "switch");
   await until("a second command", () => openspeak.commands.length === 2);
   assert.deepEqual([openspeak.commands[1]!["do"], openspeak.commands[1]!["to"]], ["share", "front"]);
-  openspeak.refuse = "no-window";
+  // Its picture stays the same, so a tick says that it worked.
+  await until("a tick", () => ticks().length === 1);
+  openspeak.refuse = "already-shared";
   send("keyDown", "switch");
   await until("an alert for what was refused", () => alerts() === 2);
   openspeak.refuse = "";
@@ -171,5 +174,7 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   await until("a quick command", () => openspeak.commands.length === count + 1);
   assert.equal(openspeak.commands.at(-1)!["to"], "off");
   assert.equal(alerts(), 2);
+  // The other keys show by their picture that they worked.
+  assert.deepEqual(ticks(), ["switch"]);
   await openspeak.stop();
 });

@@ -3192,8 +3192,9 @@ private Q_SLOTS:
         b.connection().watch(a.connection().self()->sessionId);
         QTRY_VERIFY_WITH_TIMEOUT(!b.screenWindow().picture().isNull(), 10000);
 
-        // The same again changes nothing; another one is shared without those watching noticing an end.
-        QCOMPARE(remote.ask("share", "front"), QStringLiteral("done"));
+        // The same again changes nothing, and says so; another one is shared without those watching noticing an end.
+        QCOMPARE(remote.ask("share", "front"), QStringLiteral("already-shared"));
+        QVERIFY(a.connection().sharing());
         QCOMPARE(told.size(), 1);
         QSignalSpy ended{&b.connection(), &Connection::watchingChanged};
         front = windows[1];
