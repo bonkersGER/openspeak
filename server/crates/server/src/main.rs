@@ -128,7 +128,8 @@ struct Args {
     #[arg(long, env = "OPENSPEAK_BACKUP_KEEP", default_value_t = 7)]
     backup_keep: usize,
     /// Lets Prometheus read /metrics from other machines, sent as "Authorization: Bearer
-    /// <token>". Without it, /metrics only answers on this machine
+    /// <token>". Without it, /metrics only answers on this machine, and with a proxy on this
+    /// machine to nobody
     #[arg(long, env = "OPENSPEAK_METRICS_TOKEN", hide_env_values = true)]
     metrics_token: Option<String>,
     /// Seconds between samples of the load shown in the web interface. Only for tests

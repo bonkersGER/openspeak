@@ -22,8 +22,10 @@ answers on the server's own machine. To read it from elsewhere, start the server
 openspeak-server --metrics-token "$(openssl rand -hex 24)"   # or OPENSPEAK_METRICS_TOKEN
 ```
 
-A proxy on the same machine that does not send `X-Forwarded-For` looks like that machine itself:
-set a token then, or everybody can read them.
+A proxy on the same machine that does not send `X-Forwarded-For` looks like that machine itself. So
+the token is always needed, also there, with `--trusted-proxy 127.0.0.1` (or `::1`), and with
+`--no-tls` without `--trusted-proxy`. If the server cannot know about such a proxy, because neither
+is set, set a token yourself, or everybody can read them.
 
 Let Prometheus send the token:
 

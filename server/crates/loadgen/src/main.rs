@@ -142,7 +142,10 @@ async fn run(args: Args, target: Target) -> Result<()> {
         None => None,
     };
     let observer = Observer {
-        metrics_token: args.metrics_token.clone(),
+        metrics_token: match args.local {
+            true => Some(local::METRICS_TOKEN.to_owned()),
+            false => args.metrics_token.clone(),
+        },
         restart_command: args.allow_restart.then(|| args.restart_command.clone()),
         ssh,
         watch,

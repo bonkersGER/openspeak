@@ -734,8 +734,8 @@ mod tests {
             tally: Mutex::default(),
             roster: Mutex::default(),
         });
-        let observer =
-            Observer { metrics_token: None, ssh: None, watch: None, restart_command: None };
+        let metrics_token = Some(crate::local::METRICS_TOKEN.to_owned());
+        let observer = Observer { metrics_token, ssh: None, watch: None, restart_command: None };
         Fleet::start(shared, clients, observer).await.unwrap()
     }
 

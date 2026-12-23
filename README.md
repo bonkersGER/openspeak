@@ -194,7 +194,8 @@ It can be changed in the web interface, too; from then on only that one counts.
   and `--afk-channel ""` none. With a database it is chosen in the web interface instead.
 - The server can hear and see everything it forwards; there is no end-to-end encryption.
 - `/healthz` is reachable without a password. `/metrics` answers only on the server's own
-  machine, and not through a proxy, unless `--metrics-token` lets Prometheus in from elsewhere; see
+  machine, and not through a proxy, unless `--metrics-token` lets Prometheus in from elsewhere. With
+  a proxy on the same machine the token is always needed; see
   [docs/monitoring.md](docs/monitoring.md).
 - The desktop client writes what it does into `%LOCALAPPDATA%\OpenSpeak\logs`, without chat
   text or passwords, and a report there when it crashes. Settings → "Open log folder" shows it;

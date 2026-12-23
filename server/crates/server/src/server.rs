@@ -117,7 +117,8 @@ pub struct Config {
     pub trusted_proxies: Vec<IpAddr>,
     /// Without it, files cannot be sent.
     pub files: Option<FileRelay>,
-    /// Lets Prometheus read `/metrics` from elsewhere. Without it, only from this machine.
+    /// Lets Prometheus read `/metrics` from elsewhere. Without it, only from this machine, and not
+    /// at all if a proxy may be on it.
     pub metrics_token: Option<String>,
     /// How often the history for the web interface takes a sample; shorter only in tests.
     pub stats_interval: Duration,

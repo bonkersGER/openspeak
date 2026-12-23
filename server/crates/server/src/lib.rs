@@ -202,6 +202,13 @@ fn client(peer: IpAddr, proxies: &[IpAddr], headers: &HeaderMap) -> IpAddr {
     client
 }
 
+/// Whether requests from this machine can be those of a proxy on it, which come from anywhere:
+/// if a trusted one is here, or if there has to be one that nobody told us about.
+fn proxy_here(server: &Server) -> bool {
+    let proxies = &server.trusted_proxies;
+    proxies.iter().any(IpAddr::is_loopback) || (proxies.is_empty() && server.tls.is_none())
+}
+
 /// With a token configured, only for whoever sends it; otherwise only from this machine.
 async fn metrics(
     State(server): State<Arc<Server>>,
@@ -214,10 +221,13 @@ async fn metrics(
             .and_then(|h| h.to_str().ok())
             .and_then(|h| h.strip_prefix("Bearer "))
             .is_some_and(|given| bool::from(given.as_bytes().ct_eq(token.as_bytes()))),
-        // A proxy on this machine passes on requests from anywhere.
+        // Not every proxy adds one of these headers. Without any we only know that there is no
+        // proxy if the settings say so.
         None => {
             let proxied = ["x-forwarded-for", "x-real-ip", "forwarded", "via"];
-            ip.is_loopback() && !proxied.iter().any(|name| headers.contains_key(*name))
+            ip.is_loopback()
+                && !proxy_here(&server)
+                && !proxied.iter().any(|name| headers.contains_key(*name))
         }
     };
     if !allowed {

@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
+/// Without a certificate, the server takes this machine for one with a proxy and wants a token.
+pub const METRICS_TOKEN: &str = "local";
+
 /// A server on this machine, in a thread of its own so that it does not share the clients'
 /// runtime. Returns where it listens.
 pub fn start(clients: usize) -> Result<SocketAddr> {
@@ -30,7 +33,7 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     store: None,
                     trusted_proxies: vec![],
                     files: None,
-                    metrics_token: None,
+                    metrics_token: Some(METRICS_TOKEN.into()),
                     tls: None,
                     public_hosts: vec![],
                     refuse_old_logins: false,

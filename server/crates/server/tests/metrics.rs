@@ -7,6 +7,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use common::{Client, say, start_server, start_server_config};
+use openspeak_server::Config;
+use openspeak_server::tls::{Identity, Tls};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -60,9 +62,19 @@ fn parse(text: &str) -> HashMap<String, f64> {
     values
 }
 
+/// With a certificate, as servers without a proxy have it.
+async fn start(change: impl FnOnce(&mut Config)) -> SocketAddr {
+    let tls = Tls::new(&Identity::make(None).unwrap(), false).await.unwrap();
+    start_server_config(None, None, |config| {
+        config.tls = Some(tls);
+        change(config);
+    })
+    .await
+}
+
 #[tokio::test]
 async fn counts_what_happens() {
-    let server = start_server(None).await;
+    let server = start(|_| {}).await;
     let (status, text) = get_metrics(server, "").await;
     assert_eq!(status, 200, "from this machine without a token");
     let before = parse(&text);
@@ -90,15 +102,32 @@ async fn counts_what_happens() {
 #[tokio::test]
 async fn others_need_the_token() {
     // Behind a proxy on this machine, the request seems to come from elsewhere.
-    let proxied =
-        start_server_config(None, None, |c| c.trusted_proxies = vec![[127, 0, 0, 1].into()]).await;
+    let another = [192, 0, 2, 1].into();
+    let proxied = start(|c| c.trusted_proxies = vec![another, [127, 0, 0, 1].into()]).await;
     let elsewhere = "X-Forwarded-For: 203.0.113.5\r\n";
     assert_eq!(get_metrics(proxied, elsewhere).await.0, 401, "nobody else without a token");
+    assert_eq!(get_metrics(proxied, "").await.0, 401, "the proxy may not say who it is for");
+
+    // Without a certificate there has to be a proxy, wherever it is.
+    let unencrypted = start_server(None).await;
+    assert_eq!(get_metrics(unencrypted, "").await.0, 401);
 
     // Also if nobody told the server about the proxy.
-    let server = start_server(None).await;
+    let server = start(|_| {}).await;
     for header in [elsewhere, "X-Real-IP: 203.0.113.5\r\n", "Via: 1.1 proxy\r\n"] {
         assert_eq!(get_metrics(server, header).await.0, 401, "{header}");
+    }
+
+    // The one of another machine does not come from here.
+    for no_tls in [false, true] {
+        let server = start(|c| {
+            c.trusted_proxies = vec![another];
+            if no_tls {
+                c.tls = None;
+            }
+        })
+        .await;
+        assert_eq!(get_metrics(server, "").await.0, 200, "{no_tls}");
     }
 
     let server = start_server_config(None, None, |c| c.metrics_token = Some("s3cret".into())).await;
@@ -112,7 +141,7 @@ async fn others_need_the_token() {
 /// The dashboard and the alerts in deploy/ must not ask for anything the server does not have.
 #[tokio::test]
 async fn the_dashboard_asks_for_what_exists() {
-    let server = start_server(None).await;
+    let server = start(|_| {}).await;
     let values = parse(&get_metrics(server, "").await.1);
     let known: HashSet<&str> = values.keys().map(|k| k.split('{').next().unwrap()).collect();
     let deploy = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../deploy");
