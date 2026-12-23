@@ -3599,19 +3599,17 @@ private Q_SLOTS:
         // Not the desktop, nor the task bar.
         QCOMPARE(nameOf(GetShellWindow()), QString{});
         QCOMPARE(nameOf(FindWindowW(L"Shell_TrayWnd", nullptr)), QString{});
-        // With our own in front, the one behind it.
+        // Ours is like any other, and what is behind it is left alone.
         QWidget own;
         own.setWindowTitle(QStringLiteral("own"));
         own.setAttribute(Qt::WA_ShowWithoutActivating);
         own.show();
         const auto ours = reinterpret_cast<HWND>(own.winId());
         const UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-        for (const auto i : {0, 1}) {
-            // Both at the top, ours above that one.
-            QVERIFY(SetWindowPos(windows[i], HWND_TOPMOST, 0, 0, 0, 0, keep));
-            QVERIFY(SetWindowPos(ours, HWND_TOPMOST, 0, 0, 0, 0, keep));
-            QCOMPARE(nameOf(ours), titles[i]);
-        }
+        // Both at the top, ours above that one.
+        QVERIFY(SetWindowPos(windows[0], HWND_TOPMOST, 0, 0, 0, 0, keep));
+        QVERIFY(SetWindowPos(ours, HWND_TOPMOST, 0, 0, 0, 0, keep));
+        QCOMPARE(nameOf(ours), QStringLiteral("own"));
         own.close();
 
         Window a, b;

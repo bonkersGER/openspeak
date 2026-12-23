@@ -28,9 +28,9 @@ public:
     /// Whether both are the same screen or window, even if its title has changed.
     static bool same(const Source& a, const Source& b);
 
-    /// The window the user works in, or the one behind it if that is OpenSpeak or the program of the
-    /// Stream Deck. Nothing if it is the desktop or belongs to Windows itself: rather nothing is
-    /// shown to others than the wrong thing. Tests say which `window` to take for the one in front.
+    /// The window the user works in, whatever it belongs to; for a dialog, the main window of its
+    /// program. Never one behind it, which might show others something by surprise. Nothing if it is
+    /// the desktop or belongs to Windows itself. Tests say which `window` to take for the one in front.
     static std::optional<Source> inFront(const std::any& window = {});
 
     explicit ScreenCapture(ScreenEngine& engine, QObject* parent = nullptr);

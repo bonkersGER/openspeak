@@ -27,6 +27,8 @@ test("keys fit the manifest", () => {
   const manifest = JSON.parse(readFileSync(new URL("manifest.json", folder), "utf8"));
   const german = JSON.parse(readFileSync(new URL("de.json", folder), "utf8"));
   assert.deepEqual(manifest.Actions.map((a: { UUID: string }) => a.UUID), keys.map((key) => `${manifest.UUID}.${key.name}`));
+  for (const image of keys.flatMap((key) => Object.values(key.answers ?? {})))
+    assert.ok(existsSync(new URL(`imgs/keys/${image}.svg`, folder)), image);
   for (const action of manifest.Actions) assert.equal(german[action.UUID].States.length, action.States.length);
   for (const key of keys)
     for (const state of [nothing, online, { ...online, microphone: false, sound: false, camera: true, share: true }]) {

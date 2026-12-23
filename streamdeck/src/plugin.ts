@@ -1,16 +1,25 @@
 import streamDeck, { SingletonAction, type KeyAction, type KeyDownEvent, type WillAppearEvent, type WillDisappearEvent } from "@elgato/streamdeck";
 import type { JsonObject } from "@elgato/utils";
 
-import { keys, type Key } from "./keys.ts";
+import { keys, type Key, type Look } from "./keys.ts";
 import { OpenSpeak, pipePath } from "./openspeak.ts";
 
 const uuid = "io.github.bonkersger.openspeak";
+/** About as long as the Stream Deck shows its own signs. */
+const answerMs = 1500;
+
+interface Shown {
+  action: KeyAction<JsonObject>;
+  image?: string;
+  /** Runs while an answer is on show. */
+  answer?: NodeJS.Timeout | undefined;
+}
 
 class OpenSpeakKey extends SingletonAction {
   override readonly manifestId: string;
   readonly #key: Key;
   /** The keys on show, of which there may be several, and what each shows. */
-  readonly #shown = new Map<string, { action: KeyAction<JsonObject>; image?: string }>();
+  readonly #shown = new Map<string, Shown>();
 
   constructor(key: Key) {
     super();
@@ -42,18 +51,33 @@ class OpenSpeakKey extends SingletonAction {
       return;
     }
     streamDeck.logger.warn(`${this.#key.name}: ${problem}`);
-    await ev.action.showAlert();
+    const answer = this.#key.answers?.[problem];
+    if (answer) this.#answer(ev.action.id, answer);
+    else await ev.action.showAlert();
+  }
+
+  #answer(id: string, image: string): void {
+    const shown = this.#shown.get(id);
+    if (!shown) return;
+    clearTimeout(shown.answer);
+    draw(shown, { state: 0, image });
+    shown.answer = setTimeout(() => {
+      shown.answer = undefined;
+      this.show();
+    }, answerMs);
   }
 
   show(): void {
     const look = this.#key.look(openspeak.state);
-    for (const shown of this.#shown.values()) {
-      if (shown.image === look.image) continue;
-      shown.image = look.image;
-      // The Stream Deck closing is no reason to end with an error.
-      void Promise.all([shown.action.setState(look.state), shown.action.setImage(`imgs/keys/${look.image}.svg`)]).catch(() => {});
-    }
+    for (const shown of this.#shown.values()) if (!shown.answer) draw(shown, look);
   }
+}
+
+function draw(shown: Shown, look: Look): void {
+  if (shown.image === look.image) return;
+  shown.image = look.image;
+  // The Stream Deck closing is no reason to end with an error.
+  void Promise.all([shown.action.setState(look.state), shown.action.setImage(`imgs/keys/${look.image}.svg`)]).catch(() => {});
 }
 
 const actions = keys.map((key) => new OpenSpeakKey(key));
