@@ -5,6 +5,10 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.36
 
+A change for the Stream Deck. Old and new versions still work together, and servers need no update. If your
+OpenSpeak says “TLS initialization failed” when it looks for updates, please download the installer from
+the release page once and start it, as described under 0.1.35.
+
 - **Stream Deck:** The keys share only the window in front, never one behind it. OpenSpeak and the Stream
   Deck software can be shared, too: if OpenSpeak is in front, others see your chats. If the window is
   shared already, the key shows an orange eye for a moment, which needs the new plugin. Thanks to
