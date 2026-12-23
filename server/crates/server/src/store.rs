@@ -703,6 +703,28 @@ impl Store {
         Identity::from_settings(&settings).context("the certificate in the database is damaged")
     }
 
+    /// A certificate with a new key instead of the one kept here, for when somebody else may have
+    /// that. Clients that trust the old key refuse this server until they are given the new one.
+    pub async fn new_tls_identity(&self) -> anyhow::Result<crate::tls::Identity> {
+        let new = crate::tls::Identity::make(None)?;
+        match &self.db {
+            #[cfg(feature = "postgres")]
+            Db::Postgres(pool) => {
+                let mut tx = pool.begin().await?;
+                pg::lock(&mut tx).await?;
+                pg::put_settings(&mut tx, &new.to_settings()).await?;
+                sqlx::query("SELECT pg_notify($1, '')").bind(CHANGED).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            Db::Sqlite(pool) => {
+                let mut tx = pool.begin_with(WRITE).await?;
+                lite::put_settings(&mut tx, &new.to_settings()).await?;
+                tx.commit().await?;
+            }
+        }
+        Ok(new)
+    }
+
     /// Everything in the database, as one consistent picture.
     pub async fn backup(&self) -> Result<Backup, sqlx::Error> {
         match &self.db {

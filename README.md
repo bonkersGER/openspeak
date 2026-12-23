@@ -260,6 +260,32 @@ when the disk breaks: copy them elsewhere now and then, or put them on another o
 `--backup-folder <folder>`. `--backup-keep <number>` keeps more or fewer, 0 turns them off.
 `openspeak-server backup <file>` writes one at any time, also while the server runs.
 
+### A new key for the certificate
+
+Whoever gets hold of a backup or the database has the key of the server's certificate, and can pretend
+to be this server to everybody who trusts it. Then give it a new one, also while the server runs:
+
+```sh
+openspeak-server new-certificate-key         # only says what would happen
+openspeak-server new-certificate-key --yes
+```
+
+It prints the new key and the link with it, which the overview of the web interface shows as well. This
+affects everybody:
+
+- Whoever is connected stays connected. The next time, their client refuses the server and warns that its
+  certificate has changed and that somebody may be trying to listen in. It asks for a new link.
+- Send everybody the new link, by another way than this server. The client then asks once more whether to
+  trust the new key.
+- Until somebody has done that, their client still trusts the old key, and so whoever has it.
+- Bots that were given the old key need the new one, and old links do not work any more. Browsers warn
+  about the certificate again.
+- Accounts, profiles and rights stay as they are.
+- Backups from before hold the old key. Restoring one brings it back, so make a new key again afterwards.
+
+The backup held more than that: password hashes and the keys of authenticator apps. Change those passwords
+and set up the apps again. With `--tls-cert`, the key is in your own file and this command does not help.
+
 With Docker, [compose.yaml](compose.yaml) runs the server with its file in a volume. The comment at its top says which settings it needs; `docker compose logs server`
 shows the first password.
 

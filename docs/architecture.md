@@ -37,7 +37,7 @@ down, conversations go on. Logins and changes fail then.
 
 Other processes, such as `openspeak-server account`, change the same file. The running server
 asks it twice a second whether somebody else wrote to it (`PRAGMA data_version`) and then loads
-the changes. With PostgreSQL, they are announced with `NOTIFY` instead. Two servers must not share a database: each would have its own
+the changes, also a new key for its certificate. With PostgreSQL, they are announced with `NOTIFY` instead. Two servers must not share a database: each would have its own
 users and temporary channels.
 
 Passwords are hashed with Argon2id, at most two at a time so that logins cannot take the

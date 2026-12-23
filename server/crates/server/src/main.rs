@@ -146,6 +146,14 @@ enum Command {
     /// Write a backup of everything in the database into a file, also while the server runs. An
     /// older file of that name is replaced. Restore it on the "Server" page
     Backup { file: PathBuf },
+    /// Give the server's own certificate a new key, for when somebody else may have the old one,
+    /// for example from a backup. Everybody then needs the new link to connect. A running server
+    /// takes it over
+    NewCertificateKey {
+        /// Really do it; without this, it only says what would happen
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -302,6 +310,39 @@ async fn manage_accounts(store: &Store, command: AccountCommand) -> anyhow::Resu
     Ok(())
 }
 
+async fn new_certificate_key(
+    store: &Store,
+    yes: bool,
+    address: Option<IpAddr>,
+    port: u16,
+) -> anyhow::Result<()> {
+    ensure!(
+        yes,
+        "nothing has changed yet.\n\n\
+         With a new key, everybody who has been on this server is refused by their own client, \
+         with the warning that the certificate has changed and that somebody may be listening in. \
+         To get in again they have to open the new link and confirm that they trust the new key. \
+         Old links and bots that were given the old key do not work any more either.\n\n\
+         To go ahead: openspeak-server new-certificate-key --yes"
+    );
+    let fingerprint = store.new_tls_identity().await?.fingerprint();
+    let host = match address {
+        Some(IpAddr::V6(ip)) => format!("[{ip}]"),
+        Some(IpAddr::V4(ip)) => ip.to_string(),
+        None => "<address>".to_owned(),
+    };
+    println!(
+        "The new key of the certificate: {fingerprint}\n\
+         The new link to join: openspeak://{host}:{port}#{fingerprint}\n\n\
+         Send the link to everybody, by another way than this server. They have to confirm that \
+         they trust the new key. The overview of the web interface shows the link as well.\n\
+         A running server takes the new key over within a few seconds. Whoever is connected stays \
+         connected.\n\
+         Older backups still hold the old key, and restoring one brings it back."
+    );
+    Ok(())
+}
+
 fn group_ids(access: &Access, names: &[String]) -> anyhow::Result<Vec<u32>> {
     names
         .iter()
@@ -386,6 +427,14 @@ async fn main() -> anyhow::Result<()> {
             backups::write(&file, &store.backup().await?)?;
             println!("Wrote {}. It holds all secrets of the server.", file.display());
             return Ok(());
+        }
+        Some(Command::NewCertificateKey { yes }) => {
+            let store = store.context("the key is kept in a database, not with --no-database")?;
+            ensure!(
+                args.tls_cert.is_none() && !args.no_tls,
+                "this server does not use a certificate of its own, so its key is elsewhere"
+            );
+            return new_certificate_key(&store, yes, args.advertise_ip, args.listen.port()).await;
         }
         None => {}
     }

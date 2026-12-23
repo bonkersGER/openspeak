@@ -15,6 +15,7 @@ use common::{
 };
 use openspeak_protocol::{ClientMessage, ErrorCode, PRIORITY_SPEECH, Permission, ServerMessage};
 use openspeak_server::store::{Actor, Change, Store};
+use openspeak_server::tls::Tls;
 use openspeak_server::{password, two_factor};
 use serde_json::{Value, json};
 #[cfg(feature = "postgres")]
@@ -58,6 +59,7 @@ both!(
     channels_survive_a_restart,
     channels_have_icons,
     changes_by_the_command_line_reach_a_running_server,
+    a_new_certificate_key_reaches_a_running_server,
     one_channel_is_for_those_who_are_away,
     new_databases_get_the_afk_channel,
     bots_play_sound_to_their_channel,
@@ -943,6 +945,68 @@ async fn changes_by_the_command_line_reach_a_running_server(kind: Kind) {
         assert!(std::time::Instant::now() < deadline, "the old login still works");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    db.drop().await;
+}
+
+async fn a_new_certificate_key_reaches_a_running_server(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    let old = store.tls_identity().await.unwrap();
+    let tls = Tls::new(&old, true).await.unwrap();
+    let used = tls.clone();
+    let server = start_server_config(None, Some(store), |config| config.tls = Some(tls)).await;
+    let mut guest = Signaling::open(server).await;
+    let server_id = guest.server_id.clone();
+    let (_, users) = welcome_of(guest.login("guest", None).await);
+
+    let other_process = db.open().await;
+    let new = other_process.new_tls_identity().await.unwrap();
+    assert_ne!(new.fingerprint(), old.fingerprint());
+    // Kept from now on, not only until the next start.
+    assert_eq!(other_process.tls_identity().await.unwrap().certificate, new.certificate);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while used.fingerprint() != Some(new.fingerprint()) {
+        assert!(std::time::Instant::now() < deadline, "the server still has the old key");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Profiles sign the key they see.
+    assert!(used.shows(&new.fingerprint()));
+
+    // Whoever is there stays, and everybody is the same person as before.
+    guest.send(&ClientMessage::Join { channel_id: 99 }).await;
+    assert_eq!(guest.error().await, ErrorCode::UnknownChannel);
+    drop(guest);
+    let mut again = Signaling::open(server).await;
+    assert_eq!(again.server_id, server_id);
+    let (_, back) = welcome_of(again.login("guest", None).await);
+    assert_eq!(back[0].account_id, users[0].account_id);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn the_command_for_a_new_certificate_key_asks_first() {
+    let db = Database::create(Kind::Sqlite).await.unwrap();
+    let store = db.open().await;
+    let old = store.tls_identity().await.unwrap().fingerprint();
+    let run = |options: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_openspeak-server"))
+            .args(["new-certificate-key", "--database-url", &db.url()])
+            .args(options)
+            .env("OPENSPEAK_ADVERTISE_IP", "192.0.2.7")
+            .output()
+            .unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.success(), String::from_utf8(text).unwrap())
+    };
+    let (done, said) = run(&[]);
+    assert!(!done && said.contains("nothing has changed yet"), "{said}");
+    assert_eq!(store.tls_identity().await.unwrap().fingerprint(), old);
+
+    let (done, said) = run(&["--yes"]);
+    let new = store.tls_identity().await.unwrap().fingerprint();
+    assert!(done, "{said}");
+    assert_ne!(new, old);
+    assert!(said.contains(&format!("openspeak://192.0.2.7:9870#{new}")), "{said}");
     db.drop().await;
 }
 

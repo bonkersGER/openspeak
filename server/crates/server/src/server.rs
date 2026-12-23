@@ -318,7 +318,26 @@ impl Server {
         let _updating = self.updating.lock().await;
         match store.load().await {
             Ok(access) => self.hub.set_access(access),
-            Err(e) => error!("cannot read the database: {e}"),
+            Err(e) => return error!("cannot read the database: {e}"),
+        }
+        self.take_certificate(store).await;
+    }
+
+    /// Uses the certificate in the database from now on, if it has another key than so far: from
+    /// a backup, or because `openspeak-server new-certificate-key` made one.
+    async fn take_certificate(&self, store: &Store) {
+        let Some(tls) = self.tls.as_ref().filter(|tls| tls.own) else { return };
+        let identity = match store.tls_identity().await {
+            Ok(identity) => identity,
+            Err(e) => return warn!("cannot use the certificate in the database: {e:#}"),
+        };
+        let fingerprint = identity.fingerprint();
+        if tls.fingerprint().as_ref() == Some(&fingerprint) {
+            return;
+        }
+        match tls.reload(&identity).await {
+            Ok(()) => info!("another certificate is used from now on, with the key {fingerprint}"),
+            Err(e) => warn!("cannot use the certificate in the database: {e}"),
         }
     }
 
@@ -473,16 +492,7 @@ impl Server {
         let _updating = self.updating.lock().await;
         let (saved_as, access) = store.restore(actor, backup).await?;
         // A backup from another machine brings its certificate along, which clients know.
-        if let Some(tls) = self.tls.as_ref().filter(|tls| tls.own) {
-            match store.tls_identity().await {
-                Ok(identity) => {
-                    if let Err(e) = tls.reload(&identity).await {
-                        tracing::warn!("cannot use the restored certificate: {e}");
-                    }
-                }
-                Err(e) => tracing::warn!("cannot use the restored certificate: {e:#}"),
-            }
-        }
+        self.take_certificate(store).await;
         self.tokens().clear();
         self.hub.set_access(access);
         self.hub.disconnect_everyone();
