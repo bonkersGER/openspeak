@@ -132,6 +132,10 @@ struct Args {
     /// machine to nobody
     #[arg(long, env = "OPENSPEAK_METRICS_TOKEN", hide_env_values = true)]
     metrics_token: Option<String>,
+    /// Turns off the search for channel and group icons in the web interface, for which the server
+    /// asks Iconify, Steam and Wikimedia Commons on the internet. Icons from files still work
+    #[arg(long, env = "OPENSPEAK_NO_ICON_SEARCH")]
+    no_icon_search: bool,
     /// Seconds between samples of the load shown in the web interface. Only for tests
     #[arg(long, default_value_t = 10.0, hide = true)]
     stats_interval: f64,
@@ -489,6 +493,7 @@ async fn main() -> anyhow::Result<()> {
         trusted_proxies: trusted_proxies.clone(),
         files,
         metrics_token: args.metrics_token.filter(|t| !t.is_empty()),
+        icon_search: !args.no_icon_search,
         // Also turns NaN into 0.1, which from_secs_f64 would not take.
         stats_interval: Duration::from_secs_f64(args.stats_interval.max(0.1).clamp(0.1, 3600.0)),
         tls: tls.clone(),

@@ -192,6 +192,9 @@ It can be changed in the web interface, too; from then on only that one counts.
   a limit of their own on the "Groups" and "Accounts" pages.
 - People who are away are moved to the channel called AFK. `--afk-channel` chooses another one,
   and `--afk-channel ""` none. With a database it is chosen in the web interface instead.
+- Whoever looks for the icon of a channel or group in the web interface can search for pictures.
+  The server then sends the words to Iconify, Steam and Wikimedia Commons on the internet, and only
+  when somebody searches. `--no-icon-search` turns that off, icons from files still work.
 - The server can hear and see everything it forwards; there is no end-to-end encryption.
 - `/healthz` is reachable without a password. `/metrics` answers only on the server's own
   machine, and not through a proxy, unless `--metrics-token` lets Prometheus in from elsewhere. With

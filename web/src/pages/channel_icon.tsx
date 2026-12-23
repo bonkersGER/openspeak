@@ -1,10 +1,10 @@
 // Choosing the icon of a channel or group: from a search, a file, or a picture copied elsewhere.
 
 import { type DragEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
-import { type Findings, type Found, type FoundSymbol, call, download } from "../api";
+import { type Findings, type Found, type FoundSymbol, call, download, useData } from "../api";
 import { type Cut, type Picture, draw, filling, iconOf, readPicture, within } from "../crop";
 import { type Text, t } from "../i18n";
-import { Dialog, ErrorNote, Field, useAction } from "../ui";
+import { Dialog, ErrorNote, Field, Loaded, useAction } from "../ui";
 
 interface Named {
   name: string;
@@ -25,6 +25,7 @@ const loadFound = async (found: Found | FoundSymbol) =>
 
 export function IconDialog(props: { of: Named; path: string; onClose: () => void; onSaved: () => void }) {
   const { of, path } = props;
+  const settings = useData<{ icon_search: boolean }>("/server");
   const [query, setQuery] = useState(of.name);
   const [findings, setFindings] = useState<Findings>();
   const [color, setColor] = useState(COLOR);
@@ -117,38 +118,47 @@ export function IconDialog(props: { of: Named; path: string; onClose: () => void
     >
       <div className="icon-dialog" onDrop={drop} onDragOver={(e) => e.preventDefault()}>
         <section>
-          <Field label={t("Search for pictures")} hint={t("Symbols are found by their English names.")}>
-            {(a) => (
-              <div className="search">
-                <input {...a} type="search" value={query} maxLength={100} autoFocus autoComplete="off"
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    e.preventDefault(); // Would save.
-                    find();
-                  }} />
-                <button type="button" onClick={find} disabled={search.busy}>
-                  {t("Search")}
-                </button>
-              </div>
+          <Loaded from={settings}>
+            {({ icon_search }) => icon_search ? (
+              <>
+                <Field label={t("Search for pictures")}
+                  hint={`${t("Symbols are found by their English names.")} ${t("The server sends what you search for to Iconify, Steam and Wikimedia Commons on the internet.")}`}>
+                  {(a) => (
+                    <div className="search">
+                      <input {...a} type="search" value={query} maxLength={100} autoFocus autoComplete="off"
+                        onChange={(e) => setQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter") return;
+                          e.preventDefault(); // Would save.
+                          find();
+                        }} />
+                      <button type="button" onClick={find} disabled={search.busy}>
+                        {t("Search")}
+                      </button>
+                    </div>
+                  )}
+                </Field>
+                <ErrorNote>{search.error}</ErrorNote>
+                {search.busy && <p className="quiet" role="status">{t("Searching…")}</p>}
+                {findings && !search.busy && (
+                  <div className="findings">
+                    <Group title="Symbols" found={findings.symbols} color={color} onChoose={(file) => take(() => Promise.resolve(file))} />
+                    <Group title="Games" found={findings.games} color={color} wide onChoose={(file) => take(() => Promise.resolve(file))} />
+                    <Group title="Pictures" found={findings.pictures} color={color} onChoose={(file) => take(() => Promise.resolve(file))} />
+                  </div>
+                )}
+                <p className="hint">
+                  {t("Not there? Choose one in Google Images, copy the picture itself and paste it here with Ctrl+V.")}{" "}
+                  <a target="_blank" rel="noreferrer"
+                    href={`https://www.google.com/search?udm=2&q=${encodeURIComponent(query.trim())}`}>
+                    {t("Search in Google Images")}
+                  </a>
+                </p>
+              </>
+            ) : (
+              <p className="quiet">{t("Searching for pictures is turned off on this server.")}</p>
             )}
-          </Field>
-          <ErrorNote>{search.error}</ErrorNote>
-          {search.busy && <p className="quiet" role="status">{t("Searching…")}</p>}
-          {findings && !search.busy && (
-            <div className="findings">
-              <Group title="Symbols" found={findings.symbols} color={color} onChoose={(file) => take(() => Promise.resolve(file))} />
-              <Group title="Games" found={findings.games} color={color} wide onChoose={(file) => take(() => Promise.resolve(file))} />
-              <Group title="Pictures" found={findings.pictures} color={color} onChoose={(file) => take(() => Promise.resolve(file))} />
-            </div>
-          )}
-          <p className="hint">
-            {t("Not there? Choose one in Google Images, copy the picture itself and paste it here with Ctrl+V.")}{" "}
-            <a target="_blank" rel="noreferrer"
-              href={`https://www.google.com/search?udm=2&q=${encodeURIComponent(query.trim())}`}>
-              {t("Search in Google Images")}
-            </a>
-          </p>
+          </Loaded>
         </section>
         <section>
           <Field label={t("Own picture")} hint={t("Or drag it here, or paste it with Ctrl+V.")}>

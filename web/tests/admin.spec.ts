@@ -732,6 +732,7 @@ test("channels get icons from a search, a file or the clipboard", async ({ page 
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Choose a picture first.");
   await expect(dialog.getByLabel("Search for pictures")).toHaveValue("Lobby");
+  await expect(dialog).toContainText("sends what you search for to Iconify, Steam and Wikimedia Commons");
   await dialog.getByLabel("Search for pictures").fill("sword & shield");
   await expect(dialog.getByRole("link", { name: "Search in Google Images" }))
     .toHaveAttribute("href", "https://www.google.com/search?udm=2&q=sword%20%26%20shield");
@@ -805,6 +806,22 @@ test("channels get icons from a search, a file or the clipboard", async ({ page 
   await expect(image).toHaveCount(0);
   await open(page, "Audit log");
   await expect(page.getByRole("row", { name: "Channel icon removed" })).toContainText("Lobby");
+});
+
+test("a server that does not search for icons says so", async ({ page }) => {
+  // As with --no-icon-search.
+  await page.route("**/api/v1/server", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), icon_search: false } });
+  });
+  await login(page, "Chef");
+  await open(page, "Channels");
+  await page.getByRole("row", { name: /Lobby/ }).getByRole("button", { name: "Icon" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Searching for pictures is turned off on this server.");
+  await expect(dialog.getByLabel("Search for pictures")).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: "Search in Google Images" })).toHaveCount(0);
+  await expect(dialog.getByLabel("Own picture")).toBeVisible();
 });
 
 test("the server protects the page", async ({ request }) => {

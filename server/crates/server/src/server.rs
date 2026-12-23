@@ -120,6 +120,8 @@ pub struct Config {
     /// Lets Prometheus read `/metrics` from elsewhere. Without it, only from this machine, and not
     /// at all if a proxy may be on it.
     pub metrics_token: Option<String>,
+    /// Whether channel managers may search for icons at services on the internet.
+    pub icon_search: bool,
     /// How often the history for the web interface takes a sample; shorter only in tests.
     pub stats_interval: Duration,
     /// The certificate connections use; `None` when a proxy in front encrypts them.
@@ -180,7 +182,8 @@ pub struct Server {
     wrong_codes: Mutex<HashMap<AccountId, (Instant, u32)>>,
     /// When each bot may write through the HTTP API again.
     bot_messages: Mutex<HashMap<AccountId, Instant>>,
-    pub icon_search: IconSearch,
+    /// `None` if it is turned off.
+    pub icon_search: Option<IconSearch>,
 }
 
 /// Somebody who knew the password of an account, and which of its passwords that was.
@@ -276,7 +279,7 @@ impl Server {
             used_codes: Mutex::default(),
             wrong_codes: Mutex::default(),
             bot_messages: Mutex::default(),
-            icon_search: IconSearch::default(),
+            icon_search: config.icon_search.then(IconSearch::default),
         });
         if let Some(mut changes) = changes {
             let server = Arc::downgrade(&server);

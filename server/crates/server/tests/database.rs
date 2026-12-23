@@ -58,6 +58,7 @@ both!(
     subchannels_belong_to_the_channel_around_them,
     channels_survive_a_restart,
     channels_have_icons,
+    the_search_for_icons_can_be_turned_off,
     changes_by_the_command_line_reach_a_running_server,
     a_new_certificate_key_reaches_a_running_server,
     one_channel_is_for_those_who_are_away,
@@ -915,6 +916,28 @@ async fn channels_have_icons(kind: Kind) {
     again.change(Actor::Console, &delete).await.unwrap();
     assert!(again.icon(&second).await.unwrap().is_none(), "nobody uses it any more");
     assert!(again.icon(&first).await.unwrap().is_some());
+    db.drop().await;
+}
+
+async fn the_search_for_icons_can_be_turned_off(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    account(&store, "Nobody", None).await;
+    let on = start_server_with(None, Some(db.open().await)).await;
+    assert_eq!(Api::login(on, "Admin").await.get("/server").await["icon_search"], true);
+
+    let server = start_server_config(None, Some(store), |c| c.icon_search = false).await;
+    let api = Api::login(server, "Admin").await;
+    let nobody = Api::login(server, "Nobody").await;
+    assert_eq!(api.get("/server").await["icon_search"], false);
+    for q in ["/icon-search?q=sword", "/icon-search/picture?url=https://thumb.wikimedia.org/a.png"]
+    {
+        assert_eq!(api.err("GET", q, Value::Null).await, "unavailable");
+        assert_eq!(nobody.err("GET", q, Value::Null).await, "permission_denied");
+    }
+    // Icons from files are not affected.
+    api.ok("PUT", &format!("/channels/{TALK}/icon"), json!({ "png": icon(1) })).await;
     db.drop().await;
 }
 

@@ -450,6 +450,10 @@ const de = {
   "Icon of {name}": "Icon von {name}",
   "Search for pictures": "Bilder suchen",
   "Symbols are found by their English names.": "Symbole findest du mit englischen Begriffen, etwa „sword“.",
+  "The server sends what you search for to Iconify, Steam and Wikimedia Commons on the internet.":
+    "Der Server schickt den Suchbegriff an Iconify, Steam und Wikimedia Commons im Internet.",
+  "Searching for pictures is turned off on this server.":
+    "Die Bildersuche ist auf diesem Server ausgeschaltet.",
   Search: "Suchen",
   "Searching…": "Wird gesucht…",
   Symbols: "Symbole",
@@ -496,6 +500,8 @@ const de = {
     "Suche nach 1 bis 100 Zeichen",
   "only pictures from the search can be loaded":
     "Nur Bilder aus der Suche lassen sich laden",
+  "the search for pictures is turned off on this server":
+    "Die Bildersuche ist auf diesem Server ausgeschaltet",
   "cannot hash the password":
     "Das Passwort lässt sich gerade nicht speichern",
   "cannot create a key right now":

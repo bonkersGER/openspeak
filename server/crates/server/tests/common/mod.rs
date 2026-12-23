@@ -62,6 +62,7 @@ pub async fn start_server_config(
             ports: None,
         }),
         metrics_token: None,
+        icon_search: true,
         tls: None,
         public_hosts: vec![],
         refuse_old_logins: false,

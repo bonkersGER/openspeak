@@ -22,9 +22,9 @@ use crate::ClientIp;
 use crate::access::{
     Access, Account, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, StoredChannel, Subject,
 };
-use crate::icon_search::Findings;
+use crate::icon_search::{Findings, IconSearch};
 use crate::password;
-use crate::refusal::{DENIED, NOT_FOUND, Refusal};
+use crate::refusal::{DENIED, NOT_FOUND, Refusal, refuse};
 use crate::server::{Entrance, Server, new_bot_key};
 use crate::store::{Actor, AuditEntry, Backup, Change};
 use crate::text::{clean_message, clean_reason};
@@ -267,6 +267,7 @@ async fn server_settings(State(server): Shared, _: User) -> Json<Value> {
         "message_rate": message_rate,
         "channel_rate": channel_rate,
         "password": server.has_password(),
+        "icon_search": server.icon_search.is_some(),
     }))
 }
 
@@ -1016,15 +1017,20 @@ async fn icon(State(server): Shared, Path(hash): Path<String>) -> Result<Respons
     Ok((headers, server.icon_png(&hash).await?).into_response())
 }
 
-/// Only for those who can use what they find.
-fn may_search_icons(server: &Server, user: &User) -> Result<()> {
+/// Only for those who can use what they find, and unless it is turned off.
+fn icon_search<'a>(server: &'a Server, user: &User) -> Result<&'a IconSearch> {
     let may = |access: &Access| {
         let can = |channel| access.can(Some(user.0), Permission::ManageChannels, channel);
         access.can(Some(user.0), Permission::ManagePermissions, None)
             || can(None)
             || access.channels.keys().any(|id| can(Some(*id)))
     };
-    if server.hub.with_access(may) { Ok(()) } else { Err(DENIED) }
+    if !server.hub.with_access(may) {
+        return Err(DENIED);
+    }
+    let off =
+        refuse(ErrorCode::Unavailable, "the search for pictures is turned off on this server");
+    server.icon_search.as_ref().ok_or(off)
 }
 
 #[derive(Deserialize)]
@@ -1037,8 +1043,7 @@ async fn search_icons(
     user: User,
     Query(IconQuery { q }): Query<IconQuery>,
 ) -> Result<Json<Findings>> {
-    may_search_icons(&server, &user)?;
-    Ok(Json(server.icon_search.search(user.0, &q).await?))
+    Ok(Json(icon_search(&server, &user)?.search(user.0, &q).await?))
 }
 
 #[derive(Deserialize)]
@@ -1051,8 +1056,7 @@ async fn found_picture(
     user: User,
     Query(PictureQuery { url }): Query<PictureQuery>,
 ) -> Result<Response> {
-    may_search_icons(&server, &user)?;
-    let (kind, bytes) = server.icon_search.picture(user.0, &url).await?;
+    let (kind, bytes) = icon_search(&server, &user)?.picture(user.0, &url).await?;
     // It comes from elsewhere: nothing in it may run, should somebody open it as a page.
     let headers = [
         (header::CONTENT_TYPE, kind),

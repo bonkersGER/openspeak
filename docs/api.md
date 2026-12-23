@@ -94,6 +94,8 @@ sent on, as the password or token in it was already readable for others on the w
   (`title`, `svg`), the Steam store for `games` and Wikimedia Commons for `pictures` (both `title`,
   `url`). A list is null if its service does not answer. Only what was searched for goes there, from
   the server. `/icon-search/picture` loads a `url` from the results, and nothing from elsewhere.
+  With `--no-icon-search` both answer `unavailable`. `GET /server` says with `icon_search` whether
+  the search is there.
 - `/channels` does not list temporary channels, as they are not stored. `manageable` tells whether
   one has `manage_channels` there.
 - `/status` tells who is connected and in which channel, including temporary ones.
