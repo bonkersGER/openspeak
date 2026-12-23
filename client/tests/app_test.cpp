@@ -2856,6 +2856,19 @@ private Q_SLOTS:
         ShareDialog change{QList{sources[1], sources[0]}, 4000, nullptr, sources[0]};
         QCOMPARE(change.source().name, sources[0].name);
         QVERIFY(change.windowTitle() != again.windowTitle());
+        // No entry covers the next one, whatever room the look gives them.
+        for (const auto theme : {Theme::Native, Theme::Black, Theme::NightBlue, Theme::TealDark, Theme::TealLight}) {
+            applyTheme(theme, QApplication::font());
+            ShareDialog look{sources, 12000};
+            look.setAttribute(Qt::WA_DontShowOnScreen);
+            look.show();
+            QTest::qWait(30);
+            const auto* list = look.findChild<QListWidget*>();
+            for (int i = 1; i < list->count(); ++i)
+                QCOMPARE(list->visualItemRect(list->item(i)).top(), list->visualItemRect(list->item(i - 1)).bottom() + 1);
+            picture(look, QStringLiteral("25-share-%1").arg(static_cast<int>(theme)));
+        }
+        applyTheme(Theme::Native, QApplication::font());
         QSettings{}.remove(QStringLiteral("share"));
     }
 

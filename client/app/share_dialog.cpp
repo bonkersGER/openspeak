@@ -40,9 +40,12 @@ ShareDialog::ShareDialog(const QList<ScreenCapture::Source>& sources, int server
                          const std::optional<ScreenCapture::Source>& current)
     : QDialog{parent}, sources_{sources}, serverKbps_{std::max(kMinKbps, serverKbps)} {
     setWindowTitle(current ? tr("Change what you share") : tr("Share screen"));
-    resize(420, 420);
+    resize(480, 560);
 
     list_ = new QListWidget;
+    // Otherwise Qt arranges the entries before it knows how much room the style sheet gives them, and
+    // each one covers part of the next.
+    list_->ensurePolished();
     list_->setObjectName("sources");
     list_->setAccessibleName(tr("What to share"));
     list_->setIconSize({18, 18});
