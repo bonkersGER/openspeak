@@ -85,11 +85,12 @@ constexpr int kScreenColumn = 1;
 constexpr int kCameraColumn = 2;
 constexpr int kBadgeColumn = 3;  ///< Hidden while nobody has any.
 enum ItemType { kChannel = QTreeWidgetItem::UserType, kUser };
-constexpr int kNoteRole = Qt::UserRole + 2;   ///< Shown on the right.
+constexpr int kNoteRole = Qt::UserRole + 2;   ///< Shown on the right of a channel.
 constexpr int kOwnRole = Qt::UserRole + 3;    ///< Whether we are in this channel.
 constexpr int kWatchRole = Qt::UserRole + 4;  ///< Whether their screen can be watched by a button.
 constexpr int kBadgesRole = Qt::UserRole + 5;      ///< List of icons, from left to right.
 constexpr int kBadgeNamesRole = Qt::UserRole + 6;  ///< What each of them means.
+constexpr int kNoteMargin = 10;
 constexpr int kBadgeSize = 18;
 constexpr int kBadgeStep = kBadgeSize + 4;
 /// More would leave no room for the name. All are named when pointing at the last one.
@@ -151,6 +152,22 @@ private:
     }
 };
 
+/// Leaves out as much of a channel's name as the note on its right needs.
+class NameDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        auto cell = option;
+        if (const auto note = index.data(kNoteRole).toString(); !note.isEmpty() && option.widget) {
+            const auto* view = static_cast<const QAbstractItemView*>(option.widget)->viewport();
+            const int left = view->width() - 2 * kNoteMargin - QFontMetrics{smaller(option.widget->font())}.horizontalAdvance(note);
+            cell.rect.setRight(std::max(cell.rect.left(), std::min(cell.rect.right(), left)));
+        }
+        QStyledItemDelegate::paint(painter, cell, index);
+    }
+};
+
 /// The tree, where people can be dragged onto channels to move them.
 class ChannelTree : public QTreeWidget {
 public:
@@ -174,18 +191,32 @@ protected:
         const auto* item = itemFromIndex(index);
         if (!item)
             return;
-        const auto row = QRectF{0, static_cast<double>(option.rect.y()), static_cast<double>(viewport()->width()),
-                                static_cast<double>(option.rect.height())}
-                             .adjusted(0.5, 0.5, -0.5, -0.5);
+        // Channels are bars, and people stand below them on the plain background.
+        const bool channel = item->type() == kChannel, own = item->data(0, kOwnRole).toBool();
+        int depth = channel ? 0 : -1;
+        for (const auto* around = item->parent(); around; around = around->parent())
+            ++depth;
+        const auto row = QRectF{static_cast<double>(depth * indentation() - horizontalOffset()),
+                                static_cast<double>(option.rect.y()), 0, static_cast<double>(option.rect.height())}
+                             .adjusted(0.5, 1.5, 0, -1.5);
+        const auto bar = QRectF{row.topLeft(), QPointF{viewport()->width() - 0.5, row.bottom()}};
         const bool hovered = viewport()->underMouse() && itemAt(viewport()->mapFromGlobal(QCursor::pos())) == item;
+        const auto accent = palette().color(QPalette::Accent), marked = palette().color(QPalette::AlternateBase);
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(item == target_ ? QPen{palette().color(QPalette::Accent)}
-                        : item == currentItem() && hasFocus() ? QPen{palette().color(QPalette::Mid)}
+        painter->setPen(item == target_                       ? QPen{accent}
+                        : item == currentItem() && hasFocus() ? QPen{palette().color(QPalette::PlaceholderText)}
+                        : own && hovered                      ? QPen{palette().color(QPalette::Mid)}
                                                               : QPen{Qt::NoPen});
-        painter->setBrush(item->data(0, kOwnRole).toBool() || hovered || item == target_
-                              ? palette().brush(QPalette::AlternateBase) : QBrush{});
-        painter->drawRoundedRect(row, 6, 6);
+        painter->setBrush(own || hovered || item == target_ ? QBrush{marked}
+                          : channel                         ? palette().brush(QPalette::Midlight)
+                                                            : QBrush{});
+        painter->drawRoundedRect(bar, 6, 6);
+        if (own) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(accent);
+            painter->drawRoundedRect(QRectF{bar.left(), bar.top() + 4, 3, bar.height() - 8}, 1.5, 1.5);
+        }
         painter->restore();
         QTreeWidget::drawRow(painter, option, index);
         painter->save();
@@ -194,14 +225,13 @@ protected:
         if (const auto note = item->data(0, kNoteRole).toString(); !note.isEmpty()) {
             painter->setFont(small);
             painter->setPen(palette().color(QPalette::PlaceholderText));
-            painter->drawText(row.adjusted(0, 0, -10, 0), Qt::AlignRight | Qt::AlignVCenter, note);
+            painter->drawText(bar.adjusted(0, 0, -kNoteMargin, 0), Qt::AlignRight | Qt::AlignVCenter, note);
         }
         if (item->data(0, kWatchRole).toBool()) {
             const bool on = watching && watching(item->data(0, kIdRole).toUInt());
-            const auto accent = palette().color(QPalette::Accent);
-            const QRectF button = QRectF{static_cast<double>(header()->sectionViewportPosition(kScreenColumn)), row.y(),
-                                         static_cast<double>(header()->sectionSize(kScreenColumn)), row.height()}
-                                      .adjusted(2, 3, -4, -3);
+            const QRectF button = QRectF{static_cast<double>(header()->sectionViewportPosition(kScreenColumn)), bar.y(),
+                                         static_cast<double>(header()->sectionSize(kScreenColumn)), bar.height()}
+                                      .adjusted(2, 2, -4, -2);
             small.setWeight(QFont::DemiBold);
             painter->setFont(small);
             painter->setPen(accent);
@@ -339,6 +369,7 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     tree_->header()->resizeSection(kCameraColumn, 30);
     tree_->header()->setSectionResizeMode(kBadgeColumn, QHeaderView::Fixed);
     tree_->setColumnHidden(kBadgeColumn, true);
+    tree_->setItemDelegateForColumn(0, new NameDelegate{tree_});
     tree_->setItemDelegateForColumn(kBadgeColumn, new BadgeDelegate{tree_});
     tree_->setAccessibleName(tr("Channels and people"));
     tree_->setExpandsOnDoubleClick(false);
@@ -785,6 +816,11 @@ void ServerPage::resizeEvent(QResizeEvent* event) {
     dress();
 }
 
+void ServerPage::showEvent(QShowEvent* event) {
+    dress();  // With a style sheet in place from the start, the fonts set before are gone.
+    QWidget::showEvent(event);
+}
+
 void ServerPage::dress() {
     const bool wide = parts_->orientation() == Qt::Horizontal;
     auto font = QApplication::font();
@@ -917,10 +953,7 @@ void ServerPage::rebuildTree() {
             channel->setIcon(0, icon(look, palette().color(open ? QPalette::Text : QPalette::PlaceholderText)));
         const bool here = self && self->channelId == id;
         channel->setData(0, kOwnRole, here);
-        channel->setData(0, kNoteRole, !open ? tr("no access") : here ? tr("you are here") : QString{});
-        if (!open)
-            channel->setData(0, Qt::AccessibleDescriptionRole, tr("no access"));
-        else if (info.afk)
+        if (open && info.afk)
             channel->setToolTip(0, tr("Whoever is away is moved here"));
         if (info.temporary)
             channel->setToolTip(0, tr("Disappears when nobody is in it any more"));
@@ -940,6 +973,16 @@ void ServerPage::rebuildTree() {
             const int order = compareNames(collator, a.first, b.first);
             return order != 0 ? order < 0 : a.second < b.second;
         });
+        const auto state = !open ? tr("no access") : here ? tr("you are here") : QString{};
+        const auto count = people.empty() ? QString{} : QString::number(people.size());
+        const auto both = [](const QString& a, const QString& b, const QString& between) {
+            return a.isEmpty() || b.isEmpty() ? a + b : a + between + b;
+        };
+        channel->setData(0, kNoteRole, both(state, count, QStringLiteral(" · ")));
+        // The number alone says nothing to a screen reader.
+        channel->setData(0, Qt::AccessibleDescriptionRole,
+                         both(state, people.empty() ? QString{} : tr("%n in this channel", nullptr, static_cast<int>(people.size())),
+                              QStringLiteral(", ")));
         for (const auto& [name, userId] : people) {
             const auto& user = server.users.at(userId);
             auto* item = new QTreeWidgetItem{channel, kUser};

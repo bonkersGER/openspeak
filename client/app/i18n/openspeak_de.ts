@@ -1392,6 +1392,13 @@ Klicken für den Verbindungsstatus</translation>
         <source>Disappears when nobody is in it any more</source>
         <translation>Verschwindet, wenn niemand mehr darin ist</translation>
     </message>
+    <message numerus="yes">
+        <source>%n in this channel</source>
+        <translation>
+            <numerusform>%n in diesem Channel</numerusform>
+            <numerusform>%n in diesem Channel</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Profile %1</source>
         <translation>Profil %1</translation>

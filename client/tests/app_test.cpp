@@ -1828,6 +1828,11 @@ private Q_SLOTS:
         QVERIFY(w.get<QPushButton>("updateNotes")->isVisible());
         QVERIFY(w.settings().lastUpdateCheck.isValid());
         QCOMPARE(Settings::load().lastUpdateCheck.toSecsSinceEpoch(), w.settings().lastUpdateCheck.toSecsSinceEpoch());
+        // All fit into the narrow window, on as many lines as that takes.
+        for (const auto* button : bar->findChildren<QPushButton*>()) {
+            QTRY_VERIFY2(button->width() >= button->sizeHint().width(), qPrintable(button->text()));
+            QVERIFY2(bar->rect().contains({button->mapTo(bar, QPoint{}), button->size()}), qPrintable(button->text()));
+        }
         picture(w, QStringLiteral("27-update"));
 
         QString notes;
@@ -3864,6 +3869,10 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(w.connection().state(), Connection::State::Reconnecting, 15000);
         QVERIFY(!w.get<QLabel>("status")->text().isEmpty());
         QTRY_VERIFY(w.get<QLabel>("status")->width() >= w.get<QLabel>("status")->sizeHint().width());
+        for (const auto* name : {"microphone", "sound"}) {
+            const auto* button = w.get<QPushButton>(name);
+            QTRY_VERIFY2(button->width() >= button->sizeHint().width(), name);
+        }
         picture(w, QStringLiteral("5-reconnecting"));
         // The key works meanwhile, or the microphone would be on afterwards.
         Q_EMIT w.audio().muteKeyPressed();
@@ -4235,6 +4244,46 @@ private Q_SLOTS:
         QCOMPARE(QApplication::palette().color(QPalette::Window), own);
         applyTheme(Theme::System, font);
         QTRY_COMPARE(hints->colorScheme(), before);
+    }
+
+    void channelsStandOutAndTellHowManyAreInThem() {
+        Window a, b;
+        a.login(port_, QStringLiteral("Anna"));
+        const auto note = [&](const char* channel) {
+            return a.item(QLatin1StringView{channel})->data(0, Qt::UserRole + 2).toString();
+        };
+        QTRY_VERIFY(a.item(QStringLiteral("Lobby")));
+        QTRY_COMPARE(note("Lobby"), QStringLiteral("you are here · 1"));
+        QCOMPARE(note("Talk"), QString{});
+        b.login(port_, QStringLiteral("Ben"));
+        QTRY_COMPARE(note("Lobby"), QStringLiteral("you are here · 2"));
+        QCOMPARE(a.item(QStringLiteral("Lobby"))->data(0, Qt::AccessibleDescriptionRole).toString(),
+                 QStringLiteral("you are here, 2 in this channel"));
+        b.connection().join(2);
+        QTRY_COMPARE(note("Talk"), QStringLiteral("1"));
+        QCOMPARE(note("Lobby"), QStringLiteral("you are here · 1"));
+        // One sees it all the more when nobody in it is shown.
+        a.item(QStringLiteral("Talk"))->setExpanded(false);
+        QCOMPARE(note("Talk"), QStringLiteral("1"));
+        a.item(QStringLiteral("Talk"))->setExpanded(true);
+
+        const auto* tree = a.get<QTreeWidget>("tree");
+        for (const auto theme : kThemes) {
+            applyTheme(theme, QApplication::font());
+            QTest::qWait(30);
+            const auto shot = tree->viewport()->grab().toImage();
+            const auto behind = [&](const QString& entry) {
+                const int y = tree->visualItemRect(a.item(entry)).center().y();
+                return shot.pixelColor(QPoint{tree->viewport()->width() / 2, y} * shot.devicePixelRatio());
+            };
+            const auto plain = shot.pixelColor(shot.width() / 2, shot.height() - 2);
+            QVERIFY(behind(QStringLiteral("Talk")) != plain);
+            QVERIFY(behind(QStringLiteral("Lobby")) != plain && behind(QStringLiteral("Lobby")) != behind(QStringLiteral("Talk")));
+            QCOMPARE(behind(QStringLiteral("Ben")), plain);
+        }
+        applyTheme(Theme::System, QApplication::font());
+        b.connection().close();
+        QTRY_COMPARE(note("Talk"), QString{});
     }
 
     void closingAWindowEndsAllItsScreens() {

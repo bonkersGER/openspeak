@@ -82,6 +82,7 @@ QPalette paletteOf(const Colors& c) {
     palette.setColor(QPalette::Base, c.base);
     palette.setColor(QPalette::AlternateBase, c.selected);
     palette.setColor(QPalette::Mid, c.line);
+    palette.setColor(QPalette::Midlight, mix(c.window, c.text, 0.08));  // Behind channels.
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::HighlightedText})
         palette.setColor(role, c.text);
     palette.setColor(QPalette::PlaceholderText, c.quiet);

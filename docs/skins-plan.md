@@ -1,6 +1,6 @@
 # Plan: Skins angleichen, Kanäle und Nutzer trennen, Tray zeigt das Sprechen
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 3 sind gebaut. Die Fehler sind mit dem echten
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 4 sind gebaut. Die Fehler sind mit dem echten
 Client nachgestellt. Die Bilder zeigen den echten Client, die Entwürfe darin sind Probefassungen
 außerhalb des Repos.
 
@@ -112,14 +112,16 @@ Heute haben Kanäle und Nutzer dieselbe Zeile, nur Einrückung und Schriftstärk
 
 In allen Varianten steht rechts neu die Zahl der Leute im Kanal.
 
-- [ ] `ChannelTree::drawRow` in `server_page.cpp`: Balken je Kanal, ab der Einrückung des Kanals.
-- [ ] Die Farben dafür aus `QApplication::palette()` nehmen. Der Baum selbst liefert wegen
-      `background: transparent` Schwarz.
-- [ ] Zahl der Leute in `rebuildTree()` setzen, auch bei zugeklappten Kanälen und für Screenreader.
-- [ ] Hover, Tastaturauswahl und das Ziel beim Ziehen müssen auf einem Balken noch erkennbar sein.
-- [ ] Zeilenhöhe bleibt gleich, damit große Server so schnell bleiben wie heute.
-- [ ] Test: Zahl stimmt nach Kommen, Gehen und Wechseln. Bilder mit Unterkanal, gesperrtem Kanal,
+- [x] `ChannelTree::drawRow` in `server_page.cpp`: Balken je Kanal, ab der Einrückung des Kanals.
+- [x] Der Balken nimmt `QPalette::Midlight` aus der Palette der Anwendung. Die Hintergrundfarben des
+      Baums selbst sind wegen `background: transparent` Schwarz.
+- [x] Zahl der Leute in `rebuildTree()` setzen, auch bei zugeklappten Kanälen und für Screenreader.
+- [x] Hover, Tastaturauswahl und das Ziel beim Ziehen müssen auf einem Balken noch erkennbar sein.
+- [x] Zeilenhöhe bleibt gleich, damit große Server so schnell bleiben wie heute.
+- [x] Test: Zahl stimmt nach Kommen, Gehen und Wechseln. Bilder mit Unterkanal, gesperrtem Kanal,
       Kanalbild und Gruppensymbolen, bei 100 % und 150 % Textgröße.
+- [x] Die Knöpfe der Update-Leiste brechen um, wenn das Fenster schmal ist. Im neuen Aufbau waren sie
+      sonst abgeschnitten.
 
 **Fertig, wenn** man Kanäle in allen Skins auf einen Blick von Nutzern unterscheidet.
 

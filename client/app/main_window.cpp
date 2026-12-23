@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "app/connect_page.hpp"
+#include "app/flow_layout.hpp"
 #include "app/log_file.hpp"
 #include "app/meeting_window.hpp"
 #include "app/profile_store.hpp"
@@ -97,10 +98,9 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     auto* barLayout = new QVBoxLayout{updateBar_};
     barLayout->addWidget(updateText_);
     barLayout->addWidget(updateProgress_);
-    auto* barButtons = new QHBoxLayout;
+    auto* barButtons = new FlowLayout;
     for (auto* button : {updateNow_, updateOnQuit_, updateNotes_, updateLater_, updateSkip_})
         barButtons->addWidget(button);
-    barButtons->addStretch();
     barLayout->addLayout(barButtons);
     auto* central = new QWidget;
     auto* centralLayout = new QVBoxLayout{central};
