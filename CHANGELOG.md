@@ -5,6 +5,17 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.34
 
+- **Channels:** Every channel is a bar now, with the people below it, and tells how many are in it, also
+  while it is folded.
+- **Notification area:** The icon gets a green frame while others hear you, and a violet one while you
+  whisper, also when the window is closed. Windows 11 hides new icons behind the arrow: drag OpenSpeak
+  onto the task bar once.
+- **Looks:** All looks are arranged alike and differ only in their colors. “Native” is called “Like the
+  system” now: it takes the colors of Windows, light or dark, and follows when they change. That is
+  the default, so OpenSpeak looks different for most people after this update.
+- **Corrected in the new looks:** In the window for sharing a screen, the entries no longer cover each
+  other, and more of them fit. Empty check boxes can be seen, and so can the entry under the mouse in
+  lists that fold out.
 - **Stream Deck:** The key that changes the shared window shows a tick when it worked, and the warning
   sign when that window is already shared. Thanks to davidh2k. The tick needs the new plugin.
 - **Private channels:** Whoever may move people can move them into every channel they may enter

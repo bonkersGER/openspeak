@@ -17,7 +17,7 @@ with screen sharing, webcams, files and bots
 [Documentation](#documentation) ·
 [Roadmap](docs/roadmap.md)
 
-<img src="docs/images/client.png" width="860" alt="The desktop client: channels with icons and the people in them on the left, the chat of the channel on the right">
+<img src="docs/images/client.png" width="860" alt="The desktop client: channels as bars with icons, below each the people in it, and the chat of the channel on the right">
 
 </div>
 
@@ -62,10 +62,10 @@ Whoever speaks is shown large, the others below. A click keeps somebody large.
 
 ### Make it yours
 
-Four color themes besides the look of Windows, English and German, and a size of your choice for
-the window and its text.
+Four color themes, or the colors of your system, light and dark. English and German, and a size of
+your choice for the window and its text.
 
-<img src="docs/images/themes.png" alt="The client in black, dark teal, light teal and the look of Windows">
+<img src="docs/images/themes.png" alt="The client in black, dark teal, light teal and the colors of the system">
 
 And also:
 

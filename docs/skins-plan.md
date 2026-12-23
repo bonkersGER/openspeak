@@ -153,8 +153,8 @@ Tray-Symbole hinter dem Pfeil; dort muss man OpenSpeak einmal auf die Taskleiste
 
 ## Schritt 6: Abschluss
 
-- [ ] Deutsche Texte in `openspeak_de.ts`, Einträge in `CHANGELOG.md` (Englisch).
-- [ ] Bilder im README neu aufnehmen (`themes.png`, `client.png`).
+- [x] Deutsche Texte in `openspeak_de.ts`, Einträge in `CHANGELOG.md` (Englisch).
+- [x] Bilder im README neu aufnehmen (`themes.png`, `client.png`).
 - [ ] Alle Tests, dann Release. Die Entwurfsbilder `skins-plan-*.png` danach löschen.
 
 ## Nicht geplant
