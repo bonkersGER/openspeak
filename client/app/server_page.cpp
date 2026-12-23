@@ -465,16 +465,27 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     link_->setAccessibleName(tr("Connection status"));
     linkStatus_ = new ConnectionStatus{stats_, connection_, this};
     settings_ = new QPushButton;
+    settings_->setObjectName("serverSettings");
     settings_->setToolTip(tr("Settings"));
     settings_->setAccessibleName(tr("Settings"));
     disconnect_ = new QPushButton;
+    disconnect_->setObjectName("disconnect");
     disconnect_->setToolTip(tr("Disconnect"));
     disconnect_->setAccessibleName(tr("Disconnect"));
 
-    for (auto* button : {share_, camera_, priority_, link_, settings_, disconnect_})
-        button->setProperty("quiet", true);  // For the style sheet.
-    for (auto* button : {microphone_, sound_, priority_, share_, camera_, link_, settings_, disconnect_})
+    // Those of microphone and sound tell whether they are on, see updateState().
+    captions_ = {{microphone_, {}},
+                 {sound_, {}},
+                 {share_, {tr("Screen", "button")}},
+                 {camera_, {tr("Camera")}},
+                 {priority_, {tr("Priority", "button")}},
+                 {link_, {tr("Connection", "button")}},
+                 {settings_, {tr("Settings")}},
+                 {disconnect_, {tr("Disconnect")}}};
+    for (const auto& [button, captions] : captions_) {
+        button->setProperty("bar", true);  // For the style sheet.
         button->setIconSize({19, 19});
+    }
 
     // Hardly anybody would find a menu that only a right click opens.
     const auto withArrow = [this](QPushButton* button, Device device, const QString& name) {
@@ -485,8 +496,6 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
         arrow->setToolTip(name);
         arrow->setAccessibleName(name);
         arrow->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-        for (const auto* property : {"quiet", "off"})
-            arrow->setProperty(property, button->property(property));
         arrow->setProperty("arrow", true);
         button->setProperty("joined", true);
         arrows_[button] = arrow;
@@ -664,6 +673,11 @@ void ServerPage::setWhisperKey(const QString& name) {
 void ServerPage::setPriorityKey(const QString& name) {
     priorityKey_ = name;
     updatePriority();
+}
+
+void ServerPage::setButtonTexts(bool texts) {
+    buttonTexts_ = texts;
+    fitButtons();
 }
 
 void ServerPage::updatePriority() {
@@ -844,14 +858,19 @@ void ServerPage::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     fitButtons();
     const auto wanted = width() >= kWideFrom ? Qt::Horizontal : Qt::Vertical;
-    if (parts_->orientation() == wanted)
-        return;
-    const bool wide = wanted == Qt::Horizontal;
-    parts_->setOrientation(wanted);
-    parts_->setStretchFactor(0, wide ? 0 : 3);
-    parts_->setStretchFactor(1, wide ? 1 : 2);
-    parts_->setSizes(wide ? QList<int>{320, width() - 320} : QList<int>{height() * 3 / 5, height() * 2 / 5});
-    dress();
+    if (parts_->orientation() != wanted) {
+        const bool wide = wanted == Qt::Horizontal;
+        parts_->setOrientation(wanted);
+        parts_->setStretchFactor(0, wide ? 0 : 3);
+        parts_->setStretchFactor(1, wide ? 1 : 2);
+        parts_->setSizes(wide ? QList<int>{320, width() - 320} : QList<int>{height() * 3 / 5, height() * 2 / 5});
+        dress();
+    }
+    // At once, or for a moment the window would show the buttons squeezed into the room they had before.
+    for (const auto& [button, arrow] : arrows_)
+        button->parentWidget()->layout()->activate();
+    footer_->layout()->activate();
+    layout()->activate();
 }
 
 void ServerPage::showEvent(QShowEvent* event) {
@@ -873,50 +892,65 @@ void ServerPage::dress() {
 }
 
 void ServerPage::fitButtons() {
-    const auto show = [this](bool texts) {
-        for (auto* button : {microphone_, sound_}) {
-            // Qt leaves hardly any room between symbol and text.
-            const auto text = texts ? QStringLiteral(" ") + button->accessibleName() : QString{};
-            if (button->text() == text)
-                continue;
-            const auto shortcut = button->shortcut();
-            button->setText(text);
-            button->setShortcut(shortcut);  // Changing the text removes it.
-        }
+    // Qt leaves hardly any room between symbol and text.
+    const auto spaced = [](const QString& caption) { return QStringLiteral(" ") + caption; };
+    // Works out how wide a button is with the longest of its texts, or without any. Trying it out would
+    // resize the button at once, and move its symbol out of sight until the next layout.
+    const auto widthOf = [&](QPushButton* button, bool texts) {
+        const auto metrics = button->fontMetrics();
+        const auto measure = [&](const QString& text) {
+            return text.isEmpty() ? 0 : metrics.size(Qt::TextShowMnemonic, text).width();
+        };
+        int widest = 0;
+        if (texts)
+            for (const auto& caption : captions_.at(button))
+                widest = std::max(widest, measure(spaced(caption)));
+        return button->sizeHint().width() - measure(button->text()) + widest;
     };
-    bool beside = width() >= kWideFrom;  // Whether name and hint are next to the buttons, or above them.
-    const auto fits = [&](bool arrows, int spacing) {
+    // `beside`: with name and hint next to the buttons, and not above them.
+    const auto fits = [&](bool beside, bool texts, bool arrows, int spacing) {
         const auto around = layout()->contentsMargins() + footer_->layout()->contentsMargins();
         int free = width() - around.left() - around.right();
-        for (int i = 0; i < controls_->count(); ++i)
-            if (const auto* button = controls_->itemAt(i)->widget(); button && !button->isHidden())
-                free -= button->sizeHint().width() + spacing;
-        for (const auto& [button, arrow] : arrows_)
-            if (!button->parentWidget()->isHidden() && arrow->isHidden() == arrows)
-                free += arrows ? -arrow->sizeHint().width() : arrow->sizeHint().width();
+        for (const auto& [button, captions] : captions_) {
+            const auto arrow = arrows_.find(button);
+            const bool joined = arrow != arrows_.end();
+            if (joined ? button->parentWidget()->isHidden() : button->isHidden())
+                continue;
+            free -= widthOf(button, texts) + spacing;
+            if (joined && arrows)
+                free -= arrow->second->sizeHint().width();
+        }
         if (beside) {  // The same for every state, or the buttons would jump when a warning comes.
             const auto metrics = hint_->fontMetrics();
             free -= std::max(metrics.horizontalAdvance(transmitHint_), metrics.horizontalAdvance(unheardText())) + spacing;
         }
         return free >= 0;
     };
-    // First the texts go, and in the narrowest window the arrows: a right click does the same.
-    const auto withTexts = [&] {
-        show(true);
-        const bool fit = fits(true, 6);
-        show(fit);
-        return fit;
-    };
-    bool texts = withTexts();
-    if (beside && !texts && !fits(true, 3)) {
-        beside = false;
-        texts = withTexts();
+    // Texts may move the buttons to a row of their own. Without room there either, all texts go, and in
+    // the narrowest window the arrows: a right click does the same.
+    const bool wide = width() >= kWideFrom;
+    bool beside = false, texts = false;
+    if (buttonTexts_) {
+        beside = wide && fits(true, true, true, 6);
+        texts = beside || fits(false, true, true, 6);
+    }
+    if (!texts)
+        beside = wide && fits(true, false, true, 3);
+    for (const auto& [button, captions] : captions_) {
+        const auto text = texts && !captions.isEmpty() ? spaced(captions.first()) : QString{};
+        if (button->text() != text) {
+            const auto shortcut = button->shortcut();
+            button->setText(text);
+            button->setShortcut(shortcut);  // Changing the text removes it.
+        }
+        // Turning off the microphone must not move the others.
+        button->setMinimumWidth(texts ? widthOf(button, true) : 0);
     }
     bottom_->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     bottom_->setStretch(0, beside ? 1 : 0);
     const int spacing = texts ? 6 : 3;
     controls_->setSpacing(spacing);
-    const bool arrows = texts || fits(true, spacing);
+    const bool arrows = texts || fits(beside, false, true, spacing);
     for (const auto& [button, arrow] : arrows_) {
         if (arrow->isHidden() != arrows)
             continue;
@@ -945,10 +979,11 @@ void ServerPage::updateState() {
 
     const bool muted = connection_.muted(), deafened = connection_.deafened();
     const auto normal = palette().color(QPalette::ButtonText);
-    const auto update = [&](QPushButton* button, bool off, const QString& name, const QString& text,
-                            const QKeySequence& shortcut) {
+    const auto update = [&](QPushButton* button, bool off, const QString& name, const QString& whenOn,
+                            const QString& whenOff, const QKeySequence& shortcut) {
         button->setIcon(icon(off ? name + QStringLiteral("-off") : name, off ? warningColor() : normal));
-        button->setAccessibleName(text);  // Also its text, see fitButtons().
+        captions_[button] = off ? QStringList{whenOff, whenOn} : QStringList{whenOn, whenOff};
+        button->setAccessibleName(captions_[button].first());
         button->setShortcut(shortcut);
         if (button->property("off").toBool() != off)
             for (auto* part : {button, arrows_.at(button)}) {
@@ -957,9 +992,8 @@ void ServerPage::updateState() {
             }
     };
     update(microphone_, muted || deafened, QStringLiteral("microphone"),
-           muted || deafened ? tr("Microphone off") : tr("Microphone on"), Qt::CTRL | Qt::Key_M);
-    update(sound_, deafened, QStringLiteral("headphones"), deafened ? tr("Sound off") : tr("Sound on"),
-           Qt::CTRL | Qt::Key_D);
+           tr("Microphone on"), tr("Microphone off"), Qt::CTRL | Qt::Key_M);
+    update(sound_, deafened, QStringLiteral("headphones"), tr("Sound on"), tr("Sound off"), Qt::CTRL | Qt::Key_D);
     microphone_->setToolTip(tr("Turn the microphone on or off (%1)\nRight click for the device and its volume.")
                                 .arg(microphone_->shortcut().toString(QKeySequence::NativeText)));
     sound_->setToolTip(tr("Turn all sound on or off (%1)\nRight click for the device and its volume.")

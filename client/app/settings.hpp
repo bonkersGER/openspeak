@@ -127,6 +127,8 @@ struct Settings {
     int scalePercent = 100;
     /// Text, in percent of the system's size; takes effect at once.
     int textPercent = 100;
+    /// The buttons at the bottom of the window with texts, as far as there is room, or only symbols.
+    bool buttonTexts = true;
     /// Several watched screens side by side in one window, or each in its own.
     bool screensTogether = true;
     /// Shared screens are encoded in H.264 on the graphics card when it can, and all who

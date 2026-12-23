@@ -1083,6 +1083,7 @@ void MainWindow::applySettings(const Settings& settings) {
     serverPage_->setWhisperKey(KeyWatcher::supported() ? settings_.whisperName : QString{});
     serverPage_->setPriorityKey(KeyWatcher::supported() && settings_.priorityCode != 0 ? settings_.priorityName
                                                                                         : QString{});
+    serverPage_->setButtonTexts(settings_.buttonTexts);
     // Tests check by hand.
     const bool checkUpdates = useDevices_ && settings_.checkUpdates && updatesSupported() && !updatesForbidden();
     if (!checkUpdates)

@@ -3304,18 +3304,39 @@ private Q_SLOTS:
         QSettings{}.remove(QStringLiteral("share"));
     }
 
-    /// In every look and size of text, nothing is cut off.
+    /// In every look and size of text, nothing is cut off, and the buttons at the bottom look alike.
+    void buttonsHaveRoom_data() {
+        QTest::addColumn<bool>("texts");
+        QTest::newRow("symbols and text") << true;
+        QTest::newRow("only symbols") << false;
+    }
+
     void buttonsHaveRoom() {
+        QFETCH(bool, texts);
         Window a;
         a.login(port_, QStringLiteral("Anna"));
         QTRY_VERIFY_WITH_TIMEOUT(a.connection().voiceReady(), 10000);
         a.connection().startSharing({});
+        // News from the server hide the button for priority again, which Anna may not use.
+        QTRY_VERIFY(a.connection().self()->sharing);
+        a.findChild<ServerPage*>()->setButtonTexts(texts);
         const auto font = QApplication::font();
+        const auto unlike = [&]() -> QString {
+            const auto* first = a.get<QPushButton>("microphone");
+            for (const auto* name : {"sound", "share", "camera", "priority", "link", "serverSettings", "disconnect"}) {
+                const auto* button = a.get<QPushButton>(name);
+                if (!button->isVisible() || button->text().isEmpty() != first->text().isEmpty() ||
+                    button->height() != first->height() || button->mapTo(&a, QPoint{}).y() != first->mapTo(&a, QPoint{}).y())
+                    return QString::fromLatin1(name);
+            }
+            return {};
+        };
         const auto cut = [&]() -> QString {
             for (const auto* name : {"microphone", "microphoneMenu", "sound", "soundMenu", "share", "camera", "cameraMenu",
-                                     "priority", "link", "shareChange", "shareStop"}) {
+                                     "priority", "link", "serverSettings", "disconnect", "shareChange", "shareStop"}) {
                 const auto* button = a.get<QPushButton>(name);
                 if (button->isVisible() && (button->width() < button->sizeHint().width() ||
+                                            button->height() < button->sizeHint().height() ||
                                             !a.rect().contains({button->mapTo(&a, QPoint{}), button->size()})))
                     return QString::fromLatin1(name);
             }
@@ -3348,13 +3369,61 @@ private Q_SLOTS:
                 for (const int width : {460, 380, 440, 500, 640, 760, 800, 1000}) {
                     applyTheme(theme, font, percent);
                     a.get<QPushButton>("priority")->show();  // Not everybody has it.
-                    a.resize(width, 620);
-                    QTest::qWait(30);
                     const auto where = QStringLiteral("%1-%2-%3").arg(static_cast<int>(theme)).arg(percent).arg(width);
-                    picture(a, QStringLiteral("room-") + where);
+                    const bool other = a.width() != width;
+                    a.resize(width, 620);
+                    // At once, or the buttons would flicker while somebody drags the edge of the window.
+                    if (other)
+                        QVERIFY2(cut().isEmpty(), qPrintable(where + QStringLiteral(" at once ") + cut()));
+                    QTest::qWait(30);
+                    picture(a, (texts ? QStringLiteral("room-") : QStringLiteral("room-symbols-")) + where);
                     QTRY_VERIFY2(cut().isEmpty(), qPrintable(where + u' ' + cut()));
-                    if (width == 1000 && percent == 100)
-                        QVERIFY(!a.get<QPushButton>("microphone")->text().isEmpty());
+                    QVERIFY2(unlike().isEmpty(), qPrintable(where + u' ' + unlike()));
+                    const auto* microphone = a.get<QPushButton>("microphone");
+                    if (!texts)
+                        QVERIFY(microphone->text().isEmpty());
+                    else if (width == 1000 && percent == 100)
+                        QVERIFY(!microphone->text().isEmpty());
+                    // Only once, as the server ends the connection of whoever changes something too often.
+                    const bool once = theme == Theme::System && percent == 100;
+                    if (texts && once && width == 1000) {
+                        // Turning them off moves nothing.
+                        const auto places = [&] {
+                            QTest::qWait(30);
+                            QList<QRect> all;
+                            for (const auto* name : {"microphone", "sound", "share", "camera", "link", "disconnect"}) {
+                                const auto* button = a.get<QPushButton>(name);
+                                all << QRect{button->mapTo(&a, QPoint{}), button->size()};
+                            }
+                            return all;
+                        };
+                        a.get<QPushButton>("priority")->hide();
+                        const auto before = places();
+                        const auto on = microphone->text();
+                        a.connection().setDeafened(true);
+                        QVERIFY(microphone->text() != on);
+                        QTRY_VERIFY(a.connection().self()->deafened);
+                        QCOMPARE(places(), before);
+                        a.connection().setDeafened(false);
+                        QTRY_VERIFY(!a.connection().self()->deafened);
+                    }
+                    // Not even for a moment does one grow over the arrow next to it, and its symbol out of sight.
+                    if (once && width == 460) {
+                        const auto inPlace = [&] {
+                            for (const auto* name : {"microphone", "sound", "camera"}) {
+                                const auto* button = a.get<QPushButton>(name);
+                                if (!button->parentWidget()->rect().contains(button->geometry()))
+                                    return false;
+                            }
+                            return true;
+                        };
+                        for (const bool off : {true, false}) {
+                            a.connection().setDeafened(off);
+                            QVERIFY2(inPlace(), qPrintable(where));
+                            QTRY_COMPARE(a.connection().self()->deafened, off);
+                            QVERIFY2(inPlace(), qPrintable(where));
+                        }
+                    }
                     // The arrows are what goes last, and only where the window can hardly be narrower.
                     QCOMPARE(a.get<QPushButton>("microphoneMenu")->isVisible(), width >= 440);
                     QCOMPARE(a.get<QPushButton>("cameraMenu")->isVisible(), width >= 440);
@@ -4399,6 +4468,17 @@ private Q_SLOTS:
         // Speaking with priority is offered to those who may, admins among them.
         QTRY_VERIFY(!chef.get<QPushButton>("priority")->isHidden());
         QVERIFY(anna.get<QPushButton>("priority")->isHidden());
+        // It comes and goes with the permission, whatever the buttons look like.
+        for (const bool texts : {false, true}) {
+            anna.findChild<ServerPage*>()->setButtonTexts(texts);
+            QVERIFY(anna.get<QPushButton>("priority")->isHidden());
+            api("PUT", QStringLiteral("/rules"),
+                json("{'subject': {'kind': 'everyone'}, 'channel_id': null, 'permission': 'priority_speaker', 'allow': true}"));
+            QTRY_VERIFY(!anna.get<QPushButton>("priority")->isHidden());
+            api("PUT", QStringLiteral("/rules"),
+                json("{'subject': {'kind': 'everyone'}, 'channel_id': null, 'permission': 'priority_speaker', 'allow': null}"));
+            QTRY_VERIFY(anna.get<QPushButton>("priority")->isHidden());
+        }
 
         // A new limit for shared screens reaches everybody at once.
         QCOMPARE(anna.connection().server().maxScreenKbps, 12000);
@@ -4878,6 +4958,22 @@ private Q_SLOTS:
         theme->setCurrentIndex(theme->findData(static_cast<int>(Theme::Black)));
         Q_EMIT theme->activated(theme->currentIndex());
         QCOMPARE(changed.last().first().value<Settings>().theme, Theme::Black);
+
+        auto* buttons = dialog.findChild<QComboBox*>(QStringLiteral("buttons"));
+        QVERIFY(buttons->currentData().toBool());
+        buttons->setCurrentIndex(buttons->findData(false));
+        const auto symbols = changed.last().first().value<Settings>();
+        QVERIFY(!symbols.buttonTexts);
+        symbols.save();
+        QVERIFY(!Settings::load().buttonTexts);
+        settings.save();
+        QVERIFY(Settings::load().buttonTexts);
+        auto* pages = dialog.findChild<QTabWidget*>();
+        for (int i = 0; i < pages->count(); ++i)
+            if (pages->widget(i)->isAncestorOf(buttons))
+                pages->setCurrentIndex(i);
+        QVERIFY(buttons->isVisible());
+        picture(dialog, QStringLiteral("6-settings-window"));
 
         auto* slots = dialog.findChild<QComboBox*>(QStringLiteral("slots"));
         QCOMPARE(slots->currentData().toInt(), 12);

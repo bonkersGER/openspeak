@@ -206,6 +206,7 @@ Settings Settings::load() {
     s.theme = static_cast<Theme>(number("view/theme", 0, 0, static_cast<int>(Theme::TealLight)));
     s.scalePercent = number("view/scalePercent", 100, 50, 300);
     s.textPercent = number("view/textPercent", 100, 50, 300);
+    s.buttonTexts = flag("view/buttonTexts", true);
     s.screensTogether = flag("view/screensTogether", true);
     s.screenHardware = flag("screen/hardware", true);
     s.cameraDevice = text("camera/device");
@@ -292,6 +293,7 @@ void Settings::save() const {
     set("view/theme", static_cast<int>(theme));
     set("view/scalePercent", scalePercent);
     set("view/textPercent", textPercent);
+    set("view/buttonTexts", buttonTexts);
     set("view/screensTogether", screensTogether);
     set("screen/hardware", screenHardware);
     set("camera/device", cameraDevice);

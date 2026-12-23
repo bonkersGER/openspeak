@@ -110,14 +110,10 @@ QPushButton:default:disabled { color: @quiet; background: transparent; border-co
 QPushButton#submit { padding: 7px 14px; border-radius: 6px; }
 QPushButton#submit:disabled { color: @quiet; background: transparent; border-color: transparent; }
 QPushButton[off="true"] { color: @warn; background: @tint; border-color: @warn; }
-QPushButton[quiet="true"] { background: transparent; border-color: transparent; padding: 9px 6px; }
-QPushButton[quiet="true"]:hover { background: @chosen; }
-QPushButton[quiet="true"]:focus { border-color: @accent; }
+QPushButton[bar="true"] { padding: 8px 7px; }
 /* A button and the arrow that opens its menu look like one. */
-QPushButton#microphone, QPushButton#sound { padding: 8px 10px; }
 QPushButton[joined="true"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 QPushButton[arrow="true"] { padding: 8px 3px; border-left: none; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-QPushButton[arrow="true"][quiet="true"] { padding: 9px 1px; }
 
 QLineEdit, QComboBox, QAbstractSpinBox {
     background: @base; border: 1px solid @edge; border-radius: 8px; padding: 6px 10px; }

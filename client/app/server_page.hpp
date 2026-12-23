@@ -38,6 +38,8 @@ public:
     void setWhisperKey(const QString& name);
     /// The same for speaking with priority.
     void setPriorityKey(const QString& name);
+    /// Whether the buttons at the bottom carry texts next to their symbols, as far as there is room.
+    void setButtonTexts(bool texts);
     void log(const QString& text);
     /// Copies a link that brings others to this server.
     void copyInvitation();
@@ -80,7 +82,7 @@ private:
     void rebuildTree();
     /// Arranges everything for the theme and the width of the window.
     void dress();
-    /// Leaves only the symbols on the buttons for microphone and sound if there is no room for more.
+    /// Gives all buttons at the bottom their texts, or none of them if none are wanted or have room.
     void fitButtons();
     void updateState();
     void updateSpeaking();
@@ -149,6 +151,10 @@ private:
     QPushButton* sound_;
     QPushButton* share_;
     QPushButton* camera_;
+    /// What the buttons at the bottom say next to their symbols: short, as all of them share one row.
+    /// The first is shown, and there is room for the others, which it may say instead.
+    std::map<QPushButton*, QStringList> captions_;
+    bool buttonTexts_ = true;
     /// Next to microphone, sound and camera; each opens the menu of its button.
     std::map<QPushButton*, QPushButton*> arrows_;
     QPushButton* priority_;

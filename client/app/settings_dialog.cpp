@@ -285,11 +285,19 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     scale_->setToolTip(tr("Everything in the window. Takes effect when OpenSpeak starts again."));
     textSize_ = sizes({80, 90, 100, 110, 125, 150, 175, 200}, settings.textPercent);
     textSize_->setObjectName("textSize");
+    buttons_ = new QComboBox;
+    buttons_->setObjectName("buttons");
+    buttons_->addItem(tr("Symbols and text"), true);
+    buttons_->addItem(tr("Only symbols"), false);
+    buttons_->setCurrentIndex(settings.buttonTexts ? 0 : 1);
+    buttons_->setToolTip(tr("Those at the bottom of the window. In a narrow window there is only room for the symbols."));
+    connect(buttons_, &QComboBox::currentIndexChanged, this, &SettingsDialog::collect);
     auto* view = new QGroupBox{tr("Look")};
     auto* viewForm = new QFormLayout{view};
     viewForm->addRow(tr("Colors"), theme_);
     viewForm->addRow(tr("Size of everything"), scale_);
     viewForm->addRow(tr("Text size"), textSize_);
+    viewForm->addRow(tr("Buttons"), buttons_);
     auto* restart = new QLabel{tr("A new size of everything takes effect when OpenSpeak starts again.")};
     restart->setWordWrap(true);
     restart->setEnabled(false);
@@ -615,6 +623,7 @@ void SettingsDialog::collect() {
     settings_.theme = static_cast<Theme>(theme_->currentData().toInt());
     settings_.scalePercent = scale_->currentData().toInt();
     settings_.textPercent = textSize_->currentData().toInt();
+    settings_.buttonTexts = buttons_->currentData().toBool();
     settings_.processing = {echo_->isChecked(), noise_->isChecked(), gain_->isChecked()};
     settings_.slots = slots_->currentData().toInt();
     settings_.closeToTray = closing_->currentData().toBool();

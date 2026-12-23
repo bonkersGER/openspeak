@@ -1277,6 +1277,21 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Trennen</translation>
     </message>
     <message>
+        <source>Screen</source>
+        <comment>button</comment>
+        <translation>Bildschirm</translation>
+    </message>
+    <message>
+        <source>Priority</source>
+        <comment>button</comment>
+        <translation>Vorrang</translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <comment>button</comment>
+        <translation>Verbindung</translation>
+    </message>
+    <message>
         <source>Choose the microphone and its volume</source>
         <translation>Mikrofon und seine Lautstärke wählen</translation>
     </message>
@@ -1934,6 +1949,18 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Alles im Fenster. Wirkt, wenn OpenSpeak neu startet.</translation>
     </message>
     <message>
+        <source>Symbols and text</source>
+        <translation>Symbole und Text</translation>
+    </message>
+    <message>
+        <source>Only symbols</source>
+        <translation>Nur Symbole</translation>
+    </message>
+    <message>
+        <source>Those at the bottom of the window. In a narrow window there is only room for the symbols.</source>
+        <translation>Die Knöpfe unten im Fenster. In einem schmalen Fenster ist nur für die Symbole Platz.</translation>
+    </message>
+    <message>
         <source>Look</source>
         <translation>Darstellung</translation>
     </message>
@@ -1948,6 +1975,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Text size</source>
         <translation>Schriftgröße</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <translation>Knöpfe</translation>
     </message>
     <message>
         <source>A new size of everything takes effect when OpenSpeak starts again.</source>

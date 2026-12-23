@@ -109,6 +109,7 @@ private:
     QComboBox* theme_;
     QComboBox* scale_;
     QComboBox* textSize_;
+    QComboBox* buttons_;
     QCheckBox* echo_;
     QCheckBox* noise_;
     QCheckBox* gain_;

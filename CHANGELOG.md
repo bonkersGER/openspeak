@@ -5,6 +5,9 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.39
 
+- **Buttons at the bottom:** All of them look alike now, each with a frame, a symbol and a short text. The new
+  setting “Buttons” under “Look” leaves only the symbols. A narrow window has no room for the texts and always
+  shows the symbols alone.
 - **Installer:** New installations are for all users by default again, in `Program Files`. Windows therefore
   asks for administrator rights when installing and updating. Installing only for you, without these rights,
   is still possible. An OpenSpeak that is already installed stays where it is, and updates as before.
