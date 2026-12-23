@@ -4,3 +4,6 @@
 server/target
 web/node_modules
 web/dist
+# The database and backups of a server that was started from a folder in here.
+**/openspeak.db*
+**/openspeak-*.json

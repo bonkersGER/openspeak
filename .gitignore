@@ -27,10 +27,13 @@
 __pycache__/
 /bots/python/build/
 *.egg-info/
-# The server's database, if it is started from a folder in here.
+# The server's database and its backups, if it is started from a folder in here. They hold all
+# secrets of the server.
 openspeak.db
 openspeak.db-*
 openspeak-before-restore-*.json
+openspeak-auto-*.json
+openspeak-backup-*.json
 
 # Stream Deck plugin; what build.mjs makes
 /streamdeck/node_modules/

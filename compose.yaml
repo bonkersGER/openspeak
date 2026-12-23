@@ -63,6 +63,18 @@ services:
     volumes:
       - data:/data
     #   - ./tls:/tls:ro
+    # The server only writes into /data, and SQLite now and then into /tmp. It runs as an ordinary
+    # user on ports above 1024 and needs no special rights. All of this is for the case that
+    # somebody finds a way to run code of their own in it.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Many times of what it uses with a hundred people, so that a fault in it does not take the
+    # whole machine along. OPENSPEAK_MEMORY_LIMIT in .env changes it, for example to 4g.
+    mem_limit: ${OPENSPEAK_MEMORY_LIMIT:-1g}
+    pids_limit: 1024
 
   prometheus:
     image: prom/prometheus:v3.17.0

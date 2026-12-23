@@ -39,13 +39,28 @@ scrape_configs:
 ```
 
 From other computers, the server only answers over `https`. Its own certificate is signed by no
-authority, so Prometheus must not check it:
+authority, so Prometheus has to be given it. Save it on the server's machine, where nobody can be in
+between:
+
+```sh
+openssl s_client -connect 127.0.0.1:9870 < /dev/null | openssl x509 > openspeak.pem
+```
+
+Copy the file to Prometheus and name it there. The certificate is made out to the name `openspeak`,
+whatever the address of the server is:
 
 ```yaml
     scheme: https
     tls_config:
-      insecure_skip_verify: true
+      ca_file: /etc/prometheus/openspeak.pem
+      server_name: openspeak
 ```
+
+The server renews the certificate after nine years, and a backup from another server brings that
+server's one along. Save it again then, or Prometheus reports the server as down. With a certificate
+of an authority, `scheme: https` alone is enough. `insecure_skip_verify: true` instead of the two
+lines does not check who answers, so anybody between the two can read the token. Use it only if both
+run on the same machine.
 
 With Docker, `compose.yaml` brings Prometheus and Grafana along, ready to use:
 
@@ -63,8 +78,8 @@ without the token, and Grafana would let anyone in with its default login admin/
 only at its first start; change it later in Grafana itself.
 
 Without Docker, the pieces are in [deploy/](../deploy): `prometheus/prometheus.yml` (put the
-token into the file it names), `prometheus/alerts.yml`, and `grafana/openspeak.json` to import
-into any Grafana with a Prometheus data source.
+token into the file it names, and let it check the certificate as above), `prometheus/alerts.yml`,
+and `grafana/openspeak.json` to import into any Grafana with a Prometheus data source.
 
 ## What is measured
 
