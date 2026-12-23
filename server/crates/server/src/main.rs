@@ -67,6 +67,11 @@ struct Args {
     /// Profiles that have used a newer client once are protected without this
     #[arg(long, env = "OPENSPEAK_REFUSE_OLD_LOGINS")]
     refuse_old_logins: bool,
+    /// Nobody joins in the browser, only with OpenSpeak itself. Without this, the "Server" page of
+    /// the web interface turns it on and off. --refuse-old-logins turns it off as well, as browsers
+    /// do not tell a page which server they see
+    #[arg(long, env = "OPENSPEAK_NO_WEB_CLIENT")]
+    no_web_client: bool,
     #[arg(long, env = "OPENSPEAK_NAME", default_value = "OpenSpeak")]
     name: String,
     /// Channel to create; repeat for more. Users arrive in the first one. With a
@@ -251,7 +256,7 @@ async fn first_admin(
     let line = "=".repeat(64);
     println!(
         "\n{line}\n First start: created the account \"{name}\" in the group Admin\n \
-         Password: {secret}\n Log in at {scheme}://{host}:{}/ and change it there.{warning}\n \
+         Password: {secret}\n Log in at {scheme}://{host}:{}/admin/ and change it there.{warning}\n \
          This password is shown only now, but it stays valid, also where a log keeps this.\n \
          A new one: openspeak-server account password {name}\n\
          {line}\n",
@@ -532,6 +537,7 @@ async fn main() -> anyhow::Result<()> {
         tls: tls.clone(),
         public_hosts: args.public_hosts,
         refuse_old_logins: args.refuse_old_logins,
+        web_client: !args.no_web_client,
         hsts: args.hsts,
     };
     if let Some(store) = config.store.clone().filter(|_| args.backup_keep > 0) {

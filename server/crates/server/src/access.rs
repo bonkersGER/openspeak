@@ -35,6 +35,8 @@ pub struct Access {
     /// The hash of the password guests need, if set in the database; empty if they need none.
     /// `--password` otherwise.
     pub server_password: Option<String>,
+    /// Whether people can join in the browser, if set in the database. They can otherwise.
+    pub web_client: Option<bool>,
     /// What the screens of a group's members may use instead, in kbit/s.
     pub group_screen_kbps: BTreeMap<GroupId, u32>,
     /// The pictures of groups, like [`StoredChannel::icon`].

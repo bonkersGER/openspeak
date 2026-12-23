@@ -16,6 +16,8 @@ const de = {
   "also shares screens and webcams, and talks at the press of a key during games.":
     "kann auch Bildschirme und Webcams teilen und in Spielen auf Tastendruck senden.",
 
+  "Manage this server": "Diesen Server verwalten",
+
   // Room
   Leave: "Verlassen",
   Channels: "Channels",

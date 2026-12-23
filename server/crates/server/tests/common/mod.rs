@@ -67,6 +67,7 @@ pub async fn start_server_config(
         tls: None,
         public_hosts: vec![],
         refuse_old_logins: false,
+        web_client: true,
         hsts: false,
         stats_interval: std::time::Duration::from_secs(10),
     };

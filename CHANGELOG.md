@@ -5,6 +5,13 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.37
 
+- **Joining in the browser:** Guests can talk, listen and write without installing anything. They type the
+  address of the server into Edge, Chrome or Firefox, such as `192.0.2.10:9870`, accept the warning
+  about the certificate once and enter a name. Screens, webcams, files, whispering and push-to-talk in a game
+  still need OpenSpeak for Windows. This needs the new server.
+- **For administrators:** The web interface is now only at `/admin/`; the address without it leads guests to
+  the page for joining. Without a password for the server, anyone who reaches it can join that way, as with
+  OpenSpeak itself. The “Server” page turns joining in the browser off, and so does `--no-web-client`.
 - **Settings:** Nothing flashes up any more when the settings open. Two small windows appeared for a moment
   before, and another one when OpenSpeak started.
 

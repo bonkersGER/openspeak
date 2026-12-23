@@ -52,6 +52,16 @@ export function Overview() {
                 <CopyButton text={joinLink(status.fingerprint)} />
               </dd>
             </div>
+            {status.web_client && (
+              <div title={t("Whoever opens this address can talk along without installing anything.")}>
+                <dt>{t("To join in the browser")}</dt>
+                <dd>
+                  {/* On its own: a page opened from here would get a copy of the login otherwise. */}
+                  <a href="/talk/" target="_blank" rel="noopener noreferrer">{`${location.origin}/`}</a>{" "}
+                  <CopyButton text={`${location.origin}/`} />
+                </dd>
+              </div>
+            )}
           </dl>
           <Load />
           <h2>{t("Channels")}</h2>

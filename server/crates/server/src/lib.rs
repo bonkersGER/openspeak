@@ -143,6 +143,10 @@ async fn upgrade(
     {
         return (StatusCode::FORBIDDEN, "not from the pages of another server\n").into_response();
     }
+    // Also for pages that are still open from before.
+    if headers.contains_key(ORIGIN) && server.web_client() != Some(true) {
+        return (StatusCode::FORBIDDEN, web::TURNED_OFF).into_response();
+    }
     let plain = plain(&request);
     let encrypted = !matches!(request.extensions().get(), Some(tls::Encrypted(false)));
     ws.max_message_size(MAX_MESSAGE_BYTES).max_frame_size(MAX_MESSAGE_BYTES).on_upgrade(

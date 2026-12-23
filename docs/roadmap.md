@@ -69,8 +69,9 @@ The order puts technical risk first. Each step should leave something usable.
    Foundation, with VP9 on the processor when that is not possible or somebody watching cannot
    show H.264 (done, not yet tried on real graphics cards). Then: handing pictures to the graphics
    card without copying them through memory.
-8. **Web client**: talking, listening and writing in the browser, without installing
-   anything. Planned before it is built.
+8. **Web client** (built, not yet tried with real microphones): talking, listening and writing in
+   the browser, without installing anything; the server brings the page along. Maybe later: a volume for
+   each person, watching shared screens, phones. See [webclient-plan.md](webclient-plan.md).
 9. **Webcams** (done in 0.1.9, not yet tried with real cameras): showing one's webcam in a
    channel, in two ways.
    - Meeting: the webcams of all who turn theirs on, side by side or one large, as in Teams,

@@ -73,7 +73,15 @@ jobs:
       - name: Build the server
         working-directory: server
         run: cargo build --release --locked
-      - name: Test the web interface in a browser
+      # The voice page is also tried in Firefox, which plays and records nothing without a sound card.
+      # PulseAudio pretends to have one.
+      - name: Get Firefox and something to play sound on
+        working-directory: web
+        run: |
+          npx playwright install --with-deps firefox
+          sudo apt-get install --yes --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+      - name: Test the web pages in browsers
         working-directory: web
         run: npm test
       - name: Test the bot library

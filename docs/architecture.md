@@ -60,6 +60,18 @@ is gone when it closes.
 Whether something is allowed, and which rule decides, is always computed by the server. The page
 does not repeat that logic.
 
+## Web client
+
+The same project has a second page, `web/src/talk`, for joining in the browser. The server embeds it as well
+and serves it under `/talk/`. It shares no code of the administration but the styles and the language, and is
+an ordinary client of the [protocol](protocol.md): the server does not treat it differently, except that it
+can be turned off. The browser keeps a key of its own as the profile, so the server recognizes who comes back.
+
+The microphone goes through an AudioWorklet that measures how loud it is, and a worker that drops the encoded
+packets while nobody speaks (`RTCRtpScriptTransform`). The sound runs 25 ms behind the measurement, so that the
+start of a word is not missing. Turning the track or its encoding off instead would either send silence, which
+counts as speaking, or cut off that start.
+
 ## Media plane
 
 One task reads the single UDP socket and hands the packets to *shards*, one per processor core, which

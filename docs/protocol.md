@@ -30,6 +30,9 @@ and take no `welcome` before it.
 Clients before 0.1.6 that connect without TLS from another computer get only `error` with
 `unsupported_version` and `client` set to `0.1.6`, and the connection closes.
 
+A server on which joining in the browser is turned off answers requests with an `Origin` header, which every
+browser sends, with status 403. Other clients should leave that header out.
+
 1. The server sends `challenge` with `nonce` and `server_id`, and `bound` if clients should say which
    server they see, see [Profiles](#profiles).
 2. The client sends `hello` within 10 seconds. Anything else first is an error.

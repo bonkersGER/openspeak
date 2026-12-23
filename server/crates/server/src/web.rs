@@ -1,10 +1,14 @@
 //! Serves the web interface, which is embedded by `build.rs`.
 
+use std::sync::Arc;
+
 use axum::Router;
-use axum::extract::Path;
+use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
+
+use crate::server::Server;
 
 static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/web.rs"));
 
@@ -14,19 +18,40 @@ static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/web.rs"));
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; \
     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+pub const TURNED_OFF: &str = "Joining in the browser is turned off on this server.\n";
+
+pub fn routes() -> Router<Arc<Server>> {
     Router::new()
-        .route("/", get(|| async { Redirect::temporary("/admin/") }))
+        // Guests type the address of the server, those in charge know where to go.
+        .route(
+            "/",
+            get(|State(server): State<Arc<Server>>| async move {
+                let on = server.web_client() == Some(true);
+                Redirect::temporary(if on { "/talk/" } else { "/admin/" })
+            }),
+        )
         .route("/admin", get(|| async { Redirect::temporary("/admin/") }))
         .route("/admin/", get(|| async { file("index.html") }))
         .route("/admin/{*path}", get(|Path(path): Path<String>| async move { file(&path) }))
-        // The web client, see docs/webclient-plan.md. Nothing leads there yet.
         .route("/talk", get(|| async { Redirect::temporary("/talk/") }))
-        .route("/talk/", get(|| async { file("talk/talk.html") }))
+        .route(
+            "/talk/",
+            get(|State(server): State<Arc<Server>>| async move { talk(&server, "talk.html") }),
+        )
         .route(
             "/talk/{*path}",
-            get(|Path(path): Path<String>| async move { file(&format!("talk/{path}")) }),
+            get(|State(server): State<Arc<Server>>, Path(path): Path<String>| async move {
+                talk(&server, &path)
+            }),
         )
+}
+
+/// The web client.
+fn talk(server: &Server, path: &str) -> Response {
+    if server.web_client() != Some(true) {
+        return (StatusCode::NOT_FOUND, TURNED_OFF).into_response();
+    }
+    file(&format!("talk/{path}"))
 }
 
 fn file(path: &str) -> Response {

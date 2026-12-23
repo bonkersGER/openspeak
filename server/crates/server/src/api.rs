@@ -255,6 +255,7 @@ async fn status(State(server): Shared, _: User) -> Json<Value> {
         "slowest_forward_micros": slowest,
         // For links that let clients trust the certificate the server made for itself.
         "fingerprint": server.tls.as_ref().and_then(|tls| tls.fingerprint()),
+        "web_client": server.web_client() == Some(true),
     }))
 }
 
@@ -271,6 +272,7 @@ async fn server_settings(State(server): Shared, _: User) -> Json<Value> {
         "channel_rate": channel_rate,
         "password": server.has_password(),
         "icon_search": server.icon_search.is_some(),
+        "web_client": server.web_client(),
     }))
 }
 
@@ -284,6 +286,7 @@ struct EditServer {
     channel_rate: Option<Rate>,
     /// Empty for none.
     password: Option<String>,
+    web_client: Option<bool>,
 }
 
 async fn edit_server(
@@ -302,11 +305,12 @@ async fn edit_server(
         edit.message_rate.is_some(),
         edit.channel_rate.is_some(),
         edit.password.is_some(),
+        edit.web_client.is_some(),
     ];
     if fields.into_iter().filter(|&f| f).count() != 1 {
         return Err(invalid(
-            "one of name, max_users, max_screen_kbps, message_rate, channel_rate and password, and only \
-             one",
+            "one of name, max_users, max_screen_kbps, message_rate, channel_rate, password and \
+             web_client, and only one",
         ));
     }
     match edit {
@@ -318,6 +322,12 @@ async fn edit_server(
                 password => Some(password::hash_shared(password).await?),
             };
             user.change(&server, Change::SetServerPassword { hash }).await
+        }
+        EditServer { web_client: Some(enabled), .. } => {
+            if server.web_client().is_none() {
+                return Err(invalid("the web client was turned off when the server started"));
+            }
+            user.change(&server, Change::SetWebClient { enabled }).await
         }
         EditServer { message_rate: Some(rate), .. } => {
             user.change(&server, Change::SetMessageRate { rate }).await

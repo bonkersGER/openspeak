@@ -476,6 +476,9 @@ code.tag {
 .max-users input {
   width: 8rem;
 }
+.max-users input[type="checkbox"] {
+  width: auto;
+}
 .max-users textarea {
   max-width: 40rem;
   resize: vertical;

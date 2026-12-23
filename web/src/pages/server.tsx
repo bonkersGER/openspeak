@@ -251,6 +251,7 @@ export function Server({ me }: { me: Me }) {
               )}
               {may("manage_server") && <Announcement />}
               {may("manage_server") && <ServerPassword />}
+              {may("manage_server") && <WebClient />}
               {may("manage_server") && <FloodLimits />}
               {may("manage_server") && may("manage_permissions") && <Backups />}
             </>
@@ -357,6 +358,35 @@ function ServerPassword() {
         <ErrorNote>{error}</ErrorNote>
       </form>
     </>
+  );
+}
+
+/// Whether people can talk along in the browser.
+function WebClient() {
+  const settings = useData<{ web_client: boolean | null }>("/server");
+  const { busy, error, run } = useAction();
+  const on = settings.data?.web_client;
+  if (on === undefined) return null;
+  if (on === null) return <p className="quiet">{t("Joining in the browser was turned off when the server started.")}</p>;
+  return (
+    <div className="max-users">
+      <label className="check">
+        <input type="checkbox" checked={on} disabled={busy} aria-describedby="web-client-hint"
+          onChange={(e) => {
+            const enabled = e.target.checked;
+            void run(async () => {
+              await call("PATCH", "/server", { web_client: enabled });
+              settings.reload();
+            });
+          }} />
+        {t("People can join in the browser")}
+      </label>
+      <p className="quiet" id="web-client-hint">
+        {on ? t("Whoever opens the address of this server talks along without installing anything. The password for guests counts there as well.")
+          : t("Only OpenSpeak itself gets in. Whoever is connected in the browser stays until they leave.")}
+      </p>
+      <ErrorNote>{error}</ErrorNote>
+    </div>
   );
 }
 

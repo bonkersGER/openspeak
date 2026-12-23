@@ -64,6 +64,10 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
         sqlx::query_scalar("SELECT value FROM setting WHERE name = 'password_hash'")
             .fetch_optional(&mut *db)
             .await?;
+    let web_client: Option<String> =
+        sqlx::query_scalar("SELECT value FROM setting WHERE name = 'web_client'")
+            .fetch_optional(&mut *db)
+            .await?;
     let screen_limits: Vec<(String, String)> =
         sqlx::query_as("SELECT name, value FROM setting WHERE name LIKE 'screen_kbps.%'")
             .fetch_all(&mut *db)
@@ -154,6 +158,7 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
             .collect(),
         server_name,
         server_password,
+        web_client: web_client.map(|v| v == "on"),
         max_users: max_users.and_then(|v| v.parse().ok()),
         max_screen_kbps: max_screen_kbps.and_then(|v| v.parse().ok()),
         group_screen_kbps,
@@ -303,6 +308,9 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
         // Empty rather than missing, which would mean the one of the command line.
         Change::SetServerPassword { hash } => {
             return set(db, "password_hash", hash.clone().unwrap_or_default()).await;
+        }
+        Change::SetWebClient { enabled } => {
+            return set(db, "web_client", if *enabled { "on" } else { "off" }.to_owned()).await;
         }
         Change::SetMessageRate { rate } => {
             return set(db, "flood.messages", rate.to_setting()).await;

@@ -1,8 +1,7 @@
 # Plan: Webclient für OpenSpeak
 
-Stand: 23.12.2026, Version 0.1.36. Ersetzt den Plan vom 20.12.2026. Die Schritte 1 und 2 sind gebaut und
-mit künstlichem Ton geprüft; der Versuch mit echten Mikrofonen steht aus. Schritt 3 ist noch nicht
-angefangen.
+Stand: 23.12.2026, nach Version 0.1.36. Ersetzt den Plan vom 20.12.2026. Alle drei Schritte sind gebaut
+und mit künstlichem Ton geprüft; der Versuch mit echten Mikrofonen steht aus.
 
 ## Ziel
 
@@ -81,10 +80,12 @@ Chrome selbst, Safari, Handys und echte Mikrofone sind noch nicht ausprobiert.
    merkt sich jetzt die ausgehandelte Nummer je Verbindung; für vorhandene Clients ändert sich nichts.
    Dazu beginnen die Nummern der Sitzungen bei 4, weil 1 bis 3 in den Paketen Flüstern, Bildschirmton
    und Priority Speaker bedeuten.
-2. **Seite ausliefern** unter `/talk/` (gebaut). `/` führt ab Schritt 3 dorthin statt nach `/admin/`.
-3. **Schalter** auf der Seite „Server“ der Verwaltung, dazu `--no-web-client`. Ist der Webclient aus,
-   führt `/` wie bisher zur Verwaltung.
-4. **Link in der Übersicht** der Verwaltung, neben dem `openspeak://`-Link.
+2. **Seite ausliefern** unter `/talk/` (gebaut). `/` führt dorthin statt nach `/admin/`.
+3. **Schalter** auf der Seite „Server“ der Verwaltung, dazu `--no-web-client` (gebaut). Ist der Webclient
+   aus, führt `/` wie bisher zur Verwaltung, und auch eine noch offene Seite kommt nicht mehr hinein: Der
+   Server lehnt WebSockets mit der Kopfzeile `Origin` ab, die nur Browser schicken. Wer schon verbunden ist,
+   bleibt es.
+4. **Link in der Übersicht** der Verwaltung, neben dem `openspeak://`-Link (gebaut).
 
 Am Protokoll ändert sich nichts.
 
@@ -149,6 +150,10 @@ Gebaut am 23.12.2026. Was dabei zu wissen ist:
 
 Schalter, Link in der Verwaltung, `/` umstellen, README, Changelog, Browser-Tests in der CI, Update des
 Testservers.
+
+Gebaut am 23.12.2026, das Update des Testservers steht aus. Die Browser-Tests laufen in der CI mit Chrome,
+und einer mit Firefox, weil dort die Nummer des Opus-Formats eine andere ist. Firefox braucht dafür ein
+Wiedergabegerät; auf dem Rechner der CI spielt PulseAudio eines vor.
 
 Für die Tests wichtig: Edge 159 stürzt ab, wenn der Server `127.0.0.1` als Adresse für Sprache nennt.
 Der Testserver muss deshalb eine andere Adresse des Rechners verwenden.

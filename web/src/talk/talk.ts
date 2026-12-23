@@ -1,7 +1,7 @@
 // What goes on at the server, see docs/protocol.md. Only what the page needs: no screens, webcams, files or
 // whispering of one's own.
 
-import { explain, tooOld } from "./explain";
+import { explain, tooOld, unreachable } from "./explain";
 import { sign } from "./identity";
 import { Microphone, type Trouble } from "./microphone";
 import { type Settings, keep, settings } from "./settings";
@@ -137,7 +137,9 @@ export async function join(nickname: string, password: string) {
   } catch (e) {
     console.error(e);
     microphone?.close();
-    show({ phase: "outside", needsPassword, error: tooOld });
+    // The part of the page that listens to the microphone is only fetched now.
+    const missing = e instanceof DOMException && e.name === "AbortError";
+    show({ phase: "outside", needsPassword, error: missing ? unreachable : tooOld });
   }
 }
 
@@ -302,7 +304,7 @@ class Talk {
   /// Tries to get back in, if we were in before.
   private lost() {
     if (this.ended) return;
-    if (!this.room) return this.end(t("The server cannot be reached."));
+    if (!this.room) return this.end(unreachable);
     this.hangUp();
     this.update({ line: "lost", users: [], speaking: new Set(), asking: undefined, notice: undefined });
     const delay = DELAYS_MS[Math.min(this.attempts++, DELAYS_MS.length - 1)];

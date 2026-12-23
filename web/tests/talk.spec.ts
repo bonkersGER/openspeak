@@ -2,11 +2,11 @@
 // built in release mode after the web interface, like admin.spec.ts.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type Browser, type Page, chromium, expect, test } from "@playwright/test";
+import { type Browser, type Page, chromium, expect, firefox, test } from "@playwright/test";
 
 const root = resolve(import.meta.dirname, "../..");
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -91,8 +91,8 @@ test.afterAll(async () => {
 });
 
 /// Somebody with a browser of their own, as far as the server can tell.
-async function visit(permissions = ["microphone"]) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true, permissions, locale: "en-US" });
+async function visit(permissions = ["microphone"], from = browser) {
+  const context = await from.newContext({ ignoreHTTPSErrors: true, permissions, locale: "en-US" });
   // The page keeps its connection to itself, but the test wants to know what goes over it.
   await context.addInitScript(() => {
     const peers: RTCPeerConnection[] = ((window as unknown as { peers: RTCPeerConnection[] }).peers = []);
@@ -124,8 +124,8 @@ async function visit(permissions = ["microphone"]) {
   return page;
 }
 
-async function enter(name: string, permissions?: string[]) {
-  const page = await visit(permissions);
+async function enter(name: string, permissions?: string[], from?: Browser) {
+  const page = await visit(permissions, from);
   await page.getByLabel("Your name").fill(name);
   await page.getByRole("button", { name: "Join" }).click();
   await page.getByLabel("Server password").fill("party");
@@ -199,6 +199,29 @@ test("people talk in the browser", async () => {
   await expect(ben.getByLabel("Your name")).toHaveValue("Ben");
   await expect(channels(anna).getByText("Ben")).toHaveCount(0);
   await Promise.all([anna.context().close(), ben.context().close()]);
+});
+
+test("Firefox talks with the others", async () => {
+  test.skip(!process.env.CI && !existsSync(firefox.executablePath()),
+    "needs Firefox: npx playwright install firefox");
+  // Its microphone hears a tone that never ends. It needs something to play sound on, as it starts
+  // no sound at all otherwise.
+  const fox = await firefox.launch({ channel: undefined, firefoxUserPrefs: {
+    "media.navigator.streams.fake": true, "media.navigator.permission.disabled": true, "media.volume_scale": "0.0",
+  } });
+  const [anna, ben] = await Promise.all([enter("Anna"), enter("Ben", [], fox)]);
+  await expect(ben.getByText("Your browser has not started the sound")).toHaveCount(0);
+  await expect(person(ben, "Ben")).toContainText("speaking");
+  await expect(person(anna, "Ben")).toContainText("speaking");
+  await expect(person(ben, "Anna")).toContainText("speaking");
+  for (const page of [anna, ben])
+    await expect.poll(async () => (await traffic(page)).heard).toBeGreaterThan(0.001);
+  await ben.getByRole("button", { name: "Mute microphone" }).click();
+  await expect(person(anna, "Ben")).not.toContainText("speaking");
+  const muted = await traffic(ben);
+  await ben.waitForTimeout(800);
+  expect((await traffic(ben)).sent - muted.sent).toBeLessThanOrEqual(2);
+  await Promise.all([anna.context().close(), fox.close()]);
 });
 
 test("whoever comes back is the same person", async () => {

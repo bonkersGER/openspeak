@@ -130,8 +130,11 @@ pub struct Config {
     pub tls: Option<Arc<crate::tls::Tls>>,
     /// Names clients reach the server by with a certificate of an authority, wherever that is.
     pub public_hosts: Vec<String>,
-    /// Refuses profiles that do not prove which server they see: clients from before 0.1.31.
+    /// Refuses profiles that do not prove which server they see: clients from before 0.1.31, and
+    /// browsers, which do not tell a page.
     pub refuse_old_logins: bool,
+    /// Whether people may join in the browser. Can then still be turned off in the web interface.
+    pub web_client: bool,
     /// Tells browsers to only use https. Only with a certificate that the server did not make.
     pub hsts: bool,
 }
@@ -155,6 +158,7 @@ pub struct Server {
     pub tls: Option<Arc<crate::tls::Tls>>,
     public_hosts: Vec<String>,
     refuse_old_logins: bool,
+    web_client: bool,
     pub counters: Counters,
     pub history: History,
     pub machine: crate::machine::Machine,
@@ -260,6 +264,7 @@ impl Server {
             tls: config.tls,
             public_hosts: config.public_hosts.iter().map(|h| h.trim().to_lowercase()).collect(),
             refuse_old_logins: config.refuse_old_logins,
+            web_client: config.web_client && !config.refuse_old_logins,
             counters: Counters::default(),
             history: History::new(config.stats_interval),
             machine: crate::machine::Machine::new(),
@@ -387,6 +392,12 @@ impl Server {
         // Whoever holds a certificate of an authority for the name is this server as well.
         self.tls.as_ref().is_some_and(|tls| tls.shows(&seen.key))
             || self.public_hosts.contains(&seen.host)
+    }
+
+    /// Whether people can join in the browser. `None` if the server was started without that, so that
+    /// nobody can turn it on.
+    pub fn web_client(&self) -> Option<bool> {
+        self.web_client.then(|| self.hub.with_access(|a| a.web_client.unwrap_or(true)))
     }
 
     /// Whether a profile has to prove which server it sees. Whoever did it once can do it always,

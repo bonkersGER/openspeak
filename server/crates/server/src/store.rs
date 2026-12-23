@@ -413,6 +413,10 @@ pub enum Change {
         #[serde(rename = "enabled", serialize_with = "is_set")]
         hash: Option<String>,
     },
+    /// Whether people can join in the browser.
+    SetWebClient {
+        enabled: bool,
+    },
     /// Only for the audit log, without the text: somebody wrote to everybody.
     Announce {},
     /// Against flooding, see `Rate`.
@@ -1313,6 +1317,7 @@ pub(crate) fn allowed(actor: Actor, change: &Change, access: &Access) -> bool {
         }
         Change::SetServerName { .. }
         | Change::SetServerPassword { .. }
+        | Change::SetWebClient { .. }
         | Change::Announce { .. }
         | Change::SetMessageRate { .. }
         | Change::SetChannelRate { .. }
@@ -1346,6 +1351,7 @@ fn target(change: &Change, access: &Access) -> String {
         Change::SetServerName { .. } => access.server_name.clone().unwrap_or_default(),
         Change::SetMaxUsers { .. }
         | Change::SetServerPassword { .. }
+        | Change::SetWebClient { .. }
         | Change::Announce { .. }
         | Change::SetMaxScreenKbps { .. }
         | Change::SetMessageRate { .. }

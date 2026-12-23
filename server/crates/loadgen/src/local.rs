@@ -38,6 +38,7 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     tls: None,
                     public_hosts: vec![],
                     refuse_old_logins: false,
+                    web_client: true,
                     hsts: false,
                     stats_interval: Duration::from_secs(10),
                 };

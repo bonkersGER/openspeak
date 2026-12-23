@@ -71,7 +71,7 @@ async function picture(page: Page, name: string) {
 }
 
 async function login(page: Page, name: string, secret = password) {
-  await page.goto(address);
+  await page.goto(`${address}admin/`);
   await page.getByLabel("Account").fill(name);
   await page.getByLabel("Password").fill(secret);
   await page.getByRole("button", { name: "Log in" }).click();
@@ -466,7 +466,7 @@ test("the overview shows who is there", async ({ page }) => {
   await expect(page.getByText("0 of 64")).toBeVisible();
   // The link to invite others with one click.
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button", { name: "Copy" }).click();
+  await page.getByRole("button", { name: "Copy" }).first().click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText()))
     .toBe(await page.getByRole("link", { name: /^openspeak:/ }).getAttribute("href"));
@@ -507,6 +507,42 @@ test("the overview shows who is there", async ({ page }) => {
   await known.getByRole("button", { name: "Hand over" }).click();
   await expect(page.getByRole("dialog")).toContainText("No other profile is there yet.");
   await picture(page, "2-profile");
+});
+
+test("guests join in the browser until that is turned off", async ({ page }) => {
+  await login(page, "Chef");
+  const link = page.getByRole("link", { name: address, exact: true });
+  const [guest] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+  await expect(guest.getByLabel("Your name")).toBeVisible();
+  // Whoever talks along must not find the login of the administrator.
+  expect(await guest.evaluate(() => [sessionStorage.length, window.opener])).toEqual([0, null]);
+  await guest.goto(address);
+  await expect(guest).toHaveURL(`${address}talk/`);
+
+  await open(page, "Server");
+  const choice = page.getByRole("checkbox", { name: "People can join in the browser" });
+  await expect(choice).toBeChecked();
+  await choice.click();
+  await expect(page.getByText("Only OpenSpeak itself gets in.")).toBeVisible();
+  await expect(choice).not.toBeChecked();
+  // A page that is still open gets nowhere either.
+  await guest.getByLabel("Your name").fill("Gerda");
+  await guest.getByRole("button", { name: "Join" }).click();
+  await expect(guest.getByRole("alert")).toHaveText("The server cannot be reached.");
+  await guest.goto(address);
+  await expect(guest).toHaveURL(`${address}admin/`);
+  await open(page, "Overview");
+  await expect(page.getByRole("link", { name: /^openspeak:/ })).toBeVisible();
+  await expect(link).toHaveCount(0);
+
+  await open(page, "Server");
+  await choice.click();
+  await expect(choice).toBeChecked();
+  await guest.goto(address);
+  await expect(guest.getByLabel("Your name")).toBeVisible();
+  await open(page, "Audit log");
+  await expect(page.getByRole("row", { name: /Joining in the browser turned off/ })).toBeVisible();
+  await guest.close();
 });
 
 test("the server page shows who is where, and moderates them", async ({ page }) => {
@@ -971,7 +1007,7 @@ test("the server protects the page", async ({ request }) => {
 test.describe("in German, on a phone, in the dark", () => {
   test.use({ locale: "de-DE", colorScheme: "dark", viewport: { width: 390, height: 800 } });
   test("everything fits", async ({ page }) => {
-    await page.goto(address);
+    await page.goto(`${address}admin/`);
     await page.getByLabel("Konto").fill("Chef");
     await page.getByLabel("Passwort").fill(password);
     await page.getByRole("button", { name: "Anmelden" }).click();

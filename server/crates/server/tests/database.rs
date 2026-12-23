@@ -92,6 +92,7 @@ both!(
     the_server_gets_a_name_of_its_own,
     flooding_is_limited,
     the_server_password_is_changed_in_the_web_interface,
+    joining_in_the_browser_can_be_turned_off,
     announcements_reach_everybody,
     a_backup_moves_to_the_other_database,
     broken_backups_change_nothing,
@@ -2732,6 +2733,75 @@ async fn flooding_is_limited(kind: Kind) {
     let settings = api.get("/server").await;
     assert_eq!(settings["message_rate"]["count"], 0);
     assert_eq!(settings["channel_rate"], json!({ "count": 2, "seconds": 60 }));
+}
+
+/// The first lines of an answer, also of one that goes on afterwards.
+async fn head(server: SocketAddr, path: &str, headers: &str) -> String {
+    let mut tcp = TcpStream::connect(server).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: test\r\n{headers}\r\n");
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut head = String::new();
+    while !head.contains("\r\n\r\n") {
+        head.push(tcp.read_u8().await.expect("an answer").into());
+    }
+    head.to_lowercase()
+}
+
+async fn joining_in_the_browser_can_be_turned_off(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    account(&store, "Mod", Some("Moderator")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+
+    // What the address of the server leads to, and whether browsers and programs get in.
+    let look = async |server| {
+        const UPGRADE: &str = "Connection: Upgrade\r\nUpgrade: websocket\r\n\
+            Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+        let start = head(server, "/", "").await;
+        let start = start.split("location: ").nth(1).unwrap().lines().next().unwrap().to_owned();
+        let browser = head(server, "/ws", &format!("{UPGRADE}Origin: http://test\r\n")).await;
+        let program = head(server, "/ws", UPGRADE).await;
+        assert!(program.starts_with("http/1.1 101"), "{program}");
+        (start, browser.starts_with("http/1.1 101"))
+    };
+    let on = ("/talk/".to_owned(), true);
+    let off = ("/admin/".to_owned(), false);
+    assert_eq!(api.get("/server").await["web_client"], true);
+    assert_eq!(look(server).await, on);
+
+    let moderator = Api::login(server, "Mod").await;
+    let change = |enabled: bool| json!({ "web_client": enabled });
+    assert_eq!(moderator.err("PATCH", "/server", change(false)).await, "permission_denied");
+    api.ok("PATCH", "/server", change(false)).await;
+    assert_eq!(api.get("/server").await["web_client"], false);
+    assert_eq!(api.get("/status").await["web_client"], false);
+    assert_eq!(look(server).await, off);
+    assert!(head(server, "/talk/", "").await.starts_with("http/1.1 404"));
+    let log = api.get("/audit").await;
+    assert_eq!(log[0]["action"], "set_web_client", "{log}");
+
+    // It stays so after a restart.
+    let again = start_server_with(None, Some(db.open().await)).await;
+    assert_eq!(look(again).await, off);
+    api.ok("PATCH", "/server", change(true)).await;
+    assert_eq!(look(server).await, on);
+
+    // Whoever starts the server has the last word. Browsers cannot say which server they see.
+    for refuse_old_logins in [false, true] {
+        let store = Some(db.open().await);
+        let server = start_server_config(None, store, |c| {
+            c.web_client = refuse_old_logins;
+            c.refuse_old_logins = refuse_old_logins;
+        })
+        .await;
+        let api = Api::login(server, "Admin").await;
+        assert_eq!(api.get("/server").await["web_client"], Value::Null);
+        assert_eq!(api.err("PATCH", "/server", change(true)).await, "invalid_request");
+        assert_eq!(look(server).await, off);
+    }
+    db.drop().await;
 }
 
 async fn the_server_password_is_changed_in_the_web_interface(kind: Kind) {

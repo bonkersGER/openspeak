@@ -398,6 +398,20 @@ const de = {
   "Most people at once": "Höchstens gleichzeitig",
   "Name of the server": "Name des Servers",
   "Announcement to everybody": "Durchsage an alle",
+  "Joining in the browser turned on": "Beitreten im Browser eingeschaltet",
+  "Joining in the browser turned off": "Beitreten im Browser ausgeschaltet",
+  "Joining in the browser was turned off when the server started.":
+    "Das Beitreten im Browser wurde beim Start des Servers ausgeschaltet.",
+  "the web client was turned off when the server started":
+    "Das Beitreten im Browser wurde beim Start des Servers ausgeschaltet",
+  "People can join in the browser": "Man kann im Browser beitreten",
+  "Whoever opens the address of this server talks along without installing anything. The password for guests counts there as well.":
+    "Wer die Adresse dieses Servers öffnet, spricht mit, ohne etwas zu installieren. Das Passwort für Gäste gilt auch dort.",
+  "Only OpenSpeak itself gets in. Whoever is connected in the browser stays until they leave.":
+    "Nur mit OpenSpeak selbst kommt man herein. Wer im Browser verbunden ist, bleibt, bis er geht.",
+  "To join in the browser": "Zum Beitreten im Browser",
+  "Whoever opens this address can talk along without installing anything.":
+    "Wer diese Adresse öffnet, kann mitsprechen, ohne etwas zu installieren.",
   Send: "Senden",
   "Everybody who is connected sees it, whatever channel they are in.":
     "Alle Verbundenen sehen sie, egal in welchem Channel sie sind.",

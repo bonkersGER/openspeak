@@ -46,6 +46,7 @@ function title({ action, details }: AuditEntry): string {
     move: "Moved to another channel",
     set_server_name: "Server renamed",
     set_server_password: details.enabled ? "Server password changed" : "Server password removed",
+    set_web_client: details.enabled ? "Joining in the browser turned on" : "Joining in the browser turned off",
     announce: "Announcement to everybody",
     set_message_rate: "Flood limit for messages changed",
     set_channel_rate: "Flood limit for channel changes changed",

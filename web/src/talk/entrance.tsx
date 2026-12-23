@@ -42,6 +42,7 @@ export function Entrance({ state }: { state: Exclude<State, { phase: "inside" }>
         <a href={WINDOWS} target="_blank" rel="noopener noreferrer">{t("OpenSpeak for Windows")}</a>{" "}
         {t("also shares screens and webcams, and talks at the press of a key during games.")}
       </p>
+      <p className="hint"><a href="/admin/">{t("Manage this server")}</a></p>
     </main>
   );
 }

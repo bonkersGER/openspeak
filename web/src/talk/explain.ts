@@ -4,6 +4,7 @@
 import { t } from "./texts";
 
 export const tooOld = t("This browser is too old to join. Use a newer one, or OpenSpeak for Windows.");
+export const unreachable = t("The server cannot be reached.");
 
 /// `message` is what the server says itself: in English, or the reason somebody gave.
 export function explain(code: string, message: string): string {

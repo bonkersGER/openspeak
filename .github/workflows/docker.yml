@@ -44,6 +44,9 @@ jobs:
           docker compose up --detach --build
           curl --insecure --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors https://127.0.0.1:9870/healthz
           curl --insecure --fail --silent --show-error https://127.0.0.1:9870/admin/ | grep --quiet '<title>'
+          # The address alone leads to the page for joining in the browser.
+          test "$(curl --insecure --location --silent --output /dev/null --write-out '%{url_effective} %{http_code}' \
+              https://127.0.0.1:9870/)" = 'https://127.0.0.1:9870/talk/ 200'
           # From outside the container only encrypted: browsers that type http go on to https.
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:9870/admin/)" = 308
           # The password of the first account, shown in the log at the first start.

@@ -22,13 +22,14 @@ with screen sharing, webcams, files and bots
 </div>
 
 > **Status: early development.** Voice, screens, webcams, files and administration work, with a
-> desktop client for Windows. The Linux client is on hold, and a web client is planned.
+> desktop client for Windows. Others can talk along in the browser. The Linux client is on hold.
 
 ## Features
 
 | Feature | What it does |
 |---|---|
 | 🎙️ **Voice** | Opus over WebRTC, echo cancellation, noise suppression, automatic volume, voice activation or push-to-talk, a volume for each person |
+| 🌐 **In&nbsp;the&nbsp;browser** | Guests talk, listen and write without installing anything |
 | 🤫 **Whispering** | To chosen people or channels while a key is held, without your own channel hearing it |
 | 🖥️ **Screen&nbsp;sharing** | Screens or single windows with their sound, up to 1440p at 60 frames per second |
 | 📷 **Webcams** | As a meeting, or over a shared screen |
@@ -59,6 +60,13 @@ games, and in VP9 on the processor otherwise.
 Whoever speaks is shown large, the others below. A click keeps somebody large.
 
 <img src="docs/images/webcams.png" alt="The webcam window: one person large, three others small below">
+
+### Join in the browser
+
+For a LAN party, or anyone who only drops in: type the address of the server into the browser, enter a
+name and talk. [What works there](#join-without-installing-anything) and what does not.
+
+<img src="docs/images/web-join.png" alt="The web client: channels and the people in them on the left, the chat of the channel on the right">
 
 ### Make it yours
 
@@ -116,6 +124,19 @@ administrator rights. The installer is not signed yet, so Windows warns about an
 
 Then enter the address of a server, or click on its `openspeak://` link.
 
+### Join without installing anything
+
+1. Type the address of the server with its port into the browser, such as `192.0.2.10:9870`.
+2. Unless the server has a certificate of an authority, the browser warns that the connection is not
+   private: the server made its certificate itself. Choose "Advanced" and go on to the page.
+3. Enter your name, join, and allow the microphone. Without one you can still listen and write.
+
+This is made for Edge, Chrome and Firefox on a computer. Other browsers and phones may work, but have not
+been tried. The page lets you talk, change the channel, also with a password, and write to the channel or to
+one person. Screens, webcams, files, whispering and moderation need OpenSpeak for Windows. So does push-to-talk
+in a game: a browser only notices keys while its page is in front. The page therefore sends whenever you
+speak; the settings decide how loud that has to be.
+
 ### Control it with a Stream Deck
 
 <img src="docs/images/streamdeck-keys-en.svg" width="600" alt="The keys for microphone, headphones, camera, sharing a window and changing it, in each state">
@@ -145,8 +166,9 @@ without the `v`, such as `0.1.36`. There is also `latest`, but then the server c
 happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
 start it with the new version: everything the server keeps is in the volume.
 
-The web interface is then at `https://<address>:9870/`; the browser warns once about the certificate
-the server made for itself. Its overview shows the link to send to others. Anyone who reaches the
+The web interface is then at `https://<address>:9870/admin/`; the browser warns once about the certificate
+the server made for itself. Its overview shows the links to send to others: one for OpenSpeak, and
+`https://<address>:9870/` to [join in the browser](#join-without-installing-anything). Anyone who reaches the
 server can join as a guest, unless you [set a password](#server-options). Log in as `admin` and
 change the password from the log: it stays valid until then, and Docker keeps the log.
 
@@ -200,6 +222,10 @@ history. It can be changed in the web interface, too; from then on only that one
   while people are connected; `--max-screen-kbps` sets it at the first start, or without a
   database, and 0 turns screen sharing off. With a database, groups and single people can get
   a limit of their own on the "Groups" and "Accounts" pages.
+- Guests can join in the browser at the address of the server itself. The "Server" page of the web
+  interface turns that off and on. `--no-web-client` turns it off for good, and so does
+  `--refuse-old-logins`, as a page cannot tell which server it sees. The address then leads to the web
+  interface. Whoever joins in the browser needs the password of the server like everybody else.
 - People who are away are moved to the channel called AFK. `--afk-channel` chooses another one,
   and `--afk-channel ""` none. With a database it is chosen in the web interface instead.
 - Whoever looks for the icon of a channel or group in the web interface can search for pictures.
@@ -229,7 +255,7 @@ account `admin` and a random password, which it shows once, in the console:
 ================================================================
  First start: created the account "admin" in the group Admin
  Password: dGkJ5-R2fXM-WPbjw-Qqmnn
- Log in at https://127.0.0.1:9870/ and change it there.
+ Log in at https://127.0.0.1:9870/admin/ and change it there.
  The browser warns once about the certificate the server made for itself.
  This password is shown only now, but it stays valid, also where a log keeps this.
  A new one: openspeak-server account password admin

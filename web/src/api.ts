@@ -161,6 +161,8 @@ export interface Status {
   slowest_forward_micros: number;
   /// Of the certificate the server made for itself; none for others or without encryption.
   fingerprint?: string | null;
+  /// Whether people can join in the browser.
+  web_client: boolean;
   channels: {
     id: number;
     name: string;
