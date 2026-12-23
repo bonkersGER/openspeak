@@ -5,6 +5,11 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.39
 
+Buttons that look alike, with or without texts, and an installer that is for all users by default. Old and
+new versions still work together, and servers that run 0.1.37 or newer need no update. If your OpenSpeak says
+“TLS initialization failed” when it looks for updates, please download the installer from the release page
+once and start it, as described under 0.1.35.
+
 - **Buttons at the bottom:** All of them look alike now, each with a frame, a symbol and a short text. The new
   setting “Buttons” under “Look” leaves only the symbols. A narrow window has no room for the texts and always
   shows the symbols alone.

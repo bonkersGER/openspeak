@@ -39,6 +39,7 @@ The order puts technical risk first. Each step should leave something usable.
    - the keys of the Stream Deck share only the window in front (done, 0.1.36)
    - nothing flashes up when the settings open (done, 0.1.37)
    - windows that open without a white flash, keys of the Stream Deck that answer in color (done, 0.1.38)
+   - buttons at the bottom that look alike, with texts or only symbols (done, 0.1.39)
    - screen sharing with people in the same channel (done)
    - AFK detection: shown to others, moves to an AFK channel and back (done)
    - file transfer directly between clients, with the server as encrypted relay (done)

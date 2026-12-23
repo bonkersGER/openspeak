@@ -70,10 +70,11 @@ name and talk. [What works there](#join-without-installing-anything) and what do
 
 ### Make it yours
 
-Four color themes, or the colors of your system, light and dark. English and German, and a size of
-your choice for the window and its text.
+Four color themes, or the colors of your system, light and dark. The buttons at the bottom show symbols
+with text or, as in the last picture, only symbols. English and German, and a size of your choice for the
+window and its text.
 
-<img src="docs/images/themes.png" alt="The client in black, dark teal, light teal and the colors of the system">
+<img src="docs/images/themes.png" alt="The client in black, dark teal, light teal and the colors of the system, there with only symbols on the buttons">
 
 And also:
 
@@ -163,7 +164,7 @@ docker logs openspeak   # shows the password of the account "admin"
 ```
 
 `<version>` is that of the [latest release](https://github.com/bonkersGER/openspeak/releases/latest)
-without the `v`, such as `0.1.38`. There is also `latest`, but then the server changes whenever Docker
+without the `v`, such as `0.1.39`. There is also `latest`, but then the server changes whenever Docker
 happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
 start it with the new version: everything the server keeps is in the volume.
 
