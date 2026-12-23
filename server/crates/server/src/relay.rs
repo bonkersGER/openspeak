@@ -38,6 +38,9 @@ const CREDENTIALS_SPARE: Duration = Duration::from_secs(5 * 60 * 60);
 const MAX_RELAYS: usize = 24;
 /// How often it is looked up which relays there really are.
 const CHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// Relays of somebody who has left end after this long. Clients whose line broke are back within
+/// a minute and keep their transfers until then; those who leave on purpose end them at once.
+const AFTER_LEAVING: Duration = Duration::from_secs(10 * 60);
 
 /// Whom a relay belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,7 +66,7 @@ impl Relay {
         advertised: SocketAddr,
         ports: Option<RangeInclusive<u16>>,
     ) -> anyhow::Result<Self> {
-        let credentials = Arc::new(Credentials::new()?);
+        let credentials = Arc::new(Credentials::new(ports.as_ref().map_or(0, |p| p.len()))?);
         let (closed, closing) = mpsc::channel(64);
         let relaying = ports.is_some();
         let relayed = Arc::new(AtomicU64::new(0));
@@ -76,7 +79,7 @@ impl Relay {
         };
         let server = Server::new(ServerConfig {
             conn_configs: vec![ConnConfig {
-                conn: Arc::new(Steady::new(socket)),
+                conn: Arc::new(Steady::new(socket, credentials.clone())),
                 relay_addr_generator: Box::new(generator),
             }],
             realm: "openspeak".into(),
@@ -102,11 +105,18 @@ impl Relay {
         vec![IceServer { address: self.address.to_string(), username, credential }]
     }
 
-    /// Somebody has left: no new relays, but those there are go on, as clients keep their
-    /// transfers while they connect again.
+    /// Somebody has left: no new relays, but those there are go on for [`AFTER_LEAVING`], as
+    /// clients keep their transfers while they connect again.
     pub fn ended(&self, holder: Holder) {
         if let Some(held) = self.credentials.lock().get_mut(&holder) {
-            held.ended = true;
+            held.ended.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Somebody is here, maybe again.
+    pub fn returned(&self, holder: Holder) {
+        if let Some(held) = self.credentials.lock().get_mut(&holder) {
+            held.ended = None;
         }
     }
 
@@ -126,6 +136,8 @@ impl Relay {
 struct Credentials {
     key: hmac::Key,
     holders: Mutex<HashMap<Holder, Held>>,
+    /// Relays there can be at a time.
+    most: usize,
 }
 
 #[derive(Default)]
@@ -134,7 +146,8 @@ struct Held {
     usernames: Vec<(String, u64)>,
     /// Addresses that have a relay, or asked for one at that time.
     sources: HashMap<SocketAddr, Instant>,
-    ended: bool,
+    /// Since when they are gone, if they are.
+    ended: Option<Instant>,
 }
 
 fn now() -> u64 {
@@ -142,11 +155,11 @@ fn now() -> u64 {
 }
 
 impl Credentials {
-    fn new() -> anyhow::Result<Self> {
+    fn new(most: usize) -> anyhow::Result<Self> {
         let mut secret = [0; 32];
         getrandom::fill(&mut secret)?;
         let key = hmac::Key::new(hmac::HMAC_SHA256, &secret);
-        Ok(Self { key, holders: Mutex::default() })
+        Ok(Self { key, holders: Mutex::default(), most })
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<Holder, Held>> {
@@ -161,7 +174,7 @@ impl Credentials {
     fn issue(&self, holder: Holder) -> (String, String) {
         let mut holders = self.lock();
         let held = holders.entry(holder).or_default();
-        held.ended = false;
+        held.ended = None;
         let now = now();
         held.usernames.retain(|(_, until)| *until > now);
         let username = match held.usernames.last() {
@@ -184,16 +197,35 @@ impl Credentials {
     fn allow(&self, username: &str, source: SocketAddr) -> bool {
         let now = now();
         let mut holders = self.lock();
+        let crowded = self.crowded(&holders, source.ip());
         let held = holders
             .values_mut()
             .find(|h| h.usernames.iter().any(|(name, until)| name == username && *until > now));
         let Some(held) = held else { return false };
         let known = held.sources.contains_key(&source);
-        if !known && (held.ended || held.sources.len() >= MAX_RELAYS) {
+        if !known && (held.ended.is_some() || held.sources.len() >= MAX_RELAYS || crowded) {
             return false;
         }
         held.sources.insert(source, Instant::now());
         true
+    }
+
+    /// Whether only the last quarter of the relays is left and this address already has many, so
+    /// that one computer with several profiles cannot take them all. Not a limit for every
+    /// address, as for the places on the server. This computer is not limited.
+    fn crowded(&self, holders: &HashMap<Holder, Held>, ip: IpAddr) -> bool {
+        let used: usize = holders.values().map(|h| h.sources.len()).sum();
+        if used < self.most - self.most / 4 || ip.to_canonical().is_loopback() {
+            return false;
+        }
+        let address = ip_key(ip);
+        let sources = holders.values().flat_map(|h| h.sources.keys());
+        sources.filter(|s| ip_key(s.ip()) == address).count() >= MAX_RELAYS.min(self.most / 4)
+    }
+
+    /// Whether there is a relay for this address and port, or about to be.
+    fn relays(&self, source: SocketAddr) -> bool {
+        self.lock().values().any(|h| h.sources.contains_key(&source))
     }
 
     fn closed(&self, relay: &AllocationInfo) {
@@ -204,21 +236,28 @@ impl Credentials {
         }
     }
 
-    /// Forgets addresses that did not get a relay, and people who have none and are gone.
-    /// Returns the names of relays that belong to nobody any more.
-    fn compare(&self, relays: &[(String, SocketAddr)]) -> Vec<String> {
+    /// Forgets addresses that did not get a relay, and people who have none and are gone, or have
+    /// been gone for long. Returns the names of relays that belong to nobody any more.
+    fn compare(&self, relays: &[(String, SocketAddr)], at: Instant) -> Vec<String> {
         let now = now();
         let mut holders = self.lock();
         for held in holders.values_mut() {
             held.sources.retain(|source, since| {
-                since.elapsed() < CHECK_INTERVAL || relays.iter().any(|(_, s)| s == source)
+                at.saturating_duration_since(*since) < CHECK_INTERVAL
+                    || relays.iter().any(|(_, s)| s == source)
             });
             held.usernames.retain(|(name, until)| {
                 // Running transfers may outlive the time in which new ones can start.
                 *until > now || relays.iter().any(|(used, _)| used == name)
             });
         }
-        holders.retain(|_, h| !h.sources.is_empty() || !h.ended && !h.usernames.is_empty());
+        holders.retain(|holder, h| {
+            // Without a database nobody can be told to be back, so those relays go on.
+            let long_gone = matches!(holder, Holder::Account(_))
+                && h.ended
+                    .is_some_and(|since| at.saturating_duration_since(since) >= AFTER_LEAVING);
+            !long_gone && (!h.sources.is_empty() || h.ended.is_none() && !h.usernames.is_empty())
+        });
         let known =
             |name: &String| holders.values().any(|h| h.usernames.iter().any(|(n, _)| n == name));
         relays.iter().map(|(name, _)| name).filter(|name| !known(name)).cloned().collect()
@@ -269,7 +308,7 @@ async fn watch(
                     let Ok(relays) = server.get_allocations_info(None).await else { return };
                     let relays: Vec<_> =
                         relays.into_values().map(|r| (r.username, r.five_tuple.src_addr)).collect();
-                    for username in credentials.compare(&relays) {
+                    for username in credentials.compare(&relays, Instant::now()) {
                         let _ = server.delete_allocations_by_username(username).await;
                     }
                 });
@@ -329,6 +368,12 @@ impl RelayAddressGenerator for Ports {
 /// than itself, wherever it claims to come from. Enough for many transfers behind one router; what
 /// a relay passes on is no request.
 const REQUEST_RATE: Rate = Rate { count: 1000, seconds: 100 };
+/// And of all addresses together, as somebody may have, or make up, any number of them: `turn`
+/// looks through all that is left behind for the next request, on the same task that relays files.
+/// Those who have a relay do not count, so that running transfers go on.
+const ALL_REQUESTS: Rate = Rate { count: 3000, seconds: 100 };
+/// The log says at most this often that those are used up.
+const WARN_EVERY: Duration = Duration::from_secs(60);
 
 /// Whether a datagram asks for something: a STUN message (RFC 8489, 5) of the class "request".
 fn request(datagram: &[u8]) -> bool {
@@ -357,11 +402,16 @@ struct Steady {
     socket: UdpSocket,
     /// When the requests of each address are paid off, see [`REQUEST_RATE`].
     paid: Mutex<HashMap<String, Instant>>,
+    /// The same for all together, see [`ALL_REQUESTS`].
+    all_paid: Mutex<Instant>,
+    warned: Mutex<Option<Instant>>,
+    credentials: Arc<Credentials>,
 }
 
 impl Steady {
-    fn new(socket: UdpSocket) -> Self {
-        Self { socket, paid: Mutex::default() }
+    fn new(socket: UdpSocket, credentials: Arc<Credentials>) -> Self {
+        let all_paid = Mutex::new(Instant::now());
+        Self { socket, paid: Mutex::default(), all_paid, warned: Mutex::default(), credentials }
     }
 
     fn allow(&self, source: SocketAddr) -> bool {
@@ -374,7 +424,26 @@ impl Steady {
                 return false;
             }
         }
-        allow(paid.entry(ip_key(source.ip())).or_insert(now), REQUEST_RATE)
+        // Only what is answered counts, so one address cannot use up what is for all.
+        let mut until = paid.get(&ip_key(source.ip())).copied().unwrap_or(now);
+        let allowed = allow(&mut until, REQUEST_RATE)
+            && (self.credentials.relays(source) || self.allow_all());
+        if allowed {
+            paid.insert(ip_key(source.ip()), until);
+        }
+        allowed
+    }
+
+    fn allow_all(&self) -> bool {
+        if allow(&mut self.all_paid.lock().unwrap_or_else(PoisonError::into_inner), ALL_REQUESTS) {
+            return true;
+        }
+        let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+        if warned.is_none_or(|at| at.elapsed() >= WARN_EVERY) {
+            *warned = Some(Instant::now());
+            tracing::warn!("too many requests at the port for files, new transfers may fail");
+        }
+        false
     }
 
     async fn next(&self, buf: &mut [u8]) -> (usize, SocketAddr) {
@@ -520,10 +589,22 @@ mod tests {
 
     #[tokio::test]
     async fn requests_are_limited() {
-        let steady = Steady::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap());
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let credentials = Arc::new(Credentials::new(100).unwrap());
+        let steady = Steady::new(socket, credentials.clone());
         assert!((0..1000).all(|port| steady.allow(source(port))));
         assert!(!steady.allow(source(1)), "all ports of an address count together");
         assert!(steady.allow("192.0.2.1:1".parse().unwrap()));
+
+        // All together as well, but whoever has a relay keeps it.
+        let (anna, _) = credentials.issue(Holder::Account(1));
+        let relay = "192.0.2.1:2".parse().unwrap();
+        assert!(credentials.allow(&anna, relay));
+        let from = |i: u16| SocketAddr::new(Ipv4Addr::from(0xc633_6400 + u32::from(i)).into(), 1);
+        let answered = (0..5000).filter(|i| steady.allow(from(*i))).count();
+        assert!((1999..2200).contains(&answered), "{answered}");
+        assert!((0..500).all(|_| steady.allow(relay)));
+
         // Binding, allocate and channel bind; then an answer, an indication and relayed data.
         assert!(request(&[0x00, 0x01]) && request(&[0x00, 0x03]) && request(&[0x00, 0x09]));
         assert!(!request(&[0x01, 0x01]) && !request(&[0x00, 0x16]) && !request(&[0x40, 0x00]));
@@ -532,7 +613,7 @@ mod tests {
 
     #[test]
     fn nobody_takes_all_relays() {
-        let credentials = Credentials::new().unwrap();
+        let credentials = Credentials::new(100).unwrap();
         let (anna, _) = credentials.issue(Holder::Account(1));
         let (ben, _) = credentials.issue(Holder::Account(2));
         let most = MAX_RELAYS as u16;
@@ -548,7 +629,7 @@ mod tests {
         assert!(!credentials.allow("made up", source(1)));
 
         // Nothing new after leaving, until they are back.
-        credentials.lock().get_mut(&Holder::Account(2)).unwrap().ended = true;
+        credentials.lock().get_mut(&Holder::Account(2)).unwrap().ended = Some(Instant::now());
         assert!(!credentials.allow(&ben, source(1)));
         assert!(credentials.allow(&ben, source(most)));
         credentials.issue(Holder::Account(2));
@@ -556,7 +637,55 @@ mod tests {
 
         // Relays of somebody unknown are to be closed.
         let relays = [(ben, source(most)), ("gone".to_owned(), source(5))];
-        assert_eq!(credentials.compare(&relays), ["gone"]);
+        assert_eq!(credentials.compare(&relays, Instant::now()), ["gone"]);
+    }
+
+    #[test]
+    fn one_address_does_not_take_the_last_relays() {
+        let credentials = Credentials::new(100).unwrap();
+        let from = |address: &str, port| SocketAddr::new(address.parse().unwrap(), port);
+        // Several profiles on one computer, or a party behind one router.
+        let same = |port: u16| {
+            let (name, _) = credentials.issue(Holder::Account(u32::from(port / 20)));
+            credentials.allow(&name, from("192.0.2.1", port))
+        };
+        let given = (0..200).filter(|port| same(*port)).count();
+        assert_eq!(given, 75);
+        // The rest is for others, and those who have a relay keep it.
+        let (other, _) = credentials.issue(Holder::Account(100));
+        assert!(credentials.allow(&other, from("192.0.2.2", 1)));
+        assert!(same(0));
+
+        // With few relays as well.
+        let credentials = Credentials::new(8).unwrap();
+        let (anna, _) = credentials.issue(Holder::Account(1));
+        let given = (0..8).filter(|p| credentials.allow(&anna, from("2001:db8::1", *p))).count();
+        assert_eq!(given, 6);
+        assert!(!credentials.allow(&anna, from("2001:db8::2", 9)), "the same network");
+        assert!(credentials.allow(&anna, from("2001:db8:1::1", 9)));
+    }
+
+    #[test]
+    fn relays_end_some_time_after_their_owner_has_left() {
+        let credentials = Credentials::new(100).unwrap();
+        let account = Holder::Account(1);
+        let (anna, _) = credentials.issue(account);
+        assert!(credentials.allow(&anna, source(1)));
+        let relays = [(anna.clone(), source(1))];
+        let left = Instant::now();
+        let leave = |holder| credentials.lock().get_mut(&holder).unwrap().ended = Some(left);
+        leave(account);
+        // Long enough to connect again.
+        let soon = left + AFTER_LEAVING - Duration::from_secs(1);
+        assert!(credentials.compare(&relays, soon).is_empty());
+        assert_eq!(credentials.compare(&relays, left + AFTER_LEAVING), [anna]);
+
+        // Without accounts nobody can come back as the same person.
+        let session = Holder::Session(1);
+        let (guest, _) = credentials.issue(session);
+        assert!(credentials.allow(&guest, source(2)));
+        leave(session);
+        assert!(credentials.compare(&[(guest, source(2))], left + AFTER_LEAVING).is_empty());
     }
 
     #[tokio::test]
@@ -592,6 +721,8 @@ mod tests {
         // Leaving keeps it, being thrown out does not.
         relay.ended(holder);
         assert_eq!(count().await, 1);
+        relay.returned(holder);
+        assert!(relay.credentials.lock()[&holder].ended.is_none());
         relay.revoke(holder);
         let gone = async {
             while count().await > 0 {

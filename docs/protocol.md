@@ -303,6 +303,7 @@ that the relay cannot read it. The two learn each other's keys through the serve
 connection that a server arranges: like for voice, that protects against others on the way, not
 against whoever runs the server. A connection to the relay can only reach other relay addresses of
 the server, so both clients need one; nothing is sent on to the internet or its own network.
+Relays end about ten minutes after their owner has left the server, unless they are back by then.
 
 Accepting again starts a new attempt. Every recipient of a channel offer gets a connection of its
 own, so the sender uploads the file once for each of them.

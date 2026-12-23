@@ -454,6 +454,9 @@ impl Hub {
             outbox: outbox.clone(),
         };
         self.media.set_route(id, state.route(&session, self.max_screen_kbps));
+        if let Some(relay) = &self.relay {
+            relay.returned(holder(id, &session));
+        }
         let max_screen_kbps = state.screen_kbps_of(account_id, self.max_screen_kbps);
         state.sessions.insert(id, session);
 
@@ -1300,7 +1303,11 @@ impl Hub {
         let Some(session) = state.sessions.remove(&id) else { return false };
         self.media.disconnect(id);
         if let Some(relay) = &self.relay {
-            relay.ended(holder(id, &session));
+            let gone = holder(id, &session);
+            // Unless they are still here from another computer.
+            if !state.sessions.iter().any(|(id, s)| holder(*id, s) == gone) {
+                relay.ended(gone);
+            }
         }
         self.forget_screen_of(state, id);
         self.forget_screen_of(state, id | CAMERA);
