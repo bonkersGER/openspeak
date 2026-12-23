@@ -62,6 +62,7 @@
 #include <numbers>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -4419,6 +4420,47 @@ private Q_SLOTS:
         QCOMPARE(QDir{folder.path()}.entryList(QDir::Files).size(), 2);
         // The last line may already have filled the file and made it start over.
         QVERIFY((read(older) + read(file.path())).contains(QStringLiteral(" INFO  line 19 with")));
+    }
+
+    void linksAreLoggedByServerOnly() {
+        struct Lines {
+            std::mutex mutex;
+            std::string text;
+        };
+        const auto lines = std::make_shared<Lines>();
+        log::setSink([lines](log::Level, std::string_view text) {
+            const std::lock_guard lock{lines->mutex};
+            lines->text.append(text).append("\n");
+        });
+        const auto stop = qScopeGuard([] { log::setSink({}); });
+        const auto logged = [&] {
+            const std::lock_guard lock{lines->mutex};
+            return QString::fromStdString(lines->text);
+        };
+
+        Window a;
+        // Closes the message about the first link, and declines to join the server of the second.
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &a, [&] {
+            for (auto* box : a.findChildren<QMessageBox*>()) {
+                if (!box->isVisible())
+                    continue;
+                if (auto* no = box->button(QMessageBox::No))
+                    no->click();
+                else if (auto* ok = box->button(QMessageBox::Ok))
+                    ok->click();
+            }
+        });
+        answer.start(50);
+
+        QVERIFY(!a.openLink(QStringLiteral("openspeak://:secret@voice.example.org")));
+        QVERIFY(logged().contains(QStringLiteral("link opened that does not lead to a server")));
+        QVERIFY(!logged().contains(QStringLiteral("secret")));
+
+        const QString key(43, u'A');
+        QVERIFY(!a.openLink(QStringLiteral("openspeak://voice.example.org:1234#") + key));
+        QVERIFY(logged().contains(QStringLiteral("link to voice.example.org:1234 opened")));
+        QVERIFY(!logged().contains(key));
     }
 
     void crashReportsAreNewOnce() {

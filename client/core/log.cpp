@@ -1,5 +1,6 @@
 #include "core/log.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -29,6 +30,16 @@ void write(Level level, std::string_view text) {
     // it runs.
     if (sink)
         (*sink)(level, text);
+}
+
+std::string brief(std::string_view text) {
+    constexpr std::size_t kMost = 200;
+    if (text.size() <= kMost)
+        return std::string{text};
+    auto end = kMost;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+        --end;
+    return std::string{text.substr(0, end)} + "...";
 }
 
 }  // namespace openspeak::log

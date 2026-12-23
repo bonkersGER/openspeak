@@ -195,9 +195,11 @@ It can be changed in the web interface, too; from then on only that one counts.
   [docs/monitoring.md](docs/monitoring.md).
 - The desktop client writes what it does into `%LOCALAPPDATA%\OpenSpeak\logs`, without chat
   text or passwords, and a report there when it crashes. Settings → "Open log folder" shows it;
-  nothing is sent anywhere. The report only holds where in the program each thread was; do not give
-  anybody one of a version before 0.1.28, which can contain the secret of your profile. The
-  symbols for reading a report of a release are attached to it as
+  nothing is sent anywhere. The log does name the servers you connect to, what they answer, such as
+  the reason for a kick, and your microphones, speakers and cameras. Uninstalling removes the folder
+  if you choose to delete your settings as well. A crash report only holds where in the program each
+  thread was; do not give anybody one of a version before 0.1.28, which can contain
+  the secret of your profile. The symbols for reading a report of a release are attached to it as
   `OpenSpeak-<version>-symbols.zip`.
 
 ## Accounts

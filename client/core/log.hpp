@@ -5,6 +5,7 @@
 // passwords. Not for the audio threads: a sink may write to a file.
 
 #include <functional>
+#include <string>
 #include <string_view>
 
 namespace openspeak::log {
@@ -21,5 +22,9 @@ void write(Level level, std::string_view text);
 inline void info(std::string_view text) { write(Level::Info, text); }
 inline void warning(std::string_view text) { write(Level::Warning, text); }
 inline void error(std::string_view text) { write(Level::Error, text); }
+
+/// A text of the server, for a line of the log: only its beginning if it is long, as the server
+/// may send anything. In UTF-8, cut between whole characters.
+std::string brief(std::string_view text);
 
 }  // namespace openspeak::log

@@ -196,7 +196,7 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     connect(&audio_, &Audio::problem, this, [](const QString& text) { log::warning(text.toStdString()); });
     connect(&connection_, &Connection::closed, this, [](const QString& text) {
         if (!text.isEmpty())
-            log::warning("told: " + text.toStdString());
+            log::warning("told: " + log::brief(text.toStdString()));
     });
     connect(&capture_, &ScreenCapture::failed, this,
             [](const QString& reason) { log::warning("screen capture ended: " + reason.toStdString()); });
@@ -410,9 +410,11 @@ void MainWindow::askAboutCrashes(const QStringList& reports) {
 }
 
 bool MainWindow::openLink(const QString& link) {
-    log::info("link opened: " + link.toStdString());
-    bringToFront();
     const auto address = serverOfLink(link, settings_.servers);
+    // Not the whole link: somebody may have put a password into it.
+    log::info(address ? "link to " + address->host.toStdString() + " opened"
+                      : std::string{"link opened that does not lead to a server"});
+    bringToFront();
     if (!address) {
         showPlain(this, QMessageBox::Warning, tr("Link"), tr("This link does not lead to a server:\n%1").arg(link),
                   QMessageBox::Ok);

@@ -198,7 +198,7 @@ struct Connection::Listener : SessionListener {
     }
     void onError(const std::string& code, const std::string& message) override {
         post([code, message](Connection& c) {
-            log::warning("the server answered " + code + ": " + message);
+            log::warning("the server answered " + log::brief(code) + ": " + log::brief(message));
             if (c.shareRequested_ && (code == "permission_denied" || code == "unavailable"))
                 c.endSharing();
             if (c.cameraRequested_ && (code == "permission_denied" || code == "unavailable"))
@@ -279,7 +279,8 @@ void Connection::acceptServerAndRetry(const ServerAddress& server, const QString
     if (!mayRetry(server))
         return;
     rememberServer(serverId.toStdString(), {config_.url});
-    log::warning("taking " + config_.url + " for the known server " + serverId.toStdString() + " from now on");
+    log::warning("taking " + config_.url + " for the known server " + log::brief(serverId.toStdString()) +
+                 " from now on");
     retry();
 }
 
@@ -1313,7 +1314,7 @@ void Connection::onWelcome(const ServerState& server) {
     // Without a certificate it is a server on this computer.
     if (const auto identity = session_ ? session_->identity() : Session::Identity{}; !identity.key.empty())
         rememberServer(identity.id, {config_.url, identity.key});
-    log::info("welcome from \"" + server.serverName + "\": " + std::to_string(server.users.size()) +
+    log::info("welcome from \"" + log::brief(server.serverName) + "\": " + std::to_string(server.users.size()) +
               " user(s), " + std::to_string(server.channels.size()) + " channel(s)");
     attempts_ = 0;
     requestedIcons_.clear();
@@ -1388,8 +1389,8 @@ void Connection::onClosed(const Closed& closed) {
                             closed.code == "nickname_in_use" || closed.code == "server_full" ||
                             closed.code == "too_many_attempts" || closed.code == "unavailable");
     log::warning(std::string{"connection ended: "} + nameOf(closed.reason) +
-                 (closed.code.empty() ? "" : " (" + closed.code + ")") +
-                 (closed.message.empty() ? "" : ": " + closed.message));
+                 (closed.code.empty() ? "" : " (" + log::brief(closed.code) + ")") +
+                 (closed.message.empty() ? "" : ": " + log::brief(closed.message)));
     if (state_ != State::Connecting && temporary) {
         const auto step = std::min<std::size_t>(static_cast<std::size_t>(attempts_++), kDelaysMs.size() - 1);
         log::info("trying again in " + std::to_string(kDelaysMs[step]) + " ms");

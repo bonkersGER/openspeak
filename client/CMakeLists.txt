@@ -66,6 +66,7 @@ add_executable(openspeak-tests
     tests/device_retry_test.cpp
     tests/file_transfer_test.cpp
     tests/jitter_buffer_test.cpp
+    tests/log_test.cpp
     tests/main.cpp
     tests/network_test.cpp
     tests/rtp_test.cpp
