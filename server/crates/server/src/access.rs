@@ -101,7 +101,7 @@ pub struct StoredChannel {
 pub struct Account {
     pub name: String,
     pub disabled: bool,
-    /// Logins to the HTTP API end when this changes.
+    /// Logins with the password end when this changes, to the HTTP API and the voice server.
     pub password_version: i32,
     pub groups: BTreeSet<GroupId>,
     /// Logs in with a key, whose SHA-256 this is, and never with a password.

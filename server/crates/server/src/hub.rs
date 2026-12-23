@@ -53,6 +53,9 @@ const TOO_MANY_CHANNEL_CHANGES: Refusal = refuse(
 /// otherwise throw each other out for ever.
 const REPLACED: Refusal =
     refuse(ErrorCode::Kicked, "you have connected again, maybe on another computer");
+/// `Kicked` as well: trying again with the old password would only fail.
+const LOGIN_CHANGED: Refusal =
+    refuse(ErrorCode::Kicked, "the password or the authenticator app of this account has changed");
 const UNKNOWN_CHANNEL: Refusal = refuse(ErrorCode::UnknownChannel, "no such channel");
 const UNKNOWN_USER: Refusal = refuse(ErrorCode::NotFound, "this user is not connected any more");
 const UNKNOWN_OFFER: Refusal = refuse(ErrorCode::NotFound, "this file is not offered any more");
@@ -110,6 +113,8 @@ struct Temporary {
 struct Session {
     user: User,
     ip: IpAddr,
+    /// Which password of the account they logged in with. None for profiles, bots and guests.
+    password_version: Option<i32>,
     /// The last `Permissions` message, to send only changes.
     permissions: Option<ServerMessage>,
     /// What the user asked for; `State::route` leaves out whatever is not allowed.
@@ -284,11 +289,13 @@ impl Hub {
 
     /// Admits somebody whose password or key has been checked, and queues their `Welcome`.
     /// With an account, its name replaces `nickname`. Whoever is still connected, as the server has
-    /// not noticed yet that their line broke, is so only once afterwards.
+    /// not noticed yet that their line broke, is so only once afterwards. `password_version` tells
+    /// which password of the account was checked, if it was one.
     pub fn login(
         &self,
         nickname: &str,
         account_id: Option<AccountId>,
+        password_version: Option<i32>,
         fingerprint: Option<String>,
         ip: IpAddr,
         outbox: mpsc::Sender<ServerMessage>,
@@ -304,6 +311,10 @@ impl Hub {
         };
         if let Some(reason) = unwelcome(&state.access, account_id, Some(ip)) {
             return Err(reason);
+        }
+        // It may have changed while the old one was checked.
+        if login_changed(&state.access, account_id, password_version) {
+            return Err(LOGIN_CHANGED);
         }
         let former = state.former(&nickname, account_id, fingerprint.as_deref());
         self.admit(&state, &nickname, account_id, ip, former)?;
@@ -343,6 +354,7 @@ impl Hub {
         let session = Session {
             user,
             ip,
+            password_version,
             whisper: None,
             watching: Vec::new(),
             watch_sound: false,
@@ -1096,7 +1108,11 @@ impl Hub {
                         refuse(ErrorCode::AuthenticationFailed, "the bot's key was renewed");
                     return Some((*id, reason));
                 }
-                Some((*id, unwelcome(&access, account, Some(s.ip))?))
+                if let Some(reason) = unwelcome(&access, account, Some(s.ip)) {
+                    return Some((*id, reason));
+                }
+                // Whoever knows only the old password is out, as in the web interface.
+                login_changed(&access, account, s.password_version).then_some((*id, LOGIN_CHANGED))
             })
             .collect();
         for (id, reason) in unwelcome {
@@ -1505,6 +1521,13 @@ pub(crate) fn unwelcome(
         return Some(refuse(ErrorCode::Banned, "this account is disabled"));
     }
     access.ban(account, ip).map(banned)
+}
+
+/// Whether the account got another password or authenticator app after the login with `version`.
+/// A newer version is no change: the database can be ahead of `access` for a moment.
+fn login_changed(access: &Access, account: Option<AccountId>, version: Option<i32>) -> bool {
+    let account = account.and_then(|id| access.accounts.get(&id));
+    account.zip(version).is_some_and(|(account, version)| version < account.password_version)
 }
 
 pub fn banned(ban: &Ban) -> Refusal {

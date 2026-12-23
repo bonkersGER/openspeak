@@ -239,7 +239,7 @@ pub enum Change {
         password_hash: String,
     },
     /// Sets up codes from an authenticator app as a second step when logging in to the web
-    /// interface, or with `None` turns them off. Ends all logins of the account there.
+    /// interface, or with `None` turns them off. Ends all logins with the password.
     SetTwoFactor {
         account_id: AccountId,
         /// Only whether there is one goes into the audit log.

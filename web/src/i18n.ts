@@ -132,8 +132,8 @@ const de = {
   "Bot key renewed": "Bot-Schlüssel erneuert",
   "New password for {name}": "Neues Passwort für {name}",
   "New password": "Neues Passwort",
-  "Anybody logged in to this page with the account is logged out.":
-    "Wer mit dem Konto auf dieser Seite angemeldet ist, wird abgemeldet.",
+  "Anybody logged in to this page or connected with the old password is logged out.":
+    "Wer mit dem alten Passwort auf dieser Seite angemeldet oder verbunden ist, wird abgemeldet.",
   Disable: "Deaktivieren",
   Enable: "Aktivieren",
   Ban: "Sperren",

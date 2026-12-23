@@ -143,7 +143,7 @@ server restarts.
   the app and the password. Then `POST /login` without `code` answers 401 with
   `two_factor_required`; each code works once, also the one that confirmed the app. After 5 wrong codes, from whatever addresses,
   the account takes none for 15 minutes (`too_many_attempts`), which the audit log shows. Turning it on or off ends all logins of the
-  account. `DELETE /accounts/{id}/two-factor` turns it off for somebody who lost their phone,
+  account, as a new password does, also those to the voice server with the password. `DELETE /accounts/{id}/two-factor` turns it off for somebody who lost their phone,
   not for oneself; on the server machine, `openspeak-server account reset-two-factor <name>`
   does the same. With an app, the account can no longer connect with its password in the
   voice client, which cannot ask for the code; profiles are not affected. `GET /me` and

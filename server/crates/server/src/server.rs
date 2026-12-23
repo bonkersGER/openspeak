@@ -372,9 +372,10 @@ impl Server {
         if !allow_address(&self.logins, ip, LOGIN_RATE) {
             return Err(refuse(ErrorCode::TooManyAttempts, "too many logins, wait a minute"));
         }
-        let (account, fingerprint) = match credentials {
+        let (account, password_version, fingerprint) = match credentials {
             Credentials::Account(password) => {
-                let account = self.check_account(nickname, password, ip).await?.account;
+                let LoggedIn { account, password_version } =
+                    self.check_account(nickname, password, ip).await?;
                 // The voice client cannot ask for the code, and the password alone is not enough.
                 if self.hub.with_access(|a| a.accounts.get(&account).is_some_and(|a| a.two_factor))
                 {
@@ -382,16 +383,16 @@ impl Server {
                         connect with a profile instead";
                     return Err(refuse(ErrorCode::AuthenticationFailed, message));
                 }
-                (Some(account), None)
+                (Some(account), Some(password_version), None)
             }
-            Credentials::Bot(key) => (Some(self.check_bot(key, ip)?), None),
+            Credentials::Bot(key) => (Some(self.check_bot(key, ip)?), None, None),
             Credentials::Profile { public_key, password, bound } => {
                 self.check_server_password(password, ip).await?;
                 let account = self.profile_account(public_key, nickname, ip, bound).await?;
-                (account, Some(fingerprint(public_key)))
+                (account, None, Some(fingerprint(public_key)))
             }
         };
-        self.hub.login(nickname, account, fingerprint, ip, outbox)
+        self.hub.login(nickname, account, password_version, fingerprint, ip, outbox)
     }
 
     /// Profiles derive their key for this server from it. A restored backup brings its own.

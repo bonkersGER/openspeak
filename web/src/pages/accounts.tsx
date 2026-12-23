@@ -167,7 +167,7 @@ export function Accounts({ me }: { me: Me }) {
           call("PATCH", `/accounts/${account.id}`, { password: textOf(form, "password") })
         }
       >
-        <p>{t("Anybody logged in to this page with the account is logged out.")}</p>
+        <p>{t("Anybody logged in to this page or connected with the old password is logged out.")}</p>
         <Field label={t("New password")}
           hint={t("At least 8 characters. Pass it on, and let the person change it here.")}>
           {(a) => <input {...a} name="password" required minLength={8} autoFocus autoComplete="off" />}

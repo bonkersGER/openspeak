@@ -65,6 +65,7 @@ both!(
     a_new_profile_takes_over_an_old_one,
     only_so_many_offers_are_kept,
     a_handed_over_profile_is_out_at_once,
+    a_new_password_ends_connections_with_the_old_one,
     bans_do_not_go_away_with_the_account,
     nobody_loses_their_name_to_somebody_else,
     new_keys_are_no_way_to_more_rights,
@@ -1438,6 +1439,45 @@ async fn a_handed_over_profile_is_out_at_once(kind: Kind) {
     let path = format!("/accounts/{old}/hand-over");
     api.ok("POST", &path, json!({ "profile_id": new })).await;
     assert_eq!(stolen.error().await, ErrorCode::Kicked);
+    db.drop().await;
+}
+
+async fn a_new_password_ends_connections_with_the_old_one(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let ben = account(&store, "Ben", None).await;
+    let server = start_server_with(None, Some(store)).await;
+    let mut admin = enter_quietly(server, "Admin").await;
+    let mut stolen = enter_quietly(server, "Ben").await;
+    let mut anna = Signaling::open(server).await;
+    welcome_of(anna.login("Anna", None).await);
+
+    let api = Api::login(server, "Admin").await;
+    let password = "another horse";
+    api.ok("PATCH", &format!("/accounts/{ben}"), json!({ "password": password })).await;
+    assert_eq!(stolen.ws.error().await, ErrorCode::Kicked);
+    assert_eq!(stolen.ws.recv().await, None, "the connection must be closed");
+    let mut ws = Signaling::open(server).await;
+    welcome_of(ws.account_login("Ben", password).await);
+    // Other changes to an account end nothing.
+    let groups = api.get("/groups").await;
+    let id = &groups.as_array().unwrap().iter().find(|g| g["name"] == "Moderator").unwrap()["id"];
+    api.ok("PUT", &format!("/accounts/{ben}/groups/{id}"), Value::Null).await;
+
+    // An authenticator app ends them as well, as the password alone is not enough any more.
+    let secret = api.ok("POST", "/me/two-factor", Value::Null).await["secret"].clone();
+    let secret = secret.as_str().unwrap();
+    let body = json!({ "password": PASSWORD, "secret": secret, "code": app_code(secret, 0) });
+    api.ok("PUT", "/me/two-factor", body).await;
+    assert_eq!(admin.ws.error().await, ErrorCode::Kicked);
+
+    // Nobody else had to go.
+    let mut late = Signaling::open(server).await;
+    let (_, users) = welcome_of(late.login("Late", None).await);
+    let mut names: Vec<_> = users.iter().map(|u| u.nickname.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Anna", "Ben", "Late"]);
     db.drop().await;
 }
 

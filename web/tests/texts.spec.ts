@@ -27,6 +27,7 @@ const elsewhere = [
   "the icon is not Base64",
   "the last places are not for addresses with many connections",
   "the limit for everyone is the server's",
+  "the password or the authenticator app of this account has changed",
   "the profile is not valid",
   "you have accepted this file too often, wait a moment",
   "you have connected again, maybe on another computer",

@@ -296,7 +296,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(account_id.cast_signed())
                 .bind(password_hash)
         }
-        // Like a new password, it ends all logins to the web interface.
+        // Like a new password, it ends all logins with the password.
         Change::SetTwoFactor { account_id, secret } => {
             sqlx::query(
                 "UPDATE account SET totp_secret = $2, password_version = password_version + 1
