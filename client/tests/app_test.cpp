@@ -35,6 +35,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -94,6 +95,7 @@
 #include "app/profile_store.hpp"
 #include "app/settings_dialog.hpp"
 #include "app/sounds.hpp"
+#include "app/icons.hpp"
 #include "app/share_dialog.hpp"
 #include "app/sound_capture.hpp"
 #include "app/updates.hpp"
@@ -114,11 +116,22 @@ QString serverProgram() {
                                 : configured;
 }
 
+constexpr Theme kThemes[]{Theme::System, Theme::Black, Theme::NightBlue, Theme::TealDark, Theme::TealLight};
+
 void picture(QWidget& widget, const QString& name) {
     const auto folder = qEnvironmentVariable("OPENSPEAK_SCREENSHOTS");
     if (!folder.isEmpty())
         widget.grab().save(QDir{folder}.filePath(name + QStringLiteral(".png")));
 }
+
+/// What a tab of the chat shows, with messages as "Anna: hello" and without their time.
+QString chatText(const QTextBrowser* view) {
+    static const QRegularExpression head{QStringLiteral("(^|\n)([^\n]+) \\d\\d:\\d\\d\n")};
+    return view->toPlainText().replace(head, QStringLiteral("\\1\\2: "));
+}
+
+/// Whether the entry of a person tells that they share a screen.
+bool offersScreen(const QTreeWidgetItem* item) { return !item->data(1, Qt::AccessibleTextRole).toString().isEmpty(); }
 
 /// JSON written with single quotes, which are easier to read in C++.
 QByteArray json(const char* text) {
@@ -996,7 +1009,7 @@ private Q_SLOTS:
         b.connection().close();
         QTRY_VERIFY(!a.tree().contains(QStringLiteral("Ben")));
         QTRY_VERIFY(a.sounds().lastPlayed() == Kind::Left);
-        QVERIFY(a.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("<i>Ben</i>")));
+        QVERIFY(chatText(a.get<QTextBrowser>("log")).contains(QStringLiteral("<i>Ben</i>")));
         QVERIFY(b.error().isEmpty());
     }
 
@@ -1030,7 +1043,7 @@ private Q_SLOTS:
             QTest::keyClick(input, Qt::Key_Return);
             QVERIFY(input->text().isEmpty());
         };
-        const auto text = [](Window& w) { return w.get<QTextBrowser>("log")->toPlainText(); };
+        const auto text = [](Window& w) { return chatText(w.get<QTextBrowser>("log")); };
         write(a.get<MessageInput>("message"),
               QStringLiteral("<b>hi</b>  see https://example.org/?a=1&b=2, \U0001F469\u200D\U0001F467"));
         for (auto* w : {&a, &b})
@@ -1060,8 +1073,8 @@ private Q_SLOTS:
         QCOMPARE(bTabs->tabText(1), QStringLiteral("Anna"));
         write(bTabs->currentWidget()->findChild<MessageInput*>(), QStringLiteral("what is it?"));
         auto* aView = aTabs->widget(1)->findChild<QTextBrowser*>();
-        QTRY_VERIFY(aView->toPlainText().contains(QStringLiteral("B&n: what is it?")));
-        QVERIFY(aView->toPlainText().contains(QStringLiteral("Anna: psst")));
+        QTRY_VERIFY(chatText(aView).contains(QStringLiteral("B&n: what is it?")));
+        QVERIFY(chatText(aView).contains(QStringLiteral("Anna: psst")));
         QVERIFY(!text(b).contains(QStringLiteral("psst")));
         QCOMPARE(a.get<MessageInput>("message")->text(), QStringLiteral("half written"));
         QCOMPARE(aTabs->tabText(1), QStringLiteral("B&&n"));
@@ -1120,7 +1133,7 @@ private Q_SLOTS:
         b.login(port_, QStringLiteral("Ben"));
         QTRY_VERIFY_WITH_TIMEOUT(b.connection().voiceReady(), 10000);
         auto* input = a.get<MessageInput>("message");
-        const auto log = [](Window& w) { return w.get<QTextBrowser>("log")->toPlainText(); };
+        const auto log = [](Window& w) { return chatText(w.get<QTextBrowser>("log")); };
         const int one = input->height();
         QTest::keyClicks(input, QStringLiteral("first"));
         QTest::keyClick(input, Qt::Key_Return, Qt::ShiftModifier);
@@ -1146,12 +1159,12 @@ private Q_SLOTS:
         };
         QTRY_VERIFY(seen());
         picture(a, QStringLiteral("chat-lines"));
-        for (const auto theme : {Theme::NightBlue, Theme::TealLight}) {
+        for (const auto theme : {Theme::Black, Theme::NightBlue, Theme::TealDark, Theme::TealLight}) {
             applyTheme(theme, QApplication::font());
             QTRY_VERIFY(seen());
             picture(a, QStringLiteral("chat-lines-%1").arg(static_cast<int>(theme)));
         }
-        applyTheme(Theme::Native, QApplication::font());
+        applyTheme(Theme::System, QApplication::font());
         QTRY_VERIFY(seen());
         QTest::keyClick(input, Qt::Key_Return);
         QVERIFY(input->text().isEmpty());
@@ -1243,7 +1256,7 @@ private Q_SLOTS:
         const auto anna = a.connection().self()->sessionId;
         QTRY_VERIFY(b.connection().server().users.contains(anna));
         QSignalSpy told{&a.tray(), &Tray::told}, toldBen{&b.tray(), &Tray::told};
-        const auto log = [&] { return a.get<QTextBrowser>("log")->toPlainText(); };
+        const auto log = [&] { return chatText(a.get<QTextBrowser>("log")); };
         a.hide();
 
         b.connection().writeToChannel(QStringLiteral("nobody in particular"));
@@ -1281,7 +1294,7 @@ private Q_SLOTS:
         a.connection().startSharing({});
         QVERIFY(a.connection().sharing());
         b.connection().writeTo(anna, QStringLiteral("while sharing"));
-        QTRY_VERIFY(a.get<QTabWidget>("conversations")->widget(1)->findChild<QTextBrowser*>()->toPlainText().contains(
+        QTRY_VERIFY(chatText(a.get<QTabWidget>("conversations")->widget(1)->findChild<QTextBrowser*>()).contains(
             QStringLiteral("while sharing")));
         QCOMPARE(told.count(), 2);
         a.connection().stopSharing();
@@ -1366,9 +1379,9 @@ private Q_SLOTS:
             a.findChild<Chat*>()->sendFiles({source});
             QTRY_VERIFY(offered);
             const auto log = b.get<QTextBrowser>("log");
-            QTRY_VERIFY(log->toPlainText().contains(QStringLiteral("Anna offers daten.bin")));
+            QTRY_VERIFY(chatText(log).contains(QStringLiteral("Anna: offers daten.bin")));
             QVERIFY(log->toHtml().contains(QStringLiteral("openspeak-file:%1").arg(offered)));
-            QVERIFY(a.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("You offer daten.bin")));
+            QVERIFY(chatText(a.get<QTextBrowser>("log")).contains(QStringLiteral("You offer daten.bin")));
             const auto before = std::pair{a.connection().transfers().size(), b.connection().transfers().size()};
             b.connection().acceptFile(offered, target);
             const auto last = [](Window& w) { return w.connection().transfers().back(); };
@@ -1459,7 +1472,7 @@ private Q_SLOTS:
         a.findChild<Chat*>()->sendFiles({tree});
         QTRY_VERIFY(offered);
         QVERIFY(b.connection().offer(offered)->folder);
-        QTRY_VERIFY(b.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("Anna offers the folder Projekt")));
+        QTRY_VERIFY(chatText(b.get<QTextBrowser>("log")).contains(QStringLiteral("Anna: offers the folder Projekt")));
         const auto copy = folder.filePath(QStringLiteral("Kopie"));
         b.connection().acceptFile(offered, copy);
         QTRY_VERIFY_WITH_TIMEOUT(!b.connection().transfers().empty() &&
@@ -1481,7 +1494,7 @@ private Q_SLOTS:
         const auto nothing = folder.filePath(QStringLiteral("Leer"));
         QVERIFY(QDir{}.mkpath(nothing));
         a.findChild<Chat*>()->sendFiles({nothing});
-        QTRY_VERIFY(a.get<QTextBrowser>("log")->toPlainText().contains(
+        QTRY_VERIFY(chatText(a.get<QTextBrowser>("log")).contains(
             QStringLiteral("Leer cannot be sent: it is empty or cannot be read")));
         QVERIFY(!QFileInfo::exists(copy + QStringLiteral(".part")));
 
@@ -2209,9 +2222,9 @@ private Q_SLOTS:
         };
         a.connection().startSharing({});
         QVERIFY(!bar->isHidden());
-        QTRY_VERIFY(!b.item(QStringLiteral("Anna"))->icon(1).isNull());
-        QVERIFY(a.item(QStringLiteral("Ben"))->icon(1).isNull());
-        QVERIFY(b.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("Anna")));
+        QTRY_VERIFY(offersScreen(b.item(QStringLiteral("Anna"))));
+        QVERIFY(!offersScreen(a.item(QStringLiteral("Ben"))));
+        QVERIFY(chatText(b.get<QTextBrowser>("log")).contains(QStringLiteral("Anna")));
         picture(b, QStringLiteral("21-screen-offered"));
         auto* tree = b.get<QTreeWidget>("tree");
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {},
@@ -2296,7 +2309,7 @@ private Q_SLOTS:
         a.connection().join(2);
         QTRY_VERIFY(!a.connection().sharing() && bar->isHidden());
         QTRY_VERIFY(b.connection().watching().empty() && !b.screenWindow().isVisible());
-        QTRY_VERIFY(b.item(QStringLiteral("Anna"))->icon(1).isNull());
+        QTRY_VERIFY(!offersScreen(b.item(QStringLiteral("Anna"))));
 
         // And when the connection does.
         b.connection().join(2);
@@ -2857,7 +2870,7 @@ private Q_SLOTS:
         QCOMPARE(change.source().name, sources[0].name);
         QVERIFY(change.windowTitle() != again.windowTitle());
         // No entry covers the next one, whatever room the look gives them.
-        for (const auto theme : {Theme::Native, Theme::Black, Theme::NightBlue, Theme::TealDark, Theme::TealLight}) {
+        for (const auto theme : kThemes) {
             applyTheme(theme, QApplication::font());
             ShareDialog look{sources, 12000};
             look.setAttribute(Qt::WA_DontShowOnScreen);
@@ -2868,7 +2881,7 @@ private Q_SLOTS:
                 QCOMPARE(list->visualItemRect(list->item(i)).top(), list->visualItemRect(list->item(i - 1)).bottom() + 1);
             picture(look, QStringLiteral("25-share-%1").arg(static_cast<int>(theme)));
         }
-        applyTheme(Theme::Native, QApplication::font());
+        applyTheme(Theme::System, QApplication::font());
         QSettings{}.remove(QStringLiteral("share"));
     }
 
@@ -2890,12 +2903,12 @@ private Q_SLOTS:
                 return QStringLiteral("hint");
             const auto* bar = a.get<QTabWidget>("conversations")->tabBar();
             auto shown = bar->font();
-            if (nativeLook() ? false : shown.weight() != QFont::DemiBold)
+            if (shown.weight() != QFont::DemiBold)
                 return QStringLiteral("the font of the tabs");
             const int needed = QFontMetrics{shown}.horizontalAdvance(bar->tabText(0));
-            return bar->tabRect(0).width() < needed + (nativeLook() ? 0 : 24) ? QStringLiteral("tab") : QString{};
+            return bar->tabRect(0).width() < needed + 24 ? QStringLiteral("tab") : QString{};
         };
-        for (const auto theme : {Theme::Native, Theme::NightBlue, Theme::TealLight})
+        for (const auto theme : kThemes)
             for (const int percent : {100, 150})
                 for (const int width : {460, 380, 440, 500, 640, 800}) {
                     applyTheme(theme, font, percent);
@@ -2909,7 +2922,7 @@ private Q_SLOTS:
                         QVERIFY(!a.get<QPushButton>("microphone")->text().isEmpty());
                     QVERIFY(!a.get<QPushButton>("microphone")->shortcut().isEmpty());
                 }
-        applyTheme(Theme::Native, font);
+        applyTheme(Theme::System, font);
     }
 
     /// From one window to another in the program itself, while somebody watches.
@@ -3487,7 +3500,7 @@ private Q_SLOTS:
         Window a, b;
         a.login(port_, QStringLiteral("Anna"));
         QTRY_VERIFY_WITH_TIMEOUT(a.connection().voiceReady(), 10000);
-        const auto log = [&] { return a.get<QTextBrowser>("log")->toPlainText(); };
+        const auto log = [&] { return chatText(a.get<QTextBrowser>("log")); };
         a.connection().join(2);
         QTRY_VERIFY(log().contains(QStringLiteral("You are now in Talk")));
         // Ben comes to the lobby, where Anna is not.
@@ -3994,8 +4007,8 @@ private Q_SLOTS:
         QTRY_VERIFY(reply->isFinished());
         QVERIFY2(reply->error() == QNetworkReply::NoError, qPrintable(reply->errorString()));
         QCOMPARE(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 204);
-        QTRY_VERIFY(anna.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("Helper (bot): deployed")) ||
-                    anna.get<QTextBrowser>("log")->toPlainText().contains(QStringLiteral("Helper (Bot): deployed")));
+        QTRY_VERIFY(chatText(anna.get<QTextBrowser>("log")).contains(QStringLiteral("Helper (bot): deployed")) ||
+                    chatText(anna.get<QTextBrowser>("log")).contains(QStringLiteral("Helper (Bot): deployed")));
         reply->deleteLater();
 
         // Everybody is offered what they may do, and nothing else.
@@ -4194,15 +4207,34 @@ private Q_SLOTS:
 
     void themes() {
         const auto font = QApplication::font();
-        const auto style = QApplication::style()->name();
-        QVERIFY(!applyTheme(Theme::Native, font));
+        applyTheme(Theme::System, font);
+        QVERIFY(!applyTheme(Theme::System, font));
         QVERIFY(applyTheme(Theme::Black, font));
         QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 40);
         QVERIFY(applyTheme(Theme::TealLight, font));
         QVERIFY(QApplication::palette().color(QPalette::Window).lightness() > 200);
-        QVERIFY(applyTheme(Theme::Native, font));
-        QCOMPARE(QApplication::style()->name(), style);
+        QVERIFY(applyTheme(Theme::System, font));
         QCOMPARE(QApplication::font(), font);
+
+        // The colors of the system may change at any time, and an open window follows.
+        Window w;
+        const auto window = [] { return QApplication::palette().color(QPalette::Window).lightness(); };
+        auto* hints = QGuiApplication::styleHints();
+        const auto before = hints->colorScheme();
+        hints->setColorScheme(Qt::ColorScheme::Dark);
+        QTRY_VERIFY(window() < 80);
+        QVERIFY(speakingColor().lightness() > 128);
+        hints->setColorScheme(Qt::ColorScheme::Light);
+        QTRY_VERIFY(window() > 200);
+        QVERIFY(speakingColor().lightness() < 128);
+        // One's own theme does not.
+        applyTheme(Theme::NightBlue, font);
+        const auto own = QApplication::palette().color(QPalette::Window);
+        hints->setColorScheme(Qt::ColorScheme::Light);
+        QTest::qWait(50);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), own);
+        applyTheme(Theme::System, font);
+        QTRY_COMPARE(hints->colorScheme(), before);
     }
 
     void closingAWindowEndsAllItsScreens() {
@@ -4505,8 +4537,10 @@ private Q_SLOTS:
 
 int main(int argc, char** argv) {
     QApplication app{argc, argv};
-    QApplication::setOrganizationName(QStringLiteral("OpenSpeakTest"));
-    QApplication::setApplicationName(QStringLiteral("OpenSpeakTest"));
+    // Where the settings are kept. Several of these programs may run at once, with a name each.
+    const auto name = qEnvironmentVariable("OPENSPEAK_TEST_NAME", QStringLiteral("OpenSpeakTest"));
+    QApplication::setOrganizationName(name);
+    QApplication::setApplicationName(name);
     QApplication::setApplicationVersion(QStringLiteral(OPENSPEAK_VERSION));
     // What the program logs, for finding out why a test failed.
     if (qEnvironmentVariableIsSet("OPENSPEAK_LOG"))

@@ -4,8 +4,13 @@
 #include <QPalette>
 #include <QStyle>
 #include <QStyleHints>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <utility>
 
 #include "app/icons.hpp"
@@ -13,14 +18,47 @@
 namespace openspeak::app {
 namespace {
 
-auto current = Theme::Native;
-
 struct Colors {
     QColor window, base, line, edge, text, quiet, accent, onAccent;
     QColor selected;  ///< Behind the own channel and what is chosen; weaker under the mouse.
     QColor warning;   ///< Behind what is turned off.
     QColor own;       ///< Of our own name in the chat.
 };
+
+/// `part` of the way from `a` to `b`.
+QColor mix(const QColor& a, const QColor& b, double part) {
+    const auto at = [part](int from, int to) { return static_cast<int>(std::lround(from + (to - from) * part)); };
+    return {at(a.red(), b.red()), at(a.green(), b.green()), at(a.blue(), b.blue())};
+}
+
+/// How well one can be read on the other, from 1 to 21, as the rules for web pages count it.
+double contrast(const QColor& a, const QColor& b) {
+    const auto light = [](const QColor& color) {
+        const auto part = [](double value) { return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4); };
+        return 0.2126 * part(color.redF()) + 0.7152 * part(color.greenF()) + 0.0722 * part(color.blueF());
+    };
+    const double x = light(a), y = light(b);
+    return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+}
+
+/// From the palette of the application, which has to be that of the system at this moment.
+Colors systemColors() {
+    const auto palette = QApplication::palette();
+    const auto window = palette.color(QPalette::Window), base = palette.color(QPalette::Base);
+    const auto text = palette.color(QPalette::WindowText);
+    // People choose it freely, but it is also the color of text here.
+    auto accent = palette.color(QPalette::Accent);
+    for (int step = 0; step < 10 && std::min(contrast(accent, base), contrast(accent, window)) < 4.5; ++step)
+        accent = mix(accent, text, 0.15);
+    const auto onAccent = contrast(Qt::white, accent) >= contrast(Qt::black, accent) ? QColor{Qt::white} : QColor{Qt::black};
+    Colors colors{window, base, mix(window, text, 0.16), mix(window, text, 0.5), text, mix(window, text, 0.68),
+                  accent, onAccent, mix(base, accent, 0.16), mix(base, QColor{0xe5, 0x48, 0x4d}, 0.14), accent};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    if (QGuiApplication::styleHints()->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast)
+        colors.line = colors.edge = colors.quiet = text;
+#endif
+    return colors;
+}
 
 Colors colorsOf(Theme theme) {
     switch (theme) {
@@ -39,10 +77,6 @@ Colors colorsOf(Theme theme) {
     }
 }
 
-QColor between(const QColor& a, const QColor& b) {
-    return {(a.red() + b.red() * 2) / 3, (a.green() + b.green() * 2) / 3, (a.blue() + b.blue() * 2) / 3};
-}
-
 QPalette paletteOf(const Colors& c) {
     QPalette palette{c.base, c.window};  // Works out the shades of borders.
     palette.setColor(QPalette::Base, c.base);
@@ -54,7 +88,7 @@ QPalette paletteOf(const Colors& c) {
     palette.setColor(QPalette::Accent, c.accent);
     palette.setColor(QPalette::Link, c.accent);
     palette.setColor(QPalette::LinkVisited, c.accent);
-    palette.setColor(QPalette::Highlight, between(c.accent, c.base));
+    palette.setColor(QPalette::Highlight, mix(c.accent, c.base, 0.67));
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::HighlightedText})
         palette.setColor(QPalette::Disabled, role, c.quiet);
     return palette;
@@ -153,23 +187,31 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
     for (const auto& [name, color] :
          {std::pair{"@window", c.window}, {"@base", c.base}, {"@line", c.line}, {"@edge", c.edge}, {"@text", c.text},
           {"@quiet", c.quiet}, {"@accent", c.accent}, {"@inverse", c.onAccent}, {"@chosen", c.selected},
-          {"@hover", between(c.base, c.selected)}, {"@warn", warningColor()}, {"@tint", c.warning}})
+          {"@hover", mix(c.base, c.selected, 0.67)}, {"@warn", warningColor()}, {"@tint", c.warning}})
         sheet.replace(QLatin1StringView{name}, color.name());
     sheet.replace(QLatin1StringView{"@check"}, c.onAccent.lightness() < 128 ? QStringLiteral("dark") : QStringLiteral("light"));
     return sheet;
 }
 
-}  // namespace
+std::optional<Theme> current;
+Colors shown;
+/// Windows tells its windows about new colors while they are being set.
+bool busy = false;
 
-Theme currentTheme() { return current; }
-
-QColor ownColor() {
-    return current == Theme::Native ? QApplication::palette().color(QPalette::Accent) : colorsOf(current).own;
+/// Leaves out the style sheet, which has to be gone before and come last.
+void color() {
+    if (*current == Theme::System)
+        QApplication::setPalette(QPalette{});  // That of the system.
+    shown = *current == Theme::System ? systemColors() : colorsOf(*current);
+    QApplication::setPalette(paletteOf(shown));
 }
 
+}  // namespace
+
+QColor ownColor() { return current ? shown.own : QApplication::palette().color(QPalette::Accent); }
+
 bool applyTheme(Theme theme, const QFont& system, int textPercent) {
-    static const auto nativeStyle = QApplication::style()->name();
-    const bool native = theme == Theme::Native, changed = theme != current;
+    const bool changed = theme != current;
     // The same letters in every look: size and shape only follow the setting for text size.
     auto font = system;
     const double size = textPercent / 100.0;
@@ -180,25 +222,35 @@ bool applyTheme(Theme theme, const QFont& system, int textPercent) {
     if (!changed && font == QApplication::font())
         return false;
     current = theme;
-    const auto colors = colorsOf(theme);
+    busy = true;
     // Also when only the font changes: what a style sheet covers keeps its font until there is a new one.
     qApp->setStyleSheet({});
     if (changed) {
         // Also colors the title bar. Before the palette, which it would replace.
-        QGuiApplication::styleHints()->setColorScheme(native                      ? Qt::ColorScheme::Unknown
+        QGuiApplication::styleHints()->setColorScheme(theme == Theme::System      ? Qt::ColorScheme::Unknown
                                                       : theme == Theme::TealLight ? Qt::ColorScheme::Light
                                                                                   : Qt::ColorScheme::Dark);
         // The styles of Windows do not take colors from a palette everywhere.
-        QApplication::setStyle(native ? nativeStyle : QStringLiteral("Fusion"));
-        QApplication::setPalette(native ? QPalette{} : paletteOf(colors));
+        QApplication::setStyle(QStringLiteral("Fusion"));
+        color();
     }
-    if (!native)
-        qApp->setStyleSheet(sheetOf(colors));
+    qApp->setStyleSheet(sheetOf(shown));
     QApplication::setFont(font);
     // Only with a class does Qt tell every widget, and not just the windows. This also covers lists,
     // for which Windows has a font of its own.
     QApplication::setFont(font, "QWidget");
+    busy = false;
     return changed;
+}
+
+void followSystem() {
+    if (busy || current != Theme::System)
+        return;
+    busy = true;
+    qApp->setStyleSheet({});
+    color();
+    qApp->setStyleSheet(sheetOf(shown));
+    busy = false;
 }
 
 }  // namespace openspeak::app

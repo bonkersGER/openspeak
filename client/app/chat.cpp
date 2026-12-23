@@ -22,6 +22,7 @@
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QScrollBar>
+#include <QTimer>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -120,6 +121,7 @@ Chat::Chat(Connection& connection, QWidget* parent)
     setAttribute(Qt::WA_StyledBackground);
     tabs_->setObjectName("conversations");
     tabs_->setDocumentMode(true);
+    tabs_->tabBar()->setDrawBase(false);
     tabs_->setTabsClosable(true);
     tabs_->setElideMode(Qt::ElideRight);
     transfers_ = new QWidget;
@@ -175,22 +177,20 @@ void Chat::changeEvent(QEvent* event) {
 }
 
 void Chat::dress(const Page& page) {
-    const bool native = nativeLook();
-    tabs_->tabBar()->setDrawBase(native);
-    page.submit->setVisible(!native);
     const auto quiet = palette().color(QPalette::PlaceholderText);
-    page.file->setIcon(native ? QIcon{} : icon(QStringLiteral("file"), quiet));  // Without, there is the text.
-    page.folder->setIcon(native ? QIcon{} : icon(QStringLiteral("folder"), quiet));
-    page.widget->layout()->setContentsMargins(0, native ? 4 : 0, 0, 0);
-    page.widget->layout()->setSpacing(native ? 4 : 0);
-    auto* compose = page.input->parentWidget()->layout();
-    compose->setContentsMargins(native ? QMargins{} : QMargins{8, 4, 4, 4});
-    compose->setSpacing(native ? -1 : 2);
+    page.file->setIcon(icon(QStringLiteral("file"), quiet));
+    page.folder->setIcon(icon(QStringLiteral("folder"), quiet));
     // Colors and shapes are part of what is written.
+    const auto* bar = page.view->verticalScrollBar();
+    const bool atEnd = bar->value() >= bar->maximum();
     page.view->clear();
-    page.view->document()->setDocumentMargin(native ? 4 : 16);
     for (const auto& line : page.lines)
         write(page, line);
+    // The style sheet comes after the colors, and changes how much there is to scroll.
+    if (atEnd)
+        QTimer::singleShot(0, page.view, [view = page.view] {
+            view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum());
+        });
 }
 
 QString Chat::whyFailed(const QString& error) {
@@ -243,6 +243,7 @@ Chat::Page Chat::createPage(const QString& name) {
     page.view = new QTextBrowser;
     page.view->setAccessibleName(tr("Messages"));
     page.view->document()->setMaximumBlockCount(kMaxLines);
+    page.view->document()->setDocumentMargin(16);
     page.view->setOpenLinks(false);
     connect(page.view, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
         if (url.scheme() == QStringLiteral("https") || url.scheme() == QStringLiteral("http"))
@@ -260,17 +261,17 @@ Chat::Page Chat::createPage(const QString& name) {
     connect(page.input, &MessageInput::imagePasted, this, qOverload<const QImage&>(&Chat::paste),
             Qt::QueuedConnection);
     page.file = new QToolButton;
-    page.file->setText(tr("File…"));
+    page.file->setAccessibleName(tr("File…"));
     page.file->setToolTip(tr("Send a file. You can also drop files and folders here."));
     connect(page.file, &QToolButton::clicked, this, &Chat::chooseFiles);
     page.folder = new QToolButton;
-    page.folder->setText(tr("Folder…"));
+    page.folder->setAccessibleName(tr("Folder…"));
     page.folder->setToolTip(tr("Send a folder with everything in it."));
     connect(page.folder, &QToolButton::clicked, this, &Chat::chooseFolder);
 
     auto* layout = new QVBoxLayout{page.widget};
-    layout->setContentsMargins(0, 4, 0, 0);
-    layout->setSpacing(4);
+    layout->setContentsMargins({});
+    layout->setSpacing(0);
     layout->addWidget(page.view, 1);
     page.submit = new QPushButton{tr("Send")};
     page.submit->setObjectName("submit");
@@ -278,6 +279,8 @@ Chat::Page Chat::createPage(const QString& name) {
     auto* compose = new QFrame;
     compose->setObjectName("compose");
     auto* inputRow = new QHBoxLayout{compose};
+    inputRow->setContentsMargins(8, 4, 4, 4);
+    inputRow->setSpacing(2);
     inputRow->addWidget(page.input, 1);
     // They stay at the bottom while the text grows.
     for (auto* button : std::initializer_list<QWidget*>{page.file, page.folder, page.submit})
@@ -377,15 +380,6 @@ void Chat::write(const Page& page, const Line& line) {
         const QColor behind{mix(base.red(), accent.red()), mix(base.green(), accent.green()),
                             mix(base.blue(), accent.blue())};
         html = QStringLiteral("<span style=\"background-color: %1\">%2</span>").arg(behind.name(), html);
-    }
-    if (nativeLook()) {
-        const auto text = event ? QStringLiteral("<i>%1</i>").arg(html)
-                                : QStringLiteral("<b>%1%2</b> %3")
-                                      .arg(line.name, line.kind == Line::Kind::Says ? QStringLiteral(":") : QString{},
-                                           html);
-        // Only scrolls if the newest line was visible before.
-        page.view->append(QStringLiteral("<span style=\"white-space: pre-wrap\">%1&nbsp; %2</span>").arg(line.time, text));
-        return;
     }
     const auto* bar = page.view->verticalScrollBar();
     const bool atEnd = bar->value() >= bar->maximum();
@@ -642,7 +636,7 @@ void Chat::showOffer(const FileOffer& offer) {
         return;
     }
     const auto text = offer.folder ? tr("offers the folder %1") : tr("offers %1");
-    add(*page, Line::Kind::Does,
+    add(*page, Line::Kind::Says,
         QStringLiteral("%1 <a href=\"%2:%3\">%4</a>")
             .arg(escaped(text.arg(file)), kOfferScheme, QString::number(offer.offerId), tr("Save…")),
         QString::fromStdString(author->second.nickname).toHtmlEscaped());

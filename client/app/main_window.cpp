@@ -536,6 +536,12 @@ void MainWindow::askAboutKnownServer(const ServerAddress& server, const QString&
     }
 }
 
+bool MainWindow::event(QEvent* event) {
+    if (event->type() == QEvent::ThemeChange)
+        followSystem();
+    return QMainWindow::event(event);
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
     // Without a place for the icon, there would be no way back.
     if (!quitting_ && settings_.closeToTray && (!useDevices_ || QSystemTrayIcon::isSystemTrayAvailable())) {
@@ -977,8 +983,7 @@ void MainWindow::applySettings(const Settings& settings) {
     // Answered in the settings.
     if (settings_.remoteControl && remoteBox_)
         remoteBox_->deleteLater();
-    if (applyTheme(settings_.theme, font_, settings_.textPercent))
-        connectPage_->setServers(settings_.servers);  // Its icons have the old colors.
+    applyTheme(settings_.theme, font_, settings_.textPercent);
     // Tests choose for themselves, whatever the computer is doing.
     away_.setMinutes(useDevices_ ? settings_.awayMinutes : 0);
     connection_.setTransferLimits(settings_.uploads, settings_.downloads);

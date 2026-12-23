@@ -120,7 +120,7 @@ struct Settings {
     enum class Notify { Off, Who, Message };
     Notify notify = Notify::Message;
 
-    Theme theme = Theme::Native;
+    Theme theme = Theme::System;
     /// Everything in the window, in percent; takes effect at the next start.
     int scalePercent = 100;
     /// Text, in percent of the system's size; takes effect at once.

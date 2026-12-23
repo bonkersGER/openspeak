@@ -55,6 +55,8 @@ private:
     void toggleFavorite();
     void removeServer();
     void updateServerButtons();
+    /// In the colors of the theme.
+    void updateIcons();
 
     QLineEdit* host_;
     QLineEdit* nickname_;

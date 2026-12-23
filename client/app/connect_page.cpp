@@ -46,6 +46,7 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
     auto* form = new QFormLayout{form_};
     form->setContentsMargins({});
     form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    form->setRowWrapPolicy(QFormLayout::WrapAllRows);
     form->addRow(tr("&Address"), host_);
     form->addRow(tr("&Nickname"), nickname_);
     form->addRow(tr("&Password"), password_);
@@ -156,10 +157,11 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
 }
 
 void ConnectPage::changeEvent(QEvent* event) {
-    if (event->type() == QEvent::PaletteChange)
-        // The names above the fields, where the style sheet makes these higher.
-        static_cast<QFormLayout*>(form_->layout())
-            ->setRowWrapPolicy(nativeLook() ? QFormLayout::DontWrapRows : QFormLayout::WrapAllRows);
+    if (event->type() == QEvent::PaletteChange) {
+        updateIcons();
+        if (!error_->isHidden())
+            showError(error_->text());
+    }
     QWidget::changeEvent(event);
 }
 
@@ -174,18 +176,25 @@ void ConnectPage::setServers(const QList<SavedServer>& servers) {
     servers_ = servers;
     const QSignalBlocker quiet{list_};
     list_->clear();
-    const auto star = icon(QStringLiteral("star"), palette().color(QPalette::Text));
-    const auto plain = icon(QStringLiteral("server"), palette().color(QPalette::PlaceholderText));
     int current = -1;
     for (const auto& server : servers_) {
-        auto* item = new QListWidgetItem{server.favorite ? star : plain, server.title(), list_};
+        auto* item = new QListWidgetItem{server.title(), list_};
         item->setToolTip(server.address.host);
         if (current < 0 && server.address.host.compare(host_->text().trimmed(), Qt::CaseInsensitive) == 0)
             current = list_->count() - 1;
     }
     list_->setCurrentRow(current);
     serverBox_->setVisible(!servers_.isEmpty());
+    updateIcons();
     updateServerButtons();
+}
+
+void ConnectPage::updateIcons() {
+    const auto star = icon(QStringLiteral("star"), palette().color(QPalette::Text));
+    const auto plain = icon(QStringLiteral("server"), palette().color(QPalette::PlaceholderText));
+    for (int i = 0; i < list_->count(); ++i)
+        list_->item(i)->setIcon(servers_[i].favorite ? star : plain);
+    favorite_->setIcon(icon(QStringLiteral("star"), palette().color(QPalette::ButtonText)));
 }
 
 void ConnectPage::setServer(const ServerAddress& address) {
@@ -274,7 +283,6 @@ void ConnectPage::updateServerButtons() {
     remove_->setEnabled(chosen);
     const bool favorite = chosen && servers_[row].favorite;
     favorite_->setText(favorite ? tr("Remove from favorites") : tr("Add to favorites…"));
-    favorite_->setIcon(icon(QStringLiteral("star"), palette().color(QPalette::ButtonText)));
 }
 
 void ConnectPage::setConnecting(bool connecting) {

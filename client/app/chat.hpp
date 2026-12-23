@@ -61,7 +61,7 @@ protected:
 private:
     /// Something in the log, kept to write it anew when the colors change.
     struct Line {
-        enum class Kind { Event, Says, Does };
+        enum class Kind { Event, Says };
         Kind kind;
         QString time;
         QString name;  ///< Who, as HTML; empty for events.
@@ -78,7 +78,7 @@ private:
         MessageInput* input = nullptr;
         QToolButton* file = nullptr;
         QToolButton* folder = nullptr;
-        QPushButton* submit = nullptr;  ///< Not in the native look, where the enter key does it.
+        QPushButton* submit = nullptr;
         std::vector<Line> lines;
         QString name;
         std::uint32_t sessionId = 0;  ///< 0 while the person is not connected.

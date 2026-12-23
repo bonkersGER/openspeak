@@ -85,7 +85,7 @@ constexpr int kScreenColumn = 1;
 constexpr int kCameraColumn = 2;
 constexpr int kBadgeColumn = 3;  ///< Hidden while nobody has any.
 enum ItemType { kChannel = QTreeWidgetItem::UserType, kUser };
-constexpr int kNoteRole = Qt::UserRole + 2;   ///< Shown on the right, not in the native look.
+constexpr int kNoteRole = Qt::UserRole + 2;   ///< Shown on the right.
 constexpr int kOwnRole = Qt::UserRole + 3;    ///< Whether we are in this channel.
 constexpr int kWatchRole = Qt::UserRole + 4;  ///< Whether their screen can be watched by a button.
 constexpr int kBadgesRole = Qt::UserRole + 5;      ///< List of icons, from left to right.
@@ -101,6 +101,19 @@ constexpr int kWideFrom = 760;
 constexpr int kWhispererMs = 3000;
 /// The same for talking although the microphone is off.
 constexpr int kUnheardMs = 3000;
+
+QFont smaller(QFont font) {
+    font.setPointSizeF(font.pointSizeF() * 0.9);
+    return font;
+}
+
+/// Of the column with the button to watch a screen, which says one of two things.
+int watchButtonWidth(const QFont& font) {
+    auto bold = smaller(font);
+    bold.setWeight(QFont::DemiBold);
+    const QFontMetrics metrics{bold};
+    return std::max(metrics.horizontalAdvance(ServerPage::tr("Watch")), metrics.horizontalAdvance(ServerPage::tr("Close"))) + 32;
+}
 
 /// Draws the symbols of somebody's groups in a row, at the right edge, and names the one under
 /// the pointer.
@@ -159,10 +172,8 @@ public:
 protected:
     void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         const auto* item = itemFromIndex(index);
-        if (nativeLook() || !item) {
-            QTreeWidget::drawRow(painter, option, index);
+        if (!item)
             return;
-        }
         const auto row = QRectF{0, static_cast<double>(option.rect.y()), static_cast<double>(viewport()->width()),
                                 static_cast<double>(option.rect.height())}
                              .adjusted(0.5, 0.5, -0.5, -0.5);
@@ -179,8 +190,7 @@ protected:
         QTreeWidget::drawRow(painter, option, index);
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        auto small = font();
-        small.setPointSizeF(small.pointSizeF() * 0.9);
+        auto small = smaller(font());
         if (const auto note = item->data(0, kNoteRole).toString(); !note.isEmpty()) {
             painter->setFont(small);
             painter->setPen(palette().color(QPalette::PlaceholderText));
@@ -264,11 +274,7 @@ private:
     void highlight(QTreeWidgetItem* channel) {
         if (channel == target_)
             return;
-        if (target_)
-            target_->setBackground(0, {});
         target_ = channel;
-        if (target_ && nativeLook())
-            target_->setBackground(0, palette().color(QPalette::Highlight).lighter(170));
         viewport()->update();
     }
 
@@ -328,7 +334,7 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(kScreenColumn, QHeaderView::Fixed);
     tree_->header()->setMinimumSectionSize(30);
-    tree_->header()->resizeSection(kScreenColumn, 30);
+    tree_->setColumnHidden(kScreenColumn, true);
     tree_->header()->setSectionResizeMode(kCameraColumn, QHeaderView::Fixed);
     tree_->header()->resizeSection(kCameraColumn, 30);
     tree_->header()->setSectionResizeMode(kBadgeColumn, QHeaderView::Fixed);
@@ -338,6 +344,8 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     tree_->setExpandsOnDoubleClick(false);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_->setIconSize({18, 18});
+    // Qt's usual step is wide; deep channel trees would move far to the right.
+    tree_->setIndentation(18);
     tree_->setUniformRowHeights(true);
 
     chat_ = new Chat{connection_};
@@ -347,6 +355,9 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     parts_->setObjectName("parts");
     side_ = new QWidget;
     auto* side = new QVBoxLayout{side_};
+    side->setContentsMargins(0, 14, 0, 0);
+    for (auto* label : {title_, status_})
+        label->setContentsMargins(16, 0, 16, 0);
     side->addWidget(title_);
     side->addWidget(status_);
     side->addWidget(tree_, 1);
@@ -355,6 +366,7 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     parts_->setStretchFactor(0, 3);
     parts_->setStretchFactor(1, 2);
     parts_->setChildrenCollapsible(false);
+    parts_->setHandleWidth(1);
 
     whisperText_ = new QLabel;
     whisperText_->setObjectName("whisperText");
@@ -424,6 +436,8 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
 
     for (auto* button : {share_, camera_, priority_, link_, settings_, disconnect_})
         button->setProperty("quiet", true);  // For the style sheet.
+    for (auto* button : {microphone_, sound_, priority_, share_, camera_, link_, settings_, disconnect_})
+        button->setIconSize({19, 19});
 
     controls_ = new QHBoxLayout;
     controls_->addWidget(microphone_);
@@ -448,10 +462,13 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     footer_ = new QFrame;
     footer_->setObjectName("footer");
     auto* footer = new QVBoxLayout{footer_};
+    footer->setContentsMargins(16, 10, 10, 10);
     footer->addWidget(shareBar_);
     footer->addWidget(whisperBar_);
     footer->addLayout(bottom_);
-    auto* layout = new QVBoxLayout{this};
+    auto* layout = new QVBoxLayout{this};  // From edge to edge, with lines between.
+    layout->setContentsMargins({});
+    layout->setSpacing(0);
     layout->addWidget(parts_, 1);
     layout->addWidget(footer_);
     dress();
@@ -479,8 +496,7 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     connect(camera_, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& at) { Q_EMIT cameraMenuRequested(camera_->mapToGlobal(at)); });
     connect(&connection_, &Connection::screenShared, this, [this](const User& user) {
-        log((nativeLook() ? tr("%1 is sharing a screen. Click the symbol next to the name to watch.")
-                          : tr("%1 is sharing a screen. Click \"Watch\" next to the name to see it."))
+        log(tr("%1 is sharing a screen. Click \"Watch\" next to the name to see it.")
                 .arg(QString::fromStdString(user.nickname)));
     });
     connect(&connection_, &Connection::problem, this, &ServerPage::log);
@@ -770,11 +786,10 @@ void ServerPage::resizeEvent(QResizeEvent* event) {
 }
 
 void ServerPage::dress() {
-    const bool native = nativeLook(), wide = parts_->orientation() == Qt::Horizontal;
+    const bool wide = parts_->orientation() == Qt::Horizontal;
     auto font = QApplication::font();
     font.setPointSizeF(font.pointSizeF() * 1.4);
-    if (!native)
-        font.setWeight(QFont::DemiBold);
+    font.setWeight(QFont::DemiBold);
     title_->setFont(font);
     font = QApplication::font();
     font.setWeight(QFont::DemiBold);
@@ -783,32 +798,13 @@ void ServerPage::dress() {
     bottom_->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     bottom_->setStretch(0, wide ? 1 : 0);
     sharing_->setDirection(bottom_->direction());
-
-    for (auto* button : {microphone_, sound_, priority_, share_, camera_, link_, settings_, disconnect_})
-        button->setIconSize(native ? QSize{16, 16} : QSize{19, 19});
-
-    // From edge to edge with lines between, or with the margins of the system.
-    if (native)
-        layout()->unsetContentsMargins();
-    else
-        layout()->setContentsMargins({});
-    layout()->setSpacing(native ? -1 : 0);
-    side_->layout()->setContentsMargins(0, native ? 0 : 14, 0, 0);
-    footer_->layout()->setContentsMargins(native ? QMargins{} : QMargins{16, 10, 10, 10});
-    for (auto* label : {title_, status_})
-        label->setContentsMargins(native ? QMargins{} : QMargins{16, 0, 16, 0});
-    parts_->setHandleWidth(native ? style()->pixelMetric(QStyle::PM_SplitterWidth) : 1);
-
-    // Qt's usual step is wide; deep channel trees would move far to the right.
-    tree_->setIndentation(native ? 12 : 18);
-    tree_->header()->resizeSection(kScreenColumn, native ? 30 : 92);
 }
 
 void ServerPage::fitButtons() {
     const auto show = [this](bool texts) {
         for (auto* button : {microphone_, sound_}) {
             // Qt leaves hardly any room between symbol and text.
-            const auto text = !texts ? QString{} : (nativeLook() ? QString{} : QStringLiteral(" ")) + button->accessibleName();
+            const auto text = texts ? QStringLiteral(" ") + button->accessibleName() : QString{};
             if (button->text() == text)
                 continue;
             const auto shortcut = button->shortcut();
@@ -817,15 +813,16 @@ void ServerPage::fitButtons() {
         }
     };
     show(true);
-    controls_->setSpacing(nativeLook() ? -1 : 6);
+    controls_->setSpacing(6);
     const auto around = layout()->contentsMargins() + footer_->layout()->contentsMargins();
     int free = width() - around.left() - around.right();
     for (int i = 0; i < controls_->count(); ++i)
         if (const auto* button = controls_->itemAt(i)->widget(); button && !button->isHidden())
             free -= button->sizeHint().width() + std::max(controls_->spacing(), 6);
     show(free >= 0);
-    controls_->setSpacing(nativeLook() ? -1 : free >= 0 ? 6 : 3);
+    controls_->setSpacing(free >= 0 ? 6 : 3);
 }
+
 void ServerPage::updateState() {
     const auto state = connection_.state();
     const bool online = state == Connection::State::Online;
@@ -867,7 +864,7 @@ void ServerPage::updateState() {
     settings_->setIcon(icon(QStringLiteral("settings"), normal));
     link_->setVisible(online);
     updateLink();
-    disconnect_->setIcon(icon(QStringLiteral("disconnect"), nativeLook() ? normal : warningColor()));
+    disconnect_->setIcon(icon(QStringLiteral("disconnect"), warningColor()));
 
     whisperButton_->setIcon(icon(QStringLiteral("whisper"), normal));
     priority_->setIcon(icon(QStringLiteral("megaphone"), normal));
@@ -902,6 +899,7 @@ void ServerPage::rebuildTree() {
     QCollator collator;
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     qsizetype most = 0;  // Symbols next to one name.
+    int screenWidth = 0;
     // Once for all, as finding the channels in a single one looks at every channel.
     auto channels = server.channelTree();
     const auto add = [&](const auto& self_, QTreeWidgetItem* parent, std::uint32_t id) -> void {
@@ -924,17 +922,12 @@ void ServerPage::rebuildTree() {
             channel->setData(0, Qt::AccessibleDescriptionRole, tr("no access"));
         else if (info.afk)
             channel->setToolTip(0, tr("Whoever is away is moved here"));
-        if (info.temporary) {
-            auto font = channel->font(0);
-            font.setItalic(true);
-            channel->setFont(0, font);
+        if (info.temporary)
             channel->setToolTip(0, tr("Disappears when nobody is in it any more"));
-        }
-        if (here || !nativeLook()) {
-            auto font = channel->font(0);
-            font.setWeight(nativeLook() ? QFont::Bold : QFont::DemiBold);
-            channel->setFont(0, font);
-        }
+        auto font = channel->font(0);
+        font.setWeight(QFont::DemiBold);
+        font.setItalic(info.temporary);
+        channel->setFont(0, font);
         if (currentType == kChannel && currentId == id)
             tree_->setCurrentItem(channel);
 
@@ -963,8 +956,9 @@ void ServerPage::rebuildTree() {
                 item->setToolTip(0, Qt::convertFromPlainText(
                     tr("Profile %1").arg(QString::fromStdString(user.fingerprint))));
             if (user.sharing) {
-                const bool button = !nativeLook() && connection_.mayWatch(user);
+                const bool button = connection_.mayWatch(user);
                 item->setData(0, kWatchRole, button);
+                screenWidth = std::max(screenWidth, button ? watchButtonWidth(tree_->font()) : 30);
                 if (!button)
                     item->setIcon(kScreenColumn, icon(QStringLiteral("screen"), speakingColor()));
                 const auto text = self && self->sessionId == userId ? tr("Others can watch your screen")
@@ -1012,6 +1006,9 @@ void ServerPage::rebuildTree() {
     };
     for (const auto id : channels[std::nullopt])
         add(add, tree_->invisibleRootItem(), id);
+    tree_->setColumnHidden(kScreenColumn, screenWidth == 0);
+    if (screenWidth > 0)
+        tree_->header()->resizeSection(kScreenColumn, screenWidth);
     tree_->setColumnHidden(kBadgeColumn, most == 0);
     if (most > 0)
         tree_->header()->resizeSection(kBadgeColumn, static_cast<int>(most) * kBadgeStep + 8);
@@ -1083,13 +1080,11 @@ void ServerPage::updateUserItem(QTreeWidgetItem* item, const User& user, Voice v
                            ? palette().color(QPalette::PlaceholderText)
                                                           : warningColor();
     item->setIcon(0, icon(look, color));
-    if (!nativeLook()) {
-        const bool heard = speaking || look == QStringLiteral("whisper");
-        auto font = item->font(0);
-        font.setWeight(heard ? QFont::DemiBold : QFont::Normal);
-        item->setFont(0, font);
-        item->setForeground(0, heard ? QBrush{color} : QBrush{});
-    }
+    const bool heard = speaking || look == QStringLiteral("whisper");
+    auto font = item->font(0);
+    font.setWeight(heard ? QFont::DemiBold : QFont::Normal);
+    item->setFont(0, font);
+    item->setForeground(0, heard ? QBrush{color} : QBrush{});
 
     const auto name = QString::fromStdString(user.nickname);
     item->setText(0, user.sessionId == connection_.server().ownSessionId ? tr("%1 (you)").arg(name)

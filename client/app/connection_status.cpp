@@ -141,7 +141,7 @@ void ConnectionStatus::dress() {
         palette.setColor(QPalette::WindowText, quiet);
         row->name->setPalette(palette);
     }
-    layout()->setContentsMargins(nativeLook() ? QMargins{9, 9, 9, 9} : QMargins{14, 12, 14, 14});
+    layout()->setContentsMargins(14, 12, 14, 14);
 }
 
 void ConnectionStatus::changeEvent(QEvent* event) {

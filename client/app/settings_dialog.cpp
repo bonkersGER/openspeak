@@ -299,7 +299,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
 
     theme_ = new QComboBox;
     theme_->setObjectName("theme");
-    theme_->addItem(tr("Native"), static_cast<int>(Theme::Native));
+    theme_->addItem(tr("Like the system"), static_cast<int>(Theme::System));
     theme_->addItem(tr("Black"), static_cast<int>(Theme::Black));
     theme_->addItem(tr("Night blue"), static_cast<int>(Theme::NightBlue));
     theme_->addItem(tr("Teal, dark"), static_cast<int>(Theme::TealDark));

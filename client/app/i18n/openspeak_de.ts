@@ -1250,10 +1250,6 @@ Klicken für den Verbindungsstatus</translation>
         <translation>%1 hat die Kamera an. Klick auf die Kamera neben dem Namen, um die Kameras zu sehen.</translation>
     </message>
     <message>
-        <source>%1 is sharing a screen. Click the symbol next to the name to watch.</source>
-        <translation>%1 teilt einen Bildschirm. Klicke zum Zuschauen auf das Symbol neben dem Namen.</translation>
-    </message>
-    <message>
         <source>%1 connected</source>
         <translation>%1 ist jetzt verbunden</translation>
     </message>
@@ -1800,10 +1796,6 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Nachrichten an mich</translation>
     </message>
     <message>
-        <source>Native</source>
-        <translation>Nativ</translation>
-    </message>
-    <message>
         <source>Black</source>
         <translation>Schwarz</translation>
     </message>
@@ -2126,6 +2118,10 @@ Klicken für den Verbindungsstatus</translation>
     <message>
         <source>You were too quiet to be transmitted. Move the marker under “Sensitivity” to the left, or turn the microphone up.</source>
         <translation>Du warst zu leise, um übertragen zu werden. Schiebe den Regler bei „Empfindlichkeit“ nach links oder stelle das Mikrofon lauter.</translation>
+    </message>
+    <message>
+        <source>Like the system</source>
+        <translation>Wie das System</translation>
     </message>
     <message>
         <source>While you are connected, your fingerprint on that server is shown here. Admins find you by it.</source>

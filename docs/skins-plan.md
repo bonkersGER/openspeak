@@ -1,6 +1,6 @@
 # Plan: Skins angleichen, Kanäle und Nutzer trennen, Tray zeigt das Sprechen
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 und 2 sind gebaut. Die Fehler sind mit dem echten
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 3 sind gebaut. Die Fehler sind mit dem echten
 Client nachgestellt. Die Bilder zeigen den echten Client, die Entwürfe darin sind Probefassungen
 außerhalb des Repos.
 
@@ -10,7 +10,7 @@ außerhalb des Repos.
 |---|---|---|
 | 1 | Fensterauswahl beim Teilen: überlappende Zeilen | – |
 | 2 | Kleine Fehler in den neuen Skins | – |
-| 3 | Alle Skins gleich aufgebaut, „Nativ“ wird „System“ | – |
+| 3 | Alle Skins gleich aufgebaut, „Nativ“ wird „Wie das System“ | – |
 | 4 | Kanäle und Nutzer optisch trennen | Schritt 3 |
 | 5 | Tray-Symbol zeigt, dass man spricht | – |
 | 6 | Bilder, Texte, Release | 1–5 |
@@ -81,19 +81,19 @@ zwischen ihnen und „Nativ“:
 **Weg:** „Nativ“ wird eine fünfte Farbtabelle, deren Farben aus der Palette von Windows kommen. Das
 ist ausprobiert und geht hell wie dunkel. Dann gibt es nur noch einen Aufbau zu pflegen und zu testen.
 
-- [ ] `theme.cpp`: Farben für „System“ aus `QApplication::palette()` berechnen, nachdem Fusion und die
+- [x] `theme.cpp`: Farben für „System“ aus `QApplication::palette()` berechnen, nachdem Fusion und die
       Palette des Systems gesetzt sind.
-- [ ] Wechselt Windows im Betrieb zwischen hell und dunkel oder die Akzentfarbe, wird neu gefärbt.
+- [x] Wechselt Windows im Betrieb zwischen hell und dunkel oder die Akzentfarbe, wird neu gefärbt.
       Dabei auch die Symbole auf der Startseite erneuern, die heute nur beim Skin-Wechsel folgen.
-- [ ] `nativeLook()` und alle Verzweigungen darauf entfernen: `server_page.cpp`, `chat.cpp`,
+- [x] `nativeLook()` und alle Verzweigungen darauf entfernen: `server_page.cpp`, `chat.cpp`,
       `connect_page.cpp`, `connection_status.cpp` und `app_test.cpp`.
-- [ ] Den Hinweis „Klicke auf das Symbol neben dem Namen“ streichen, es gibt nur noch „Ansehen“.
-- [ ] Einstellungen: „Nativ“ heißt „System (wie Windows)“. Die gespeicherte Zahl 0 bleibt, niemand
+- [x] Den Hinweis „Klicke auf das Symbol neben dem Namen“ streichen, es gibt nur noch „Ansehen“.
+- [x] Einstellungen: „Nativ“ heißt „Wie das System“. Die gespeicherte Zahl 0 bleibt, niemand
       verliert seine Einstellung.
-- [ ] Hoher Kontrast in Windows: Rahmen und Text nehmen dann direkt die Farben des Systems.
-- [ ] Die Bildschirm-Spalte ist nur so breit, wie sie gebraucht wird. Heute sind es immer 92 px, auch
+- [x] Hoher Kontrast in Windows: Rahmen und Text nehmen dann direkt die Farben des Systems.
+- [x] Die Bildschirm-Spalte ist nur so breit, wie sie gebraucht wird. Heute sind es immer 92 px, auch
       wenn niemand teilt.
-- [ ] Tests: `themes()` und „nichts wird abgeschnitten“ laufen über alle fünf Skins.
+- [x] Tests: `themes()` und „nichts wird abgeschnitten“ laufen über alle fünf Skins.
 
 **Fertig, wenn** `nativeLook` im Code nicht mehr vorkommt und dieselbe Szene in allen fünf Skins bis
 auf die Farben gleich aussieht.
