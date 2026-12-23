@@ -256,6 +256,7 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
         }
         Change::Kick { .. }
         | Change::Mute { .. }
+        | Change::Move { .. }
         | Change::LockTwoFactor { .. }
         | Change::LogIn { .. }
         | Change::Announce { .. }

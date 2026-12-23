@@ -261,6 +261,8 @@ const de = {
   Banned: "Gesperrt",
   "Ban lifted": "Sperre aufgehoben",
   "Removed from the server": "Vom Server entfernt",
+  "Moved to another channel": "In einen anderen Channel verschoben",
+  "from {from} to {to}": "von {from} nach {to}",
   "new name: {name}": "neuer Name: {name}",
   // My account
   "Change password": "Passwort ändern",

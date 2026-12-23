@@ -385,7 +385,7 @@ async fn move_session(
     Path(session_id): Path<SessionId>,
     Body(MoveTo { channel_id }): Body<MoveTo>,
 ) -> Result<StatusCode> {
-    server.hub.move_user_as(Some(account), session_id, channel_id)?;
+    server.move_as(Actor::Account(account), session_id, channel_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

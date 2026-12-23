@@ -41,6 +41,7 @@ function title({ action, details }: AuditEntry): string {
     unban: "Ban lifted",
     kick: "Removed from the server",
     mute: details.muted ? "Muted" : "Allowed to speak again",
+    move: "Moved to another channel",
     set_server_name: "Server renamed",
     set_server_password: details.enabled ? "Server password changed" : "Server password removed",
     announce: "Announcement to everybody",
@@ -81,6 +82,8 @@ function more({ action, details }: AuditEntry): string {
       return String(details.ip);
     case "kick":
       return String(details.reason);
+    case "move":
+      return t("from {from} to {to}", { from: String(details.from), to: String(details.to) });
     case "set_message_rate":
     case "set_channel_rate": {
       const rate = details.rate as { count: number; seconds: number };

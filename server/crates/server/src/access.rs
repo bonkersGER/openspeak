@@ -336,6 +336,27 @@ impl Access {
         self.covers(actor, target, None)
     }
 
+    /// Whether `actor` may move `target` between two channels: with permission to move people in
+    /// both, and not somebody who ranks higher. The others need not be allowed to join there,
+    /// but whoever moves themselves does.
+    pub fn may_move(
+        &self,
+        actor: Option<AccountId>,
+        target: Option<AccountId>,
+        from: Option<ChannelId>,
+        to: Option<ChannelId>,
+    ) -> bool {
+        let Some(actor) = actor else { return false };
+        let can = |permission, channel| self.can(Some(actor), permission, channel);
+        can(Permission::MoveUsers, from)
+            && can(Permission::MoveUsers, to)
+            && if target == Some(actor) {
+                can(Permission::Join, to)
+            } else {
+                self.outranks(actor, target)
+            }
+    }
+
     /// Whether `actor` would gain nothing by logging in as `target`.
     pub fn may_impersonate(&self, actor: AccountId, target: AccountId) -> bool {
         self.outranks(actor, Some(target))
@@ -691,6 +712,32 @@ mod tests {
         assert!(access.has_administrator());
         access.accounts.get_mut(&ADMIN).unwrap().disabled = true;
         assert!(!access.has_administrator());
+    }
+
+    #[test]
+    fn moving_needs_both_channels_and_the_rank_or_the_right_to_join() {
+        use Permission::MoveUsers;
+        let mut access = access(&[
+            rule(Subject::Account(MEMBER), None, MoveUsers, true),
+            rule(Subject::Group(ADMINS), None, ManagePermissions, true),
+            rule(Subject::Group(ADMINS), None, MoveUsers, true),
+        ]);
+        let (lobby, private) = (Some(LOBBY), Some(PRIVATE));
+        let to_lobby = |access: &Access, by, who| access.may_move(by, who, lobby, lobby);
+        assert!(to_lobby(&access, Some(ADMIN), Some(MEMBER)));
+        assert!(!to_lobby(&access, Some(MEMBER), Some(ADMIN)), "ranks higher");
+        assert!(!to_lobby(&access, None, None), "nobody in particular");
+        // Server-wide rules do not count in the private channel.
+        assert!(!access.may_move(Some(ADMIN), Some(MEMBER), lobby, private));
+        access.rules.push(rule(Subject::Account(ADMIN), private, MoveUsers, true));
+        assert!(access.may_move(Some(ADMIN), Some(MEMBER), lobby, private));
+        // Oneself only where one may join, whatever the rank.
+        assert!(!access.may_move(Some(ADMIN), Some(ADMIN), lobby, private));
+        access.rules.push(rule(Subject::Account(ADMIN), private, Join, true));
+        assert!(access.may_move(Some(ADMIN), Some(ADMIN), lobby, private));
+        assert!(to_lobby(&access, Some(MEMBER), Some(MEMBER)));
+        access.rules.push(rule(Subject::Account(MEMBER), lobby, Join, false));
+        assert!(!to_lobby(&access, Some(MEMBER), Some(MEMBER)));
     }
 
     #[test]

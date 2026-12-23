@@ -51,6 +51,7 @@ macro_rules! both {
 both!(
     names_of_accounts_are_protected,
     moderators_throw_out_guests_but_not_admins,
+    moving_people_is_checked_and_recorded,
     changed_permissions_take_effect_at_once,
     nobody_can_raise_their_own_rights,
     subchannels_belong_to_the_channel_around_them,
@@ -354,6 +355,72 @@ async fn moderators_throw_out_guests_but_not_admins(kind: Kind) {
     assert_eq!(banned["details"]["account_id"], member);
     assert_eq!(find("kick").unwrap()["details"]["reason"], "tooloud");
     assert_eq!(find("unban").unwrap()["actor"], "Mod");
+    db.drop().await;
+}
+
+async fn moving_people_is_checked_and_recorded(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let id = account(&store, "Mod", Some("Moderator")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let me = json!({ "kind": "account", "id": id });
+    api.rule(me, Some(TALK), "join", json!(false)).await;
+    let mut admin = enter_quietly(server, "Admin").await;
+    let mut moderator = enter_quietly(server, "Mod").await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+
+    // Moderators cannot get themselves in where they may not join, nor move those above them.
+    let to = |session_id, channel_id| ClientMessage::MoveUser { session_id, channel_id };
+    for who in [moderator.id, admin.id] {
+        moderator.ws.send(&to(who, TALK)).await;
+        assert_eq!(moderator.ws.error().await, ErrorCode::PermissionDenied);
+    }
+    guest.send(&to(guest_id, TALK)).await;
+    assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+
+    // They can move others there, and admins can move everybody.
+    let moved = |m| match m {
+        ServerMessage::UserMoved { session_id, channel_id } => Some((session_id, channel_id)),
+        ServerMessage::Error { code, .. } => panic!("{code:?}"),
+        _ => None,
+    };
+    moderator.ws.send(&to(guest_id, TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, TALK));
+    admin.ws.send(&to(moderator.id, TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (moderator.id, TALK));
+    // Out of there on their own, and nothing happens to those who are there already.
+    moderator.ws.send(&to(moderator.id, LOBBY)).await;
+    assert_eq!(guest.recv_until(moved).await, (moderator.id, LOBBY));
+    moderator.ws.send(&to(guest_id, TALK)).await;
+    // Temporary channels are recorded by their name.
+    let den = ClientMessage::CreateChannel { name: "Den".into(), temporary: true, parent_id: None };
+    admin.ws.send(&den).await;
+    let created = |m| match m {
+        ServerMessage::ChannelCreated { channel } => Some(channel.id),
+        _ => None,
+    };
+    let den = guest.recv_until(created).await;
+    assert_eq!(guest.recv_until(moved).await, (admin.id, den));
+    admin.ws.send(&to(guest_id, den)).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, den));
+
+    let log = api.get("/audit").await;
+    let moves: Vec<_> = log.as_array().unwrap().iter().filter(|e| e["action"] == "move").collect();
+    let told: Vec<_> = moves
+        .iter()
+        .map(|e| [&e["actor"], &e["target"], &e["details"]["from"], &e["details"]["to"]])
+        .collect();
+    assert_eq!(
+        json!(told),
+        json!([
+            ["Admin", "guest", "Talk", "Den"],
+            ["Admin", "Mod", "Lobby", "Talk"],
+            ["Mod", "guest", "Lobby", "Talk"],
+        ])
+    );
     db.drop().await;
 }
 

@@ -151,6 +151,19 @@ pub struct Person {
     pub ip: IpAddr,
 }
 
+/// Somebody about to be moved by somebody else, for the audit log.
+#[derive(Debug, Clone)]
+pub struct Move {
+    pub name: String,
+    pub account_id: Option<AccountId>,
+    /// Names, as temporary channels are not stored.
+    pub from: String,
+    pub to: String,
+    /// Where the permissions of the two channels come from, see [`place_of`].
+    pub from_place: Option<ChannelId>,
+    pub to_place: Option<ChannelId>,
+}
+
 impl Hub {
     pub fn new(
         server_name: String,
@@ -429,38 +442,40 @@ impl Hub {
         Ok(())
     }
 
-    /// Needs permission to move users both where they are and where they go. Whether
-    /// they could have joined there themselves does not matter.
-    pub fn move_user(
+    /// Whether `by` may move somebody to a channel, see [`Access::may_move`], and what to record
+    /// of it. Nothing for those who move themselves, which is like joining, or who are there
+    /// already.
+    pub fn check_move(
         &self,
-        by: SessionId,
+        by: Option<AccountId>,
         id: SessionId,
         channel_id: ChannelId,
-    ) -> Result<(), Refusal> {
-        let account = self.lock().sessions.get(&by).ok_or(UNKNOWN_USER)?.user.account_id;
-        self.move_user_as(account, id, channel_id)
+    ) -> Result<Option<Move>, Refusal> {
+        let state = self.lock();
+        let user = state.may_move(by, id, channel_id)?;
+        if user.account_id == by || user.channel_id == channel_id {
+            return Ok(None);
+        }
+        Ok(Some(Move {
+            name: user.nickname.clone(),
+            account_id: user.account_id,
+            from: state.channel_name(user.channel_id),
+            to: state.channel_name(channel_id),
+            from_place: place_of(&state.temporary, user.channel_id),
+            to_place: place_of(&state.temporary, channel_id),
+        }))
     }
 
-    /// Like `move_user`, by an account that need not be connected, such as in the web
-    /// interface.
-    pub fn move_user_as(
+    /// Moves somebody for `by`, an account that need not be connected, such as in the web
+    /// interface. Checks the same as [`Self::check_move`], as something may have changed since.
+    pub fn move_user(
         &self,
         by: Option<AccountId>,
         id: SessionId,
         channel_id: ChannelId,
     ) -> Result<(), Refusal> {
         let mut state = self.lock();
-        if !state.has_channel(channel_id) {
-            return Err(UNKNOWN_CHANNEL);
-        }
-        let from = state.sessions.get(&id).ok_or(UNKNOWN_USER)?.user.channel_id;
-        let may = |c: ChannelId| {
-            let place = place_of(&state.temporary, c);
-            state.access.can(by, Permission::MoveUsers, place)
-        };
-        if !(may(from) && may(channel_id)) {
-            return Err(DENIED);
-        }
+        state.may_move(by, id, channel_id)?;
         self.place(&mut state, id, channel_id);
         self.settle(&mut state);
         Ok(())
@@ -1381,6 +1396,30 @@ impl State {
 
     fn has_channel(&self, id: ChannelId) -> bool {
         self.access.channels.contains_key(&id) || self.temporary.contains_key(&id)
+    }
+
+    fn channel_name(&self, id: ChannelId) -> String {
+        let stored = self.access.channels.get(&id).map(|c| &c.name);
+        stored.or(self.temporary.get(&id).map(|t| &t.name)).cloned().unwrap_or_default()
+    }
+
+    /// The user `id`, if `by` may move them to this channel.
+    fn may_move(
+        &self,
+        by: Option<AccountId>,
+        id: SessionId,
+        channel_id: ChannelId,
+    ) -> Result<&User, Refusal> {
+        if !self.has_channel(channel_id) {
+            return Err(UNKNOWN_CHANNEL);
+        }
+        let user = &self.sessions.get(&id).ok_or(UNKNOWN_USER)?.user;
+        let from = place_of(&self.temporary, user.channel_id);
+        let to = place_of(&self.temporary, channel_id);
+        if !self.access.may_move(by, user.account_id, from, to) {
+            return Err(DENIED);
+        }
+        Ok(user)
     }
 
     fn channels(&self) -> Vec<Channel> {

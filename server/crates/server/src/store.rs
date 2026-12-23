@@ -367,6 +367,19 @@ pub enum Change {
         account_id: Option<AccountId>,
         muted: bool,
     },
+    /// Like `Kick`, only in the audit log: somebody was moved to another channel.
+    Move {
+        name: String,
+        account_id: Option<AccountId>,
+        /// The names of the channels, which may be temporary ones.
+        from: String,
+        to: String,
+        /// Where the permissions of the two come from. Missing for the whole server.
+        #[serde(skip)]
+        from_place: Option<ChannelId>,
+        #[serde(skip)]
+        to_place: Option<ChannelId>,
+    },
     SetServerName {
         name: String,
     },
@@ -1229,6 +1242,9 @@ pub(crate) fn allowed(actor: Actor, change: &Change, access: &Access) -> bool {
         Change::Unban { .. } => can(Ban),
         Change::Kick { account_id, .. } => can(Kick) && outranks(*account_id),
         Change::Mute { account_id, .. } => can(MuteUsers) && outranks(*account_id),
+        Change::Move { account_id: target, from_place, to_place, .. } => {
+            access.may_move(account, *target, *from_place, *to_place)
+        }
         Change::SetServerName { .. }
         | Change::SetServerPassword { .. }
         | Change::Announce { .. }
@@ -1259,7 +1275,8 @@ fn target(change: &Change, access: &Access) -> String {
         | Change::CreateChannel { name, .. }
         | Change::Ban { name, .. }
         | Change::Kick { name, .. }
-        | Change::Mute { name, .. } => name.clone(),
+        | Change::Mute { name, .. }
+        | Change::Move { name, .. } => name.clone(),
         Change::SetServerName { .. } => access.server_name.clone().unwrap_or_default(),
         Change::SetMaxUsers { .. }
         | Change::SetServerPassword { .. }

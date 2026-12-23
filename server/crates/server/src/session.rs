@@ -289,7 +289,7 @@ async fn handle(message: ClientMessage, server: &Server, id: SessionId) -> Resul
         }
         ClientMessage::DeleteChannel { channel_id } => server.delete_channel(id, channel_id).await,
         ClientMessage::MoveUser { session_id, channel_id } => {
-            server.hub.move_user(id, session_id, channel_id)
+            server.move_as(server.actor_of(id)?, session_id, channel_id).await
         }
         ClientMessage::Kick { session_id, reason } => server.kick(id, session_id, &reason).await,
         ClientMessage::MuteUser { session_id, muted } => {

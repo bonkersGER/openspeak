@@ -47,7 +47,7 @@ Accounts belong to any number of groups. A new database has the groups *Admin* (
 | `send_files` | yes | Offer files to the own channel. Server-wide it also covers single people |
 | `priority_speaker` | yes | Speak with priority: while one holds the key for it, the others in the channel are turned down for those who hear it, and one is heard even when many talk at once |
 | `manage_channels` | yes | Create, rename and delete channels |
-| `move_users` | yes | Move others; needed in both channels |
+| `move_users` | yes | Move others; needed in both channels. Whoever moves themselves needs `join` as well |
 | `create_temporary_channels` | | Create channels that disappear when empty |
 | `kick` | | End somebody's connection |
 | `ban` | | Keep somebody out, and lift bans |
@@ -114,9 +114,9 @@ previous channel.
 
 ## Protection against taking over
 
-- Kicking, banning, disabling or deleting somebody needs every server-wide permission that
-  person has. Resetting a password, giving a bot a new key and handing an account over to another
-  profile need their permissions in all channels as well.
+- Kicking, banning, muting, moving, disabling or deleting somebody needs every server-wide
+  permission that person has. Resetting a password, giving a bot a new key and handing an account
+  over to another profile need their permissions in all channels as well.
 - Creating an account in a group needs `manage_permissions`, not only `manage_accounts`.
 - Backups need `manage_server` and `manage_permissions`: they hold the secrets of every account,
   and restoring one replaces all permissions.
@@ -150,8 +150,9 @@ limits count for each of them.
 ## Audit log
 
 Every change to accounts, groups, rules, channels and bans is recorded in the same transaction
-that makes it, together with who did it: if it cannot be recorded, it does not happen. Kicks are
-recorded as well, and so are logins to the web interface. Temporary channels and moving users are
-not. Entries contain the addresses of banned people, those of logins to the web interface, and the
-one wrong codes of an authenticator app came from, but never passwords, bot keys or their hashes. They are kept until somebody deletes them
+that makes it, together with who did it: if it cannot be recorded, it does not happen. Kicks,
+moving others and logins to the web interface are recorded as well, temporary channels and changing
+the channel oneself are not. Entries contain the addresses of banned people, those of logins to the
+web interface, and the one wrong codes of an authenticator app came from, but never passwords, bot
+keys or their hashes. They are kept until somebody deletes them
 from the table `audit_log`.
