@@ -12,7 +12,7 @@ import os
 import ssl
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Collection
 from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
@@ -81,6 +81,8 @@ class User:
     sharing: bool = False
     bot: bool = False
     admin: bool = False
+    # Of the profile's key, like 7F3A-91C2-4B5D-0E11. Accounts with a password and bots have none.
+    fingerprint: str | None = None
 
     @classmethod
     def _of(cls, data: dict[str, Any]) -> User:
@@ -95,6 +97,7 @@ class User:
             sharing=data.get("sharing", False),
             bot=data.get("bot", False),
             admin=data.get("admin", False),
+            fingerprint=data.get("fingerprint"),
         )
 
 
@@ -137,6 +140,14 @@ class Message:
 
 
 Handler = Callable[..., Awaitable[None]]
+
+
+def _people(allowed: Collection[str | int]) -> frozenset[str | int]:
+    """Fingerprints and account ids, ready to compare. Anything else is a mistake, such as None from
+    a setting that is missing, which must not let in those without a fingerprint."""
+    if isinstance(allowed, str) or not all(isinstance(who, (str, int)) for who in allowed):
+        raise TypeError("allowed is a list of fingerprints and account ids")
+    return frozenset(who.strip().upper() if isinstance(who, str) else who for who in allowed)
 
 
 def _with_port(address: str) -> str:
@@ -196,7 +207,8 @@ class Bot:
         self.channels: dict[int, Channel] = {}
 
         self._handlers: dict[str, list[Handler]] = {}
-        self._commands: dict[str, Handler] = {}
+        # With those who may give the command, or None for everybody.
+        self._commands: dict[str, tuple[Handler, frozenset[str | int] | None]] = {}
         self._connection: ClientConnection | None = None
         self._connected = asyncio.Event()
         self.player = Player(self)
@@ -258,13 +270,18 @@ class Bot:
         """`handler(user, old_channel_id)` when somebody changes the channel."""
         return self._register("move")(handler)
 
-    def command(self, name: str) -> Callable[[Handler], Handler]:
-        """`handler(message, arguments)` for messages like `!name arguments`."""
+    def command(
+        self, name: str, *, allowed: Collection[str | int] | None = None
+    ) -> Callable[[Handler], Handler]:
+        """`handler(message, arguments)` for messages like `!name arguments`, from everybody or
+        only from those in `allowed`: fingerprints of profiles, such as "7F3A-91C2-4B5D-0E11",
+        and account ids. A nickname proves nothing, somebody else can take it."""
+        people = None if allowed is None else _people(allowed)
 
         def register(handler: Handler) -> Handler:
             if not inspect.iscoroutinefunction(handler):
                 raise TypeError(f"{handler.__name__} must be declared with async def")
-            self._commands[name.lower()] = handler
+            self._commands[name.lower()] = handler, people
             return handler
 
         return register
@@ -466,8 +483,10 @@ class Bot:
         self._emit("message", message)
         if author and not author.bot and message.text.startswith(self.prefix):
             name, _, arguments = message.text[len(self.prefix) :].partition(" ")
-            handler = self._commands.get(name.lower())
-            if handler:
+            handler, people = self._commands.get(name.lower(), (None, None))
+            if handler and people is not None and people.isdisjoint((author.fingerprint, author.account_id)):
+                log.info("%s may not use the command %s", author.nickname, name.lower())
+            elif handler:
                 self._start(handler, message, arguments.strip())
 
     def _emit(self, event: str, *arguments: Any) -> None:

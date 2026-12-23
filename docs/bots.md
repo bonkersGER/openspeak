@@ -22,7 +22,8 @@ the old one stops working at once, and a bot connected with it is disconnected. 
 keeps it out until it is enabled again.
 
 Give a bot only the permissions it needs. A bot that kicks people needs `kick`, one that writes
-needs `write` in the channel. See [permissions.md](permissions.md).
+needs `write` in the channel. See [permissions.md](permissions.md). The library only sends sound, but
+the server also lets a bot listen: whoever has the key can hear what is said in the bot's channel.
 
 ## In Python
 
@@ -60,6 +61,8 @@ bot.run()
 - **Commands**: `@bot.command("name")` answers messages like `!name arguments`, in the channel
   and privately. Commands from other bots are ignored, so that bots cannot answer each other
   forever. Another prefix: `Bot(..., prefix="?")`.
+- **Who may give a command**: everybody who can write to the bot, unless `allowed` names some
+  people, see [below](#who-may-give-a-command).
 - **Messages**: `message.text`, `message.author` (a `User`, or None for a bot that wrote through
   HTTP), `message.author_name`, `message.channel_id`, `message.private`, and `message.reply()`.
 - **What the bot knows**: `bot.users` and `bot.channels`, kept up to date, `bot.me`,
@@ -71,6 +74,29 @@ bot.run()
 
 Complete bots are in [bots/python/examples](../bots/python/examples): one that greets people
 in its channel, one that rolls dice (`!roll 2d6`), and a music bot, see below.
+
+### Who may give a command
+
+A bot acts with its own permissions, whoever asks it to. If it may do more than the people on the
+server, say who may tell it to:
+
+```python
+@bot.command("kick", allowed=["7F3A-91C2-4B5D-0E11", 1])
+async def kick(message, arguments):
+    user = bot.user_named(arguments)
+    if user:
+        await bot.kick(user.session_id)
+```
+
+`allowed` holds fingerprints of profiles, as the web interface shows them under "Accounts", and
+account ids, as `GET /accounts` in the [API](api.md) and `message.author.account_id` tell them.
+Commands from others are ignored, and the log of the bot says so. Accounts with a password have no
+fingerprint, only an id. An id stays the same when the account is handed over to a new profile, the
+fingerprint does not.
+
+Other handlers can look at `message.author.fingerprint`, `message.author.account_id` and
+`message.author.admin` themselves. Do not go by the nickname: names of profiles without a group are
+not protected, so somebody else can come with the same one.
 
 ## Sound
 

@@ -90,9 +90,10 @@ def free_port() -> int:
 class Person:
     """Somebody in a voice client, as far as text goes."""
 
-    def __init__(self, connection, session_id: int):
+    def __init__(self, connection, session_id: int, fingerprint: str):
         self.connection = connection
         self.session_id = session_id
+        self.fingerprint = fingerprint
 
     @classmethod
     async def join(cls, port: int, nickname: str) -> "Person":
@@ -109,7 +110,9 @@ class Person:
         await connection.send(json.dumps({"v": 2, "type": "hello", "data": hello}))
         welcome = json.loads(await connection.recv())
         assert welcome["type"] == "welcome", welcome
-        return cls(connection, welcome["data"]["session_id"])
+        digest = hashlib.sha256(ed25519.public_key(seed)).hexdigest().upper()
+        fingerprint = "-".join(digest[at:at + 4] for at in range(0, 16, 4))
+        return cls(connection, welcome["data"]["session_id"], fingerprint)
 
     async def say(self, channel_id: int, text: str) -> None:
         data = {"channel_id": channel_id, "text": text}
@@ -368,6 +371,55 @@ class ConnectionTest(unittest.IsolatedAsyncioTestCase):
             await bot.stop()
             await asyncio.wait_for(running, 10)
 
+    async def test_commands_can_be_limited_to_some_people(self):
+        written = []
+        people = [
+            {"session_id": 2, "nickname": "Anna", "account_id": 7, "fingerprint": "7F3A-91C2-4B5D-0E11"},
+            {"session_id": 3, "nickname": "Admin", "account_id": 1, "fingerprint": None},
+            {"session_id": 4, "nickname": "Otto", "account_id": 8, "fingerprint": "0000-1111-2222-3333"},
+            {"session_id": 5, "nickname": "Other", "account_id": 2, "fingerprint": None},
+        ]
+
+        async def session(connection):
+            await connection.recv()
+            data = {"session_id": 1, "server_name": "S", "users": [{**p, "channel_id": 1} for p in people],
+                    "channels": [{"id": 1, "name": "Lobby", "temporary": False, "parent_id": None}]}
+            await connection.send(json.dumps({"v": 2, "type": "welcome", "data": data}))
+            for text in ("!some", "!nobody", "!all"):
+                for person in people:
+                    message = {"from": person["session_id"], "channel_id": 1, "text": text}
+                    await connection.send(json.dumps({"v": 2, "type": "channel_message", "data": message}))
+            async for raw in connection:
+                written.append(json.loads(raw)["data"]["text"])
+
+        async with serve(session, "127.0.0.1", 0) as server:
+            bot = Bot(f"127.0.0.1:{server.sockets[0].getsockname()[1]}", "key", tls=False)
+
+            @bot.command("some", allowed=["7f3a-91c2-4b5d-0e11", 1])
+            async def some(message, arguments):
+                await message.reply(f"some {message.author.nickname}")
+
+            @bot.command("nobody", allowed=[])
+            async def nobody(message, arguments):
+                await message.reply(f"nobody {message.author.nickname}")
+
+            @bot.command("all")
+            async def everybody(message, arguments):
+                await message.reply(f"all {message.author.nickname}")
+
+            running = asyncio.create_task(bot.start())
+            began = time.monotonic()
+            while len(written) < 6 and time.monotonic() - began < 10:
+                await asyncio.sleep(0.05)
+            self.assertEqual(written, ["some Anna", "some Admin", "all Anna", "all Admin", "all Otto", "all Other"])
+            await bot.stop()
+            await asyncio.wait_for(running, 10)
+
+        # What is no list of people, such as a setting that is missing, must not let anybody in.
+        for wrong in ("7F3A-91C2-4B5D-0E11", [None]):
+            with self.assertRaises(TypeError):
+                bot.command("some", allowed=wrong)
+
     async def test_the_music_bot_ends_with_songs_waiting(self):
         environment = {"OPENSPEAK_ADDRESS": "127.0.0.1:1", "OPENSPEAK_BOT_KEY": "key", "OPENSPEAK_TLS": "0"}
         with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "path", [*sys.path]):
@@ -486,6 +538,8 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
         greeting = await anna.heard("channel_message", lambda d: d["from"] == greeter.session_id)
         self.assertEqual(greeting["text"], "Welcome, Anna!")
         self.assertIn(anna.session_id, dice.users)
+        self.assertEqual(dice.users[anna.session_id].fingerprint, anna.fingerprint)
+        self.assertIsNone(dice.me.fingerprint)
 
         await anna.say(lobby, "!roll 3d6")
         answer = await anna.heard("channel_message", lambda d: d["from"] == dice.session_id)

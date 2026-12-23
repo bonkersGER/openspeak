@@ -197,7 +197,10 @@ message has `from` 0 and the bot's name in `bot_name`; otherwise `bot_name` is m
 
 ### Sound from bots
 
-Bots have no media connection. They send their sound over the WebSocket instead: every binary
+Bots need no media connection, and the Python library opens none. The server does not refuse one,
+though: a bot with a media connection hears its channel like everybody else there.
+
+Bots send their sound over the WebSocket instead: every binary
 message is one Opus packet (48 kHz, mono or stereo, up to 120 ms, usually 20 ms). The server
 passes it on like voice, to everybody in the bot's channel who hears, and only with `speak`
 there. It plays packets at the pace of their length, so a bot may send ahead by up to a second;
