@@ -20,6 +20,13 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/admin", get(|| async { Redirect::temporary("/admin/") }))
         .route("/admin/", get(|| async { file("index.html") }))
         .route("/admin/{*path}", get(|Path(path): Path<String>| async move { file(&path) }))
+        // The web client, see docs/webclient-plan.md. Nothing leads there yet.
+        .route("/talk", get(|| async { Redirect::temporary("/talk/") }))
+        .route("/talk/", get(|| async { file("talk/talk.html") }))
+        .route(
+            "/talk/{*path}",
+            get(|Path(path): Path<String>| async move { file(&format!("talk/{path}")) }),
+        )
 }
 
 fn file(path: &str) -> Response {
@@ -38,7 +45,7 @@ fn file(path: &str) -> Response {
         _ => "application/octet-stream",
     };
     // Names in assets/ contain a hash of the content.
-    let cache = match path.starts_with("assets/") {
+    let cache = match path.trim_start_matches("talk/").starts_with("assets/") {
         true => "public, max-age=31536000, immutable",
         false => "no-cache",
     };

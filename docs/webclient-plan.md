@@ -1,179 +1,168 @@
 # Plan: Webclient für OpenSpeak
 
-Stand: 20.12.2026, Version 0.1.17. Es ist noch nichts davon gebaut. Die Aussagen über Server und
-Protokoll sind im Code geprüft, die über das Verhalten der Browser müssen sich in Schritt 1
-bestätigen.
+Stand: 23.12.2026, Version 0.1.36. Ersetzt den Plan vom 20.12.2026. Schritt 1 ist gebaut und mit
+künstlichem Ton geprüft; der Versuch mit echten Mikrofonen steht aus. Die Schritte 2 und 3 sind noch
+nicht angefangen.
 
 ## Ziel
 
-Sprechen, Hören und Schreiben im Browser, ohne etwas zu installieren. Der Webclient läuft als
-eigener Docker-Container neben dem Server und lässt sich weglassen, aktualisieren und neu starten,
-ohne den Server anzufassen.
+Auf einer LAN-Party ohne Installation mitreden:
 
-**Version 1** umfasst Sprache und Chat (Schritte 1 bis 3). Bildschirme, Webcams und Dateien folgen
-in eigenen Versionen (Schritte 4 und 5).
+1. `10.0.0.5:9870` in den Browser tippen und die Zertifikatswarnung einmal bestätigen
+2. Namen eingeben, auf „Beitreten“ klicken, Mikrofon erlauben
+3. Sprechen
 
-Nicht geplant sind die Verwaltung (bleibt unter `/admin` am Server) und ein Webclient, der sich mit
-beliebigen Servern verbindet: Ein Container gehört zu genau einem Server.
+Der Webclient ist der schnelle Einstieg, kein Ersatz für den Windows-Client. Wer mehr will, findet
+auf der Seite den Link zum Installer.
 
-## Aufbau
+## Umfang von Version 1
+
+| Dabei | Nicht dabei |
+|---|---|
+| Name, Serverpasswort falls nötig; beim nächsten Mal ist der Name schon da | Konten, Import und Export von Profilen |
+| Channels mit den Leuten darin, wechseln, auch mit Channel-Passwort | Channels anlegen, Leute verschieben, kicken, bannen |
+| Sprechen und bis zu 12 Leute gleichzeitig hören | Flüstern, Priority Speaker |
+| Sprachaktivierung mit Regler, Push-to-Talk bei Tab im Vordergrund | globale Tasten (kann kein Browser) |
+| Mikrofon und Ton stummschalten, Gesamtlautstärke, Wahl des Mikrofons | Lautstärke je Person |
+| Anzeige, wer spricht und wer stumm ist | Bildschirme, Webcams, Dateien |
+| einfacher Text-Chat im Channel und privat | Icons, Skins, automatische Abwesenheit |
+| neu verbinden nach Abbruch, aber nicht nach Kick oder Bann | eigene Ansicht für Handys |
+| Deutsch und Englisch | |
+
+Der Chat ist dabei, weil Nachrichten an Webnutzer sonst unbemerkt verschwinden: Der Absender sieht
+seine Nachricht als zugestellt, auch wenn der Browser sie nicht anzeigt.
+
+## Aufbau: im Server statt im eigenen Container
+
+Der erste Plan sah einen eigenen Container vor, der `/ws` an den Server weiterreicht. Für das neue Ziel
+ist es besser, wenn der Server die Seite selbst ausliefert, so wie heute schon `/admin/`:
 
 ```
-Browser ──HTTPS + WSS──> openspeak-webclient (neu, TCP 9873) ──WSS──> openspeak-server (TCP 9870)
-   └──────────── Sprache und Video, DTLS-SRTP, direkt per UDP 9871 ────────────┘
+Browser ──HTTPS + WSS, TCP 9870──> openspeak-server
+   └──────── Sprache, UDP 9871 ────────┘
 ```
 
-Der Container hat zwei Aufgaben: die Seite ausliefern und `/ws` an den Server weiterreichen. Sprache
-und Video gehen direkt vom Browser zum Server und werden durch ihn nicht verzögert. UDP 9871 muss
-für die Browser also erreichbar sein, wie heute schon für den Windows-Client.
+- **Nichts zusätzlich einzurichten.** Gleiche Adresse, gleicher Port, eine Zertifikatswarnung. Das geht
+  auch bei Servern ohne Docker.
+- **Der Server sieht die echten Adressen.** Hinter einem weiterreichenden Container teilen sich alle
+  Webnutzer die Limits einer Adresse (30 Logins pro Minute, 100 neue Profile pro Stunde), und
+  Bann-Regeln für Adressen träfen alle.
+- **Seite und Server passen immer zusammen**, weil sie dieselbe Version haben.
+- **Viel weniger zu bauen:** kein eigenes Programm, kein zweites Image, kein festes Docker-Netz.
 
-### Warum `/ws` weitergereicht wird
+Dagegen spricht: Ein Update der Seite braucht ein Update des Servers. Und die Seite läuft unter derselben
+Adresse wie die Verwaltung. Deren Login liegt im `sessionStorage`, also je Tab; die Verwaltung öffnet den
+Webclient deshalb immer in einem neuen Tab mit `noopener`. Dazu bleibt die strenge
+`Content-Security-Policy`, und Texte anderer Leute werden nie als HTML eingesetzt.
 
-Server haben meist ein selbst erstelltes Zertifikat. Auf einer Seite kann man die Warnung des
-Browsers bestätigen. Eine WebSocket-Verbindung von dort zu einem anderen Port mit einem unbekannten
-Zertifikat scheitert dagegen ohne Nachfrage. Kommen Seite und `/ws` von derselben Adresse, reicht
-eine Bestätigung.
+## Gemessen
 
-### Das Programm im Container
+Auf der Entwicklungs-VM, über die LAN-Adresse, mit künstlichem Mikrofon:
 
-Ein kleines Rust-Programm im Workspace `server/`, Arbeitsname `openspeak-webclient`:
+| Frage | Ergebnis |
+|---|---|
+| Geht das Mikrofon mit dem selbst erstellten Zertifikat? | in Edge ja, nachdem die Warnung weggeklickt ist; WebSocket ebenso |
+| Nimmt der Server ein im Browser erzeugtes Profil an? | ja, ohne Änderung am Server |
+| Wie lange dauert es vom Login bis zur Sprachverbindung? | rund 0,15 s |
+| Sind mehrere Sprecher richtig zugeordnet? | ja, drei gleichzeitig |
+| Hören sich Edge, Firefox und der Windows-Client gegenseitig? | ja, in alle Richtungen |
+| Schweigt der Browser in Pausen wirklich? | ja, 0 Pakete |
+| Fehlt nach einer Pause der Anfang eines Wortes? | nein, wenn ein Browser zuhört |
+| Was kostet das an Verzögerung? | rund 20 ms: 80–85 ms statt 63 ms zwischen zwei Browsern |
 
-- **Eigenes Zertifikat**, beim ersten Start erstellt und in einem Volume aufbewahrt. Der Code dafür
-  steht in `server/crates/server/src/tls.rs` und wird gemeinsam genutzt. Alternativ ein Zertifikat
-  einer Zertifizierungsstelle über Dateien.
-- **Prüfung des Servers** anhand seines öffentlichen Schlüssels, wie bei allen anderen Clients. Er
-  wird eingestellt oder beim ersten Verbinden gemerkt. Ein geänderter Schlüssel wird abgelehnt.
-- **Festes Ziel**: Die Adresse des Servers kommt nur aus der Einstellung, nie aus der Anfrage.
-- **Prüfung von `Origin`** bei `/ws`, damit keine fremde Seite den Container benutzt.
-- **`X-Forwarded-For`** wird mit der echten Adresse neu gesetzt, nicht übernommen.
-- Strenge `Content-Security-Policy`, kein Laden von fremden Adressen.
+Chrome selbst, Safari, Handys und echte Mikrofone sind noch nicht ausprobiert.
 
-Caddy oder nginx wären weniger eigener Code. Caddys selbst erstellte Zertifikate laufen aber nach
-Stunden ab, sodass der Browser immer wieder warnen würde, und beide prüfen den Server nicht anhand
-seines Schlüssels.
+## Was zu bauen ist
 
-### Die Oberfläche
+### Server
 
-React, TypeScript und Vite wie in `web/`, aber als eigenes Projekt `webclient/`. Sie hat keinen Code
-der Verwaltung und läuft unter einer anderen Adresse als diese, kommt also nicht an deren Logins.
+1. **Nummer des Opus-Formats je Verbindung** (gebaut). `engine.rs` nahm Opus nur unter Nummer 111 an
+   und sendete auch so. Chrome und Edge verwenden 111, Firefox 109 und wäre stumm geblieben. Der Server
+   merkt sich jetzt die ausgehandelte Nummer je Verbindung; für vorhandene Clients ändert sich nichts.
+   Dazu beginnen die Nummern der Sitzungen bei 4, weil 1 bis 3 in den Paketen Flüstern, Bildschirmton
+   und Priority Speaker bedeuten.
+2. **Seite ausliefern** unter `/talk/` (gebaut). `/` führt ab Schritt 3 dorthin statt nach `/admin/`.
+3. **Schalter** auf der Seite „Server“ der Verwaltung, dazu `--no-web-client`. Ist der Webclient aus,
+   führt `/` wie bisher zur Verwaltung.
+4. **Link in der Übersicht** der Verwaltung, neben dem `openspeak://`-Link.
 
-### Compose
+Am Protokoll ändert sich nichts.
 
-```yaml
-  webclient:
-    image: ghcr.io/bonkersger/openspeak-webclient:<Version>
-    profiles: [webclient]
-    restart: unless-stopped
-    depends_on: [server]
-    ports:
-      - "9873:9873/tcp"
-    environment:
-      OPENSPEAK_SERVER: server:9870
-      # OPENSPEAK_SERVER_KEY: <Schlüssel aus dem Link des Servers>
-    volumes:
-      - webclient:/data
-```
+### Seite
 
-Dazu kommt ein Netzwerk mit fester Adresse für den Container, siehe unten. Gestartet wird mit
-`docker compose --profile webclient up -d`.
+Eine zweite Seite im Projekt `web/`, mit React, TypeScript und Vite wie die Verwaltung. Damit gelten
+Build, Übersetzungsprüfung, Browser-Tests und CI gleich mit. Der Code der Verwaltung wird nicht mitgeladen.
 
-## Änderungen am Server
-
-1. **Nummern der Formate (Payload Types).** `server/crates/media/src/engine.rs` nimmt Opus nur unter
-   Nummer 111 an und sendet auch so. Chrome verwendet 111, Firefox meist 109 und bliebe damit stumm.
-   Bei Video gilt dasselbe für VP9 (98) und H.264 (102). Der Server muss sich die ausgehandelten
-   Nummern je Verbindung merken und beim Weiterleiten umsetzen. Für vorhandene Clients ändert sich
-   nichts.
-2. **Echte Adressen.** `--trusted-proxy` gibt es schon, es nimmt genau eine IP-Adresse. Der Container
-   bekommt deshalb eine feste. Ohne das träfen Sperren, Login-Limits und das Limit für neue Profile
-   alle Webnutzer gemeinsam. Wer schon einen Reverse-Proxy davor hat, braucht eine Liste von
-   Adressen; das ist eine kleine Erweiterung.
-
-## Anmeldung
-
-Der Browser erzeugt ein Profil wie der Windows-Client. Ein Konto ist nicht nötig.
-
-- Schlüssel, Ableitung je Server und Signatur wie in [protocol.md](protocol.md#profiles)
-  beschrieben, mit der Kryptografie des Browsers (Ed25519, HMAC-SHA-256). Sehr alte Browser können
-  kein Ed25519 und bekommen einen Hinweis.
-- **Import** eines aus dem Windows-Client exportierten Profils. Damit bleiben Rechte und Gruppen
-  erhalten.
-- **Export**, denn wer die Browserdaten löscht, verliert sonst das Profil.
-- Das Serverpasswort wird abgefragt, wenn der Server eines hat.
-
-## Sprache im Browser
-
-- **Verbindung:** Der Server nimmt je Verbindung nur ein Angebot an. Alle Hörplätze und das Mikrofon
-  werden deshalb gleich zu Beginn ausgehandelt, auch wenn jemand nur zuhören will.
-- **Wer spricht:** Welcher Hörplatz gerade wem gehört, steht als CSRC in den Paketen. Der Browser
-  liefert das über `getContributingSources()`. Daran hängen Sprecheranzeige und Lautstärke je
-  Person.
-- **Sprechpausen:** Andere Clients erkennen Sprechende daran, dass Pakete ankommen, und Browser
-  senden auch bei Stille weiter. Der Webclient muss das Senden deshalb selbst anhalten. Kandidat ist
-  ein Encoded Transform, der Pakete in Pausen verwirft, ersatzweise das Abschalten des Senders.
-- **Echo, Rauschen, Pegel:** übernimmt der Browser.
+- **Anmeldung:** Der Browser erzeugt beim ersten Besuch einen Ed25519-Schlüssel und behält ihn. So
+  erkennt der Server die Person am nächsten Tag wieder, und nach dem Neuladen ersetzt sie sich selbst,
+  statt doppelt da zu sein. Davon sieht man nichts außer dem Namensfeld. Browser ohne Ed25519 bekommen
+  einen Hinweis.
+- **Sprechpausen:** Ein AudioWorklet misst den Pegel, ein Worker (`RTCRtpScriptTransform`) wirft die
+  fertigen Pakete weg, solange niemand spricht. Der Ton läuft dafür 25 ms hinter der Messung her, damit
+  der Anfang eines Wortes nicht fehlt. Zwei einfachere Wege taugen nicht: Mit `track.enabled = false`
+  sendet der Browser Stille weiter und gälte bei allen dauernd als sprechend. `encodings[0].active`
+  schaltet das Senden zwar ab, schneidet aber von jedem Wort 13–37 ms weg und verzerrt den Anfang. Das
+  Worklet ist auch nötig, weil Browser normale Timer im Hintergrund drosseln, und beim Spielen ist der
+  Tab im Hintergrund.
+- **Wer spricht**, steht als CSRC in den Paketen; der Browser liefert es über
+  `getContributingSources()`.
+- **Echo, Rauschen, Pegel** übernimmt der Browser.
+- **Nur Opus anbieten**, ohne RED. Sonst schreibt der Server bei jedem Beitritt zwölf Warnungen ins
+  Log.
+- **Keine Messung der Bandbreite.** Chrome und Edge schicken dafür leere Pakete, die der Server ablehnt;
+  bei den Zuhörern fehlen dann Nummern in der Reihe. Die Seite streicht die passenden Zeilen aus ihrem
+  Angebot, seitdem lehnt der Server nichts mehr ab.
 
 ## Schritte
 
-### 1. Machbarkeit
+### 1. Durchstich
 
-Eine minimale Seite ohne Gestaltung: anmelden, Channel betreten, sprechen, hören. Dazu die
-Payload Types im Server.
+Opus-Nummer im Server und eine schlichte Seite: Name, Beitreten, Channel wechseln, stummschalten. Noch
+nicht verlinkt, erreichbar unter `https://<server>:9870/talk/`.
 
-Fertig, wenn:
+Gebaut am 23.12.2026. Abgeschlossen ist der Schritt, wenn mit echten Mikrofonen:
 
 - Chrome, Edge und Firefox in beide Richtungen mit dem Windows-Client sprechen
-- in Sprechpausen keine Pakete gesendet werden
-- mehrere Sprechende richtig zugeordnet sind
-- das Mikrofon auch mit selbst erstelltem Zertifikat funktioniert
+- der Anfang eines Satzes nach einer Pause nicht abgeschnitten ist
+- es weiterläuft, während ein Spiel im Vollbild im Vordergrund ist, mindestens eine Stunde lang
 
-Erst danach wird die Oberfläche gebaut. Scheitert einer der Punkte, wird der Plan angepasst.
+Das geht nicht auf der Entwicklungs-VM, es braucht echte Leute und Mikrofone. Dabei zeigt sich auch, ob
+die feste Schwelle von −45 dB als Vorgabe taugt.
 
 ### 2. Oberfläche
 
-- Channelbaum mit Icons, Gruppen-Icons und Admin-Schild
-- Sprecheranzeige, Lautstärke je Person
-- Mikrofon und Ton stummschalten, Sprachaktivierung, Push-to-Talk
-- Auswahl von Mikrofon und Lautsprecher, soweit der Browser das erlaubt
-- Chat im Channel und zwischen zwei Personen
-- automatisches Wiederverbinden, aber nicht nach Kick oder Bann
-- Deutsch und Englisch
+Alles aus der Tabelle oben, dazu verständliche Meldungen für die Fälle, die auf einer LAN-Party
+vorkommen: Mikrofon abgelehnt oder keines da, Name vergeben, Passwort falsch, Server voll, UDP gesperrt.
+Ohne Mikrofon kann man trotzdem zuhören.
 
-### 3. Container
+### 3. Ausliefern
 
-- Programm, Dockerfile und Compose-Profil wie oben
-- CI: bauen, starten, zwei Browser mit künstlichem Mikrofon gegen einen echten Server
-- Veröffentlichung des Images mit jedem Versions-Tag, gleiche Nummer wie der Server
-- Anleitung in der README, Installation auf dem Testserver
+Schalter, Link in der Verwaltung, `/` umstellen, README, Changelog, Browser-Tests in der CI, Update des
+Testservers.
 
-Das ist Version 1.
+Für die Tests wichtig: Edge 159 stürzt ab, wenn der Server `127.0.0.1` als Adresse für Sprache nennt.
+Der Testserver muss deshalb eine andere Adresse des Rechners verwenden.
 
-### 4. Zuschauen
+### Danach, nur bei Bedarf
 
-Geteilte Bildschirme und Webcams ansehen, mit Ton und Bild im Bild.
-
-### 5. Senden
-
-Eigene Webcam, eigener Bildschirm und Dateien. Danach eine Ansicht für Handys und Moderation per
-Menü.
+In dieser Reihenfolge: Lautstärke je Person, geteilte Bildschirme ansehen, Ansicht für Handys, QR-Code
+in der Verwaltung.
 
 ## Risiken und Grenzen
 
 | Thema | Folge | Umgang |
 |---|---|---|
-| Browser senden bei Stille | Webnutzer gelten dauernd als sprechend und belegen Hörplätze | in Schritt 1 klären |
-| Mikrofon nur über HTTPS | ohne bestätigtes Zertifikat kein Sprechen | Anleitung; für Safari und iPhone ein echtes Zertifikat empfehlen |
-| Push-to-Talk | geht nur, solange der Tab im Vordergrund ist | Hinweis; sonst Sprachaktivierung |
-| Flüstern | Browser können das nötige CSRC nicht setzen: hören ja, senden nein | später über eine Protokolländerung |
-| Browser ohne passendes H.264 | der Teilende muss für alle auf VP9 umstellen, was seinen Prozessor belastet | in Schritt 4 testen und anzeigen |
-| Bildschirm aus dem Browser | Browser verpacken VP9 anders, als unser Protokoll es vorschreibt | unsicherster Teil, deshalb zuletzt |
-| Abwesenheit | der Browser sieht nur den eigenen Tab | in Version 1 nur von Hand |
+| Zertifikatswarnung | schreckt Leute ab | kurze Anleitung in der README; wer eine Domain hat, nimmt ein echtes Zertifikat (`--tls-cert`) |
+| Push-to-Talk im Spiel | geht nicht, der Browser sieht die Taste nur im eigenen Tab | Sprachaktivierung ist Standard, Hinweis bei der Auswahl |
+| Laute Halle | Sprachaktivierung öffnet durch die Nachbarn | Regler mit Pegelanzeige, Vorgabe in Schritt 1 ermitteln |
+| Safari und iPhone | WebSockets mit selbst erstelltem Zertifikat sind dort möglicherweise gesperrt | nicht zugesagt; einmal ausprobieren |
+| Gebundene Logins (seit 0.1.31) | Browser können den Schlüssel des Zertifikats nicht sehen. Ein Profil aus dem Windows-Client würde deshalb abgelehnt, und mit `--refuse-old-logins` jeder Webnutzer | kein Import von Profilen; mit dieser Option ist der Webclient aus |
+| Browserdaten gelöscht oder privates Fenster | neues Profil, zugeteilte Gruppen sind weg | für Gäste egal, wer Rechte braucht, nimmt den Windows-Client |
+| Viele Gäste | jeder Browser legt ein Konto an, wie heute jeder Windows-Client | nichts nötig |
 
-## Offene Entscheidungen
+## Entschieden am 23.12.2026
 
-| Frage | Vorschlag |
-|---|---|
-| Port | 9873 |
-| Umfang von Version 1 | Sprache und Chat |
-| Anmeldung | Browserprofil mit Import und Export; Login mit Konto später |
-| Standardmäßig an? | nein, nur mit dem Compose-Profil `webclient` |
+- Der Server liefert die Seite selbst aus, kein eigener Container.
+- Der Webclient ist standardmäßig an. Wer nicht jeden hereinlassen will, setzt ein Serverpasswort.
+- `/` führt zum Webclient, die Verwaltung bleibt unter `/admin/`.
+- Einfacher Text-Chat ist in Version 1 dabei.

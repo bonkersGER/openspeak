@@ -1,5 +1,6 @@
-// Texts are written in English where they are used. `t` only accepts texts that are
-// listed here, so a missing translation fails the build.
+// The texts of the administration, see `translator`.
+
+import { locale, translator } from "./language";
 
 const de = {
   // Login and frame
@@ -588,14 +589,7 @@ const de = {
 
 export type Text = keyof typeof de;
 
-export const german = navigator.language.toLowerCase().startsWith("de");
-export const locale = german ? "de" : "en";
-document.documentElement.lang = locale;
-
-export function t(text: Text, values: Record<string, string | number> = {}): string {
-  const template: string = german ? de[text] : text;
-  return template.replace(/\{(\w+)\}/g, (all, name: string) => String(values[name] ?? all));
-}
+export const t = translator(de);
 
 export function errorText(code: string, message: string): string {
   if (Object.hasOwn(de, message)) {

@@ -3,7 +3,8 @@
 
 import { type PointerEvent, useId, useState } from "react";
 import { type Stats, type StatsSample, useData } from "../api";
-import { type Text, locale, t } from "../i18n";
+import { type Text, t } from "../i18n";
+import { locale } from "../language";
 
 const WIDTH = 600;
 const HEIGHT = 120;

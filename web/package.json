@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "dev:talk": "vite --config vite.talk.config.ts --open /talk/talk.html",
+    "build": "tsc && vite build && vite build --config vite.talk.config.ts",
     "test": "playwright test"
   },
   "dependencies": {

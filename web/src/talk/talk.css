@@ -1,0 +1,49 @@
+.talk {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+  display: grid;
+  gap: 1rem;
+}
+.talk button[aria-pressed="true"] {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+.channels,
+.people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.channels .channels {
+  padding-left: 1.5rem;
+}
+.channels button {
+  width: 100%;
+  margin-top: 0.4rem;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.channels button[aria-current] {
+  background: var(--selected);
+}
+.people li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.light {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  border: 1px solid var(--control-line);
+}
+.speaking .light {
+  background: var(--accent);
+  border-color: var(--accent);
+}
