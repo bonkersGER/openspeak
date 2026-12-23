@@ -3,6 +3,47 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.33
+
+Safer everywhere, mostly thanks to Nigcra, who sent more than thirty changes. Old and new versions
+still work together, and everybody should update, servers as well.
+
+- **Notification area:** The icon shows when your screen or camera is shared, and its menu ends both.
+- **Muting:** Somebody muted by a moderator stays muted when they connect again, until a moderator
+  lifts it.
+- **Moving people:** Moderators can no longer move people who rank higher, or themselves into channels
+  they may not join. The audit log shows who moved whom.
+- **Names:** Names that only look the same count as the same, and nobody can call themselves like an
+  announcement or the console of the server.
+- **Joining a server:** The question about a new server shows its key also when you come by a link, and
+  the Enter key alone no longer trusts one. A server that announces endless channels or people no
+  longer freezes OpenSpeak.
+- **Files:** A made-up list of files no longer fills the memory of the receiver.
+- **Voice:** Somebody in the same network can no longer throw you out of a conversation by repeating
+  your packets.
+- **Updates:** The settings say when the last check for updates worked.
+- **Log:** The log of the client names only the server of a link, no longer the whole link.
+- **Passwords:** A new password or authenticator app also ends voice connections that were made with
+  the old password. After many wrong passwords for one account each address has far fewer attempts,
+  without locking the account. Wrong server passwords no longer keep others at the same address out
+  of the web interface.
+- **Bots:** In Python, a command can be limited to some people with `allowed`. The example music bot
+  refuses links into its own network, and `OPENSPEAK_MUSIC_HOSTS` names the hosts it may play.
+- **For those who run a server, please read:**
+  - The API no longer accepts `http` from other computers. With a proxy on the same machine, or with
+    `--no-tls` and no `--trusted-proxy`, `/metrics` always needs a token.
+  - One person can be connected 5 times at once, and limits against flooding count for the person;
+    see `--max-per-person` and `--max-per-address`.
+  - The logs name the addresses of those who connect or fail to log in, and the audit log those of
+    logins to the web interface.
+  - `compose.yaml` gives the container only the rights it needs, and 1 GB of memory at most;
+    `OPENSPEAK_MEMORY_LIMIT` changes it.
+  - New: `openspeak-server new-certificate-key` for when somebody else may have the old key,
+    `--password-file` and `--metrics-token-file`, `--hsts`, and `--no-icon-search`. The search for icons
+    says which services on the internet it asks.
+- **Releases:** You can check that the installer and the Docker image were built from the public source,
+  see "Where a release comes from" in the README. `SECURITY.md` says how to report a security hole.
+
 ## 0.1.32
 
 Many smaller corrections everywhere. Old and new versions still work together, and everybody should
