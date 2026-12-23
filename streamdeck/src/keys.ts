@@ -35,16 +35,20 @@ export interface Look {
   image: string;
 }
 
+/** Why nothing has changed, though nothing went wrong. */
+export const alreadyShared = "already-shared";
+
 export interface Key {
   /** The last part of the UUID in the manifest. */
   name: string;
   look(state: State): Look;
   /** `wanted` is the state chosen in a multi action; otherwise the key turns it over. */
   command(wanted?: number): Command;
-  /** Looks the same after it has worked, so that has to be said. */
-  confirms?: true;
-  /** Pictures for answers that are no failure, shown for a moment instead of the warning sign. */
-  answers?: Readonly<Record<string, string>>;
+  /**
+   * The picture that answers a press for a moment. `problem` is why it has not worked, if so. Without
+   * a picture, the usual one shows what has worked, and the sign of the Stream Deck what has not.
+   */
+  answer(problem: string | undefined, state: State): string | undefined;
 }
 
 function toggle(name: string, what: Command["do"], usually: "on" | "off", on: (s: State) => boolean, can: (s: State) => boolean): Key {
@@ -57,6 +61,8 @@ function toggle(name: string, what: Command["do"], usually: "on" | "off", on: (s
       return { state: changed ? 1 : 0, image: `${name}-${changed ? other : usually}` };
     },
     command: (wanted) => ({ do: what, to: wanted === undefined ? "toggle" : wanted === 0 ? usually : other }),
+    // What is usually on is red while it is off. Red for a failure would look as if nobody heard you.
+    answer: (problem, state) => (problem !== undefined && usually === "off" ? `${name}-${on(state) ? "on" : "off"}-failed` : undefined),
   };
 }
 
@@ -70,7 +76,7 @@ export const keys: readonly Key[] = [
     name: "switch",
     look: (state) => ({ state: 0, image: state.connected && state.share ? "switch-on" : "switch-none" }),
     command: () => ({ do: "share", to: "front" }),
-    confirms: true,
-    answers: { "already-shared": "switch-same" },
+    // Looks the same after it has worked, so that has to be said, too.
+    answer: (problem) => (problem === undefined ? "switch-done" : problem === alreadyShared ? "switch-same" : "switch-failed"),
   },
 ];

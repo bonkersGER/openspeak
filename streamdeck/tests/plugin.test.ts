@@ -102,8 +102,12 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   const image = (context: string) => told.findLast((m) => m["event"] === "setImage" && m["context"] === context)?.["payload"].image;
   const state = (context: string) => told.findLast((m) => m["event"] === "setState" && m["context"] === context)?.["payload"].state;
   const shows = (context: string, name: string) => until(`${context} shows ${name}`, () => image(context) === `imgs/keys/${name}.svg`);
+  // Not only the latest picture: on a busy computer, what is shown for a moment may be gone again.
+  const answers = async (context: string, name: string, then: string) => {
+    await until(`${context} answers ${name}`, () => told.some((m) => m["event"] === "setImage" && m["context"] === context && m["payload"].image === `imgs/keys/${name}.svg`));
+    await shows(context, then);
+  };
   const alerts = () => told.filter((m) => m["event"] === "showAlert").length;
-  const ticks = () => told.filter((m) => m["event"] === "showOk").map((m) => m["context"]);
 
   await until("registered", () => told.some((m) => m["event"] === "registerPlugin" && m["uuid"] === "me"));
   for (const name of ["microphone", "sound", "camera", "screen", "switch"]) send("willAppear", name);
@@ -133,24 +137,28 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   send("keyDown", "switch");
   await until("a second command", () => openspeak.commands.length === 2);
   assert.deepEqual([openspeak.commands[1]!["do"], openspeak.commands[1]!["to"]], ["share", "front"]);
-  // Its picture stays the same, so a tick says that it worked.
-  await until("a tick", () => ticks().length === 1);
+  // It is the same as before then, so for a moment it says how that went.
+  await answers("switch", "switch-done", "switch-on");
   openspeak.refuse = "no-window";
   send("keyDown", "switch");
-  await until("an alert for what was refused", () => alerts() === 2);
-  // Nothing went wrong if the window is shared already: a picture for a moment, and no sign.
+  send("keyDown", "camera");
+  await Promise.all([answers("switch", "switch-failed", "switch-on"), answers("camera", "camera-off-failed", "camera-off")]);
   openspeak.refuse = "already-shared";
   send("keyDown", "switch");
-  // Not only the latest picture: on a busy computer, this one may be gone again.
-  await until("the window is shared already", () => told.some((m) => m["event"] === "setImage" && m["payload"].image === "imgs/keys/switch-same.svg"));
-  await shows("switch", "switch-on");
+  await answers("switch", "switch-same", "switch-on");
+  assert.equal(alerts(), 1);
   openspeak.refuse = "";
 
   // In a multi action, what was chosen there counts.
   send("willAppear", "camera", { isInMultiAction: true }, "multi");
   send("keyDown", "camera", { isInMultiAction: true, userDesiredState: 1 }, "multi");
-  await until("a chosen command", () => openspeak.commands.length === 5);
-  assert.deepEqual([openspeak.commands[4]!["do"], openspeak.commands[4]!["to"]], ["camera", "on"]);
+  await until("a chosen command", () => openspeak.commands.length === 6);
+  assert.deepEqual([openspeak.commands[5]!["do"], openspeak.commands[5]!["to"]], ["camera", "on"]);
+  // Its pictures are not seen there, so the sign has to say what went wrong.
+  openspeak.refuse = "no-right";
+  send("keyDown", "camera", { isInMultiAction: true, userDesiredState: 1 }, "multi");
+  await until("an alert in a multi action", () => alerts() === 2);
+  openspeak.refuse = "";
 
   // The same key on another page, and nothing said twice.
   send("willAppear", "microphone", {}, "second");
@@ -180,7 +188,6 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   await until("a quick command", () => openspeak.commands.length === count + 1);
   assert.equal(openspeak.commands.at(-1)!["to"], "off");
   assert.equal(alerts(), 2);
-  // The other keys show by their picture that they worked.
-  assert.deepEqual(ticks(), ["switch"]);
+  assert.ok(!told.some((m) => m["event"] === "showOk"));
   await openspeak.stop();
 });
