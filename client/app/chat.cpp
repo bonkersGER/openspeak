@@ -392,7 +392,7 @@ void Chat::write(const Page& page, const Line& line) {
     const auto quiet = QStringLiteral("color: %1; font-size: %2pt")
                            .arg(palette().color(QPalette::PlaceholderText).name())
                            .arg(QApplication::font().pointSizeF() * 0.9);
-    const auto author = palette().color(line.own ? QPalette::Accent : QPalette::Text).name();
+    const auto author = (line.own ? ownColor() : palette().color(QPalette::Text)).name();
     page.view->append(event ? QStringLiteral("<span style=\"%1\">%2&ensp;%3</span>")
                                   .arg(quiet, line.time, html)
                             : QStringLiteral("<span style=\"font-weight: 600; color: %1\">%2</span>&ensp;"
