@@ -423,6 +423,7 @@ update_translations` in `client/` and translate the new entries in `client/app/i
 - [Monitoring](docs/monitoring.md)
 - [Testing the Windows client by hand](docs/testing-windows.md) (German)
 - [Roadmap](docs/roadmap.md)
+- [Reporting a security hole](SECURITY.md)
 
 ## License
 
