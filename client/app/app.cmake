@@ -18,6 +18,7 @@ add_library(openspeak_ui STATIC
     app/profile_store.cpp app/profile_store.hpp
     app/main_window.cpp app/main_window.hpp
     app/meeting_window.cpp app/meeting_window.hpp
+    app/menu_parts.cpp app/menu_parts.hpp
     app/message_input.cpp app/message_input.hpp
     app/picture.cpp app/picture.hpp
     app/remote_control.cpp app/remote_control.hpp

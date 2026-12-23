@@ -898,6 +898,18 @@
         <translation>Ein Stream Deck möchte OpenSpeak steuern. Seine Tasten könnten dann ohne weitere Rückfrage Mikrofon, Ton und Kamera ein- und ausschalten und das Fenster im Vordergrund teilen. Erlauben? Du kannst es in den Einstellungen ändern.</translation>
     </message>
     <message>
+        <source>Chosen camera (not connected)</source>
+        <translation>Gewählte Kamera (nicht angeschlossen)</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Einstellungen…</translation>
+    </message>
+    <message>
+        <source>%1 (not connected)</source>
+        <translation>%1 (nicht angeschlossen)</translation>
+    </message>
+    <message>
         <source>Turn to the right</source>
         <translation>Nach rechts drehen</translation>
     </message>
@@ -1033,6 +1045,25 @@
     </message>
 </context>
 <context>
+    <name>openspeak::app::MenuParts</name>
+    <message>
+        <source>System default</source>
+        <translation>Standardgerät</translation>
+    </message>
+    <message>
+        <source>System default (%1)</source>
+        <translation>Standardgerät (%1)</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Lautstärke</translation>
+    </message>
+    <message>
+        <source>Volume: %1 %</source>
+        <translation>Lautstärke: %1 %</translation>
+    </message>
+</context>
+<context>
     <name>openspeak::app::ScreenCapture</name>
     <message>
         <source>Whole screen</source>
@@ -1159,22 +1190,6 @@
     <message>
         <source>Close</source>
         <translation>Schließen</translation>
-    </message>
-    <message numerus="yes">
-        <source>Turn your camera off. %n watching.
-Right click to turn or mirror the picture.</source>
-        <translation>
-            <numerusform>Kamera ausschalten. %n schaut zu.
-Rechtsklick, um das Bild zu drehen oder zu spiegeln.</numerusform>
-            <numerusform>Kamera ausschalten. %n schauen zu.
-Rechtsklick, um das Bild zu drehen oder zu spiegeln.</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Show your camera to the others in this channel.
-Right click to turn or mirror the picture.</source>
-        <translation>Den anderen in diesem Channel deine Kamera zeigen.
-Rechtsklick, um das Bild zu drehen oder zu spiegeln.</translation>
     </message>
     <message>
         <source>Ping: %1
@@ -1324,6 +1339,22 @@ Klicken für den Verbindungsstatus</translation>
         <source>Show your screen to the others in this channel</source>
         <translation>Den anderen in diesem Channel deinen Bildschirm zeigen</translation>
     </message>
+    <message numerus="yes">
+        <source>Turn your camera off. %n watching.
+Right click to choose the camera or turn the picture.</source>
+        <translation>
+            <numerusform>Kamera ausschalten. %n schaut zu.
+Rechtsklick, um die Kamera zu wählen oder das Bild zu drehen.</numerusform>
+            <numerusform>Kamera ausschalten. %n schauen zu.
+Rechtsklick, um die Kamera zu wählen oder das Bild zu drehen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Show your camera to the others in this channel.
+Right click to choose the camera or turn the picture.</source>
+        <translation>Den anderen in diesem Channel deine Kamera zeigen.
+Rechtsklick, um die Kamera zu wählen oder das Bild zu drehen.</translation>
+    </message>
     <message>
         <source>H.264 (graphics card)</source>
         <translation>H.264 (Grafikkarte)</translation>
@@ -1373,20 +1404,24 @@ Klicken für den Verbindungsstatus</translation>
         <translation>Ton an</translation>
     </message>
     <message>
-        <source>Turn the microphone on or off (%1)</source>
-        <translation>Mikrofon ein- oder ausschalten (%1)</translation>
-    </message>
-    <message>
-        <source>Turn all sound on or off (%1)</source>
-        <translation>Gesamten Ton ein- oder ausschalten (%1)</translation>
-    </message>
-    <message>
         <source>no access</source>
         <translation>kein Zutritt</translation>
     </message>
     <message>
         <source>Whoever is away is moved here</source>
         <translation>Wer abwesend ist, wird hierher verschoben</translation>
+    </message>
+    <message>
+        <source>Turn the microphone on or off (%1)
+Right click for the device and its volume.</source>
+        <translation>Mikrofon ein- oder ausschalten (%1)
+Rechtsklick für das Gerät und seine Lautstärke.</translation>
+    </message>
+    <message>
+        <source>Turn all sound on or off (%1)
+Right click for the device and its volume.</source>
+        <translation>Gesamten Ton ein- oder ausschalten (%1)
+Rechtsklick für das Gerät und seine Lautstärke.</translation>
     </message>
     <message>
         <source>Disappears when nobody is in it any more</source>
@@ -1526,14 +1561,6 @@ Klicken für den Verbindungsstatus</translation>
     <message>
         <source>Stop watching the screen</source>
         <translation>Bildschirm nicht mehr ansehen</translation>
-    </message>
-    <message>
-        <source>Volume</source>
-        <translation>Lautstärke</translation>
-    </message>
-    <message>
-        <source>Volume: %1 %</source>
-        <translation>Lautstärke: %1 %</translation>
     </message>
     <message>
         <source>Write message</source>

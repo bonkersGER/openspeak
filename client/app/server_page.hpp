@@ -50,6 +50,9 @@ public:
     /// Adds what can be done with a channel, a person or, without item, the server.
     void fillMenu(QMenu& menu, const QTreeWidgetItem* item);
 
+    /// The buttons that have a menu to choose a device.
+    enum class Device { Microphone, Speaker, Camera };
+
 Q_SIGNALS:
     void settingsRequested();
     /// See Chat::attentionWanted().
@@ -58,8 +61,8 @@ Q_SIGNALS:
     void shareRequested();
     /// The person wants to turn their webcam on or off.
     void cameraRequested();
-    /// A right click on the camera button, to turn or mirror the picture.
-    void cameraMenuRequested(const QPoint& where);
+    /// A right click on one of these buttons.
+    void deviceMenuRequested(openspeak::app::ServerPage::Device device, const QPoint& where);
     /// The person wants to see the webcams of the channel.
     void camerasRequested();
     /// The person says they are away, or back.

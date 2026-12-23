@@ -23,12 +23,11 @@
 #include "app/connect_page.hpp"
 #include "app/flow_layout.hpp"
 #include "app/log_file.hpp"
+#include "app/menu_parts.hpp"
 #include "app/meeting_window.hpp"
 #include "app/profile_store.hpp"
 #include "app/screen_window.hpp"
 #include "app/secrets.hpp"
-#include "app/server_page.hpp"
-#include "app/settings_dialog.hpp"
 #include "app/share_dialog.hpp"
 #include "core/key_watcher.hpp"
 
@@ -116,8 +115,8 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
 
     connect(connectPage_, &ConnectPage::connectRequested, this, &MainWindow::connectToServer);
     connect(connectPage_, &ConnectPage::cancelRequested, &connection_, &Connection::close);
-    connect(connectPage_, &ConnectPage::settingsRequested, this, &MainWindow::openSettings);
-    connect(serverPage_, &ServerPage::settingsRequested, this, &MainWindow::openSettings);
+    connect(connectPage_, &ConnectPage::settingsRequested, this, [this] { openSettings(); });
+    connect(serverPage_, &ServerPage::settingsRequested, this, [this] { openSettings(); });
     connect(serverPage_, &ServerPage::shareRequested, this, &MainWindow::askWhatToShare);
     connect(&connection_, &Connection::sharingChanged, this, [this] {
         if (!connection_.sharing()) {
@@ -135,7 +134,7 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     connect(&connection_, &Connection::watchingChanged, this, &MainWindow::showWatching);
     connect(serverPage_, &ServerPage::cameraRequested, this, &MainWindow::toggleCamera);
     connect(serverPage_, &ServerPage::camerasRequested, this, &MainWindow::showCameras);
-    connect(serverPage_, &ServerPage::cameraMenuRequested, this, &MainWindow::showCameraMenu);
+    connect(serverPage_, &ServerPage::deviceMenuRequested, this, &MainWindow::showDeviceMenu);
     connect(&connection_, &Connection::cameraChanged, this, [this] {
         if (!connection_.cameraOn() && cameraCapture_.running()) {
             cameraCapture_.stop();
@@ -738,8 +737,63 @@ void MainWindow::mirrorCamera(bool mirror) {
     settings_.save();
 }
 
-void MainWindow::showCameraMenu(const QPoint& where) {
+void MainWindow::chooseCamera(const QString& id) {
+    if (id == settings_.cameraDevice)
+        return;
+    settings_.cameraDevice = id;
+    if (connection_.cameraOn())
+        cameraCapture_.start(id);
+    settings_.save();
+}
+
+void MainWindow::showDeviceMenu(ServerPage::Device device, const QPoint& where) {
     QMenu menu{this};
+    fillDeviceMenu(menu, device);
+    menu.exec(where);
+}
+
+void MainWindow::fillDeviceMenu(QMenu& menu, ServerPage::Device device) {
+    QList<MenuParts::Device> devices;
+    if (device == ServerPage::Device::Camera) {
+        for (const auto& camera : CameraCapture::devices())
+            devices.append({camera.id, camera.name});
+        MenuParts::addDevices(menu, devices, devices.isEmpty() ? QString{} : devices.first().name, settings_.cameraDevice,
+                              tr("Chosen camera (not connected)"), [this](const QString& id) { chooseCamera(id); });
+        menu.addSeparator();
+        fillCameraMenu(menu);
+        menu.addAction(tr("Settings…"), this, [this] { openSettings(SettingsDialog::Page::Window); });
+        return;
+    }
+
+    const bool microphone = device == ServerPage::Device::Microphone;
+    auto& chosen = microphone ? settings_.microphone : settings_.speaker;
+    auto& percent = microphone ? settings_.microphonePercent : settings_.speakerPercent;
+    QString standard;
+    for (const auto& info : audio_.devices(microphone)) {
+        // By their names, as nothing else stays the same.
+        const auto name = QString::fromStdString(info.name);
+        devices.append({name, name});
+        if (info.isDefault)
+            standard = name;
+    }
+    MenuParts::addDevices(menu, devices, standard, chosen, tr("%1 (not connected)").arg(chosen),
+                          [this, &chosen](const QString& name) {
+                              chosen = name;
+                              audio_.apply(settings_);
+                              settings_.save();
+                          });
+    menu.addSeparator();
+    MenuParts::addVolume(menu, percent, [this, &percent](int value) {
+        percent = value;
+        audio_.apply(settings_);
+    });
+    // Not with every step of the slider.
+    connect(&menu, &QMenu::aboutToHide, this, [this] { settings_.save(); });
+    menu.addSeparator();
+    menu.addAction(tr("Settings…"), this, [this] { openSettings(); });
+}
+
+void MainWindow::fillCameraMenu(QMenu& menu) {
     menu.addAction(tr("Turn to the right"), this, [this] { turnCamera(1); });
     menu.addAction(tr("Turn to the left"), this, [this] { turnCamera(-1); });
     auto* mirror = menu.addAction(tr("Mirror"));
@@ -754,7 +808,6 @@ void MainWindow::showCameraMenu(const QPoint& where) {
     menu.addSeparator();
     // The own picture is shown there, to see what the others see.
     menu.addAction(tr("Show the cameras"), this, &MainWindow::showCameras);
-    menu.exec(where);
 }
 
 void MainWindow::showCameras() {
@@ -904,8 +957,9 @@ void MainWindow::showWatching() {
     }
 }
 
-void MainWindow::openSettings() {
+void MainWindow::openSettings(SettingsDialog::Page page) {
     SettingsDialog dialog{settings_, audio_, this};
+    dialog.showPage(page);
     connect(&dialog, &SettingsDialog::changed, this, &MainWindow::applyDialog);
     connect(&dialog, &SettingsDialog::updateCheckRequested, this, [this] { checkForUpdates(true); });
     // Asking for a name belongs to connecting, not to the settings.

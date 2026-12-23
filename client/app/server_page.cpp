@@ -30,7 +30,6 @@
 #include <QScrollBar>
 #include <QSet>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <QSplitter>
 #include <QStyle>
 #include <QStyledItemDelegate>
@@ -38,11 +37,11 @@
 #include <QToolTip>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <QWidgetAction>
 
 #include "app/chat.hpp"
 #include "app/connection_status.hpp"
 #include "app/icons.hpp"
+#include "app/menu_parts.hpp"
 
 namespace openspeak::app {
 namespace {
@@ -523,9 +522,12 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
                 .arg(QString::fromStdString(user.nickname)));
     });
     connect(camera_, &QPushButton::clicked, this, &ServerPage::cameraRequested);
-    camera_->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(camera_, &QWidget::customContextMenuRequested, this,
-            [this](const QPoint& at) { Q_EMIT cameraMenuRequested(camera_->mapToGlobal(at)); });
+    for (const auto& [button, device] : {std::pair{microphone_, Device::Microphone}, {sound_, Device::Speaker},
+                                         {camera_, Device::Camera}}) {
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(button, &QWidget::customContextMenuRequested, this,
+                [this, button, device](const QPoint& at) { Q_EMIT deviceMenuRequested(device, button->mapToGlobal(at)); });
+    }
     connect(&connection_, &Connection::screenShared, this, [this](const User& user) {
         log(tr("%1 is sharing a screen. Click \"Watch\" next to the name to see it.")
                 .arg(QString::fromStdString(user.nickname)));
@@ -744,10 +746,10 @@ void ServerPage::updateCamera() {
     camera_->setEnabled(on || connection_.mayShowCamera());
     camera_->setIcon(icon(QStringLiteral("camera"), on ? warningColor() : palette().color(QPalette::ButtonText)));
     const auto watchers = static_cast<int>(connection_.cameraWatchers().size());
-    camera_->setToolTip(on ? tr("Turn your camera off. %n watching.\nRight click to turn or mirror the picture.",
+    camera_->setToolTip(on ? tr("Turn your camera off. %n watching.\nRight click to choose the camera or turn the picture.",
                                 nullptr, watchers)
                            : tr("Show your camera to the others in this channel.\n"
-                                "Right click to turn or mirror the picture."));
+                                "Right click to choose the camera or turn the picture."));
 }
 
 void ServerPage::updateLink() {
@@ -893,9 +895,9 @@ void ServerPage::updateState() {
            muted || deafened ? tr("Microphone off") : tr("Microphone on"), Qt::CTRL | Qt::Key_M);
     update(sound_, deafened, QStringLiteral("headphones"), deafened ? tr("Sound off") : tr("Sound on"),
            Qt::CTRL | Qt::Key_D);
-    microphone_->setToolTip(tr("Turn the microphone on or off (%1)")
+    microphone_->setToolTip(tr("Turn the microphone on or off (%1)\nRight click for the device and its volume.")
                                 .arg(microphone_->shortcut().toString(QKeySequence::NativeText)));
-    sound_->setToolTip(tr("Turn all sound on or off (%1)")
+    sound_->setToolTip(tr("Turn all sound on or off (%1)\nRight click for the device and its volume.")
                            .arg(sound_->shortcut().toString(QKeySequence::NativeText)));
     settings_->setIcon(icon(QStringLiteral("settings"), normal));
     link_->setVisible(online);
@@ -1240,26 +1242,8 @@ void ServerPage::fillUserMenu(QMenu& menu, const User& user) {
     else if (connection_.mayWatch(user))
         connect(menu.addAction(tr("Watch screen")), &QAction::triggered, this,
                 [this, id = user.sessionId] { connection_.watch(id); });
-    auto* panel = new QWidget;
-    auto* layout = new QVBoxLayout{panel};
-    auto* label = new QLabel;
-    auto* slider = new QSlider{Qt::Horizontal};
-    slider->setRange(0, 200);
-    slider->setPageStep(10);
-    slider->setMinimumWidth(220);
-    slider->setAccessibleName(tr("Volume"));
-    const auto show = [label](int percent) { label->setText(tr("Volume: %1 %").arg(percent)); };
-    slider->setValue(connection_.volumeOf(user));
-    show(slider->value());
-    connect(slider, &QSlider::valueChanged, this, [this, user, show](int percent) {
-        connection_.setVolumeOf(user, percent);
-        show(percent);
-    });
-    layout->addWidget(label);
-    layout->addWidget(slider);
-    auto* volume = new QWidgetAction{&menu};
-    volume->setDefaultWidget(panel);
-    menu.addAction(volume);
+    MenuParts::addVolume(menu, connection_.volumeOf(user),
+                         [this, user](int percent) { connection_.setVolumeOf(user, percent); });
     auto* mute = menu.addAction(tr("Mute for me"));
     mute->setCheckable(true);
     mute->setChecked(connection_.mutedForMe(user));

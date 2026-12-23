@@ -543,6 +543,8 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     };
     auto* tabs = new QTabWidget;
     tabs->setObjectName("pages");
+    pages_ = tabs;
+    // In the order of Page.
     tabs->addTab(page({devices, transmit, processing, hearing}), tr("Voice"));
     tabs->addTab(page({keys, remote, sounds, notifications}), tr("Keys and sounds"));
     tabs->addTab(page({view, startAndEnd, away, files, screens}), tr("Window"));
@@ -564,6 +566,8 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
 }
 
 SettingsDialog::~SettingsDialog() { audio_.engine().stopMicrophoneTest(); }
+
+void SettingsDialog::showPage(Page page) { pages_->setCurrentIndex(static_cast<int>(page)); }
 
 void SettingsDialog::toggleTest() {
     auto& engine = audio_.engine();

@@ -765,6 +765,147 @@ private Q_SLOTS:
         QCOMPARE(w.tray().toolTip(), before);
     }
 
+    void devicesAreChosenNextToTheirButtons() {
+        using Device = ServerPage::Device;
+        auto settings = Settings::load();
+        settings.gate.mode = TransmitMode::Continuous;
+        settings.processing = {false, false, false};
+        settings.save();
+        Window w;
+        const auto entries = [](const QMenu& menu) {
+            QStringList texts;
+            for (const auto* action : menu.actions())
+                if (action->isCheckable())
+                    texts << (action->isChecked() ? QStringLiteral("*") : QString{}) + action->text() +
+                                 (action->isEnabled() ? QString{} : QStringLiteral(" -"));
+            return texts;
+        };
+        const auto choose = [&](Device device, const QString& text) {
+            QMenu menu;
+            w.fillDeviceMenu(menu, device);
+            for (auto* action : menu.actions())
+                if (action->text() == text)
+                    return action->trigger();
+            qFatal("no entry %s", qPrintable(text));
+        };
+        const auto listed = [&](Device device) {
+            QMenu menu;
+            w.fillDeviceMenu(menu, device);
+            return entries(menu);
+        };
+        // A computer without any sound device.
+        QCOMPARE(listed(Device::Microphone), QStringList{QStringLiteral("*System default")});
+
+        std::vector<DeviceInfo> microphones{{"Webcam"}, {"Headset", true}, {"Webcam"}};
+        w.audio().setDeviceList([&](bool microphone) {
+            return microphone ? microphones : std::vector<DeviceInfo>{{"Bang & Olufsen", true}, {"Monitor"}};
+        });
+        // Two with the same name are one, as they are known by it.
+        QCOMPARE(listed(Device::Microphone),
+                 (QStringList{QStringLiteral("*System default (Headset)"), QStringLiteral("Webcam"), QStringLiteral("Headset")}));
+        QCOMPARE(listed(Device::Speaker),
+                 (QStringList{QStringLiteral("*System default (Bang && Olufsen)"), QStringLiteral("Bang && Olufsen"),
+                              QStringLiteral("Monitor")}));
+        choose(Device::Microphone, QStringLiteral("Webcam"));
+        choose(Device::Speaker, QStringLiteral("Bang && Olufsen"));
+        QCOMPARE(w.settings().microphone, QStringLiteral("Webcam"));
+        QCOMPARE(Settings::load().microphone, QStringLiteral("Webcam"));
+        QCOMPARE(Settings::load().speaker, QStringLiteral("Bang & Olufsen"));
+        QCOMPARE(listed(Device::Microphone)[1], QStringLiteral("*Webcam"));
+        // Unplugged: still the chosen one, but nothing to choose.
+        microphones = {{"Headset", true}};
+        QCOMPARE(listed(Device::Microphone),
+                 (QStringList{QStringLiteral("System default (Headset)"), QStringLiteral("Headset"),
+                              QStringLiteral("*Webcam (not connected) -")}));
+        choose(Device::Microphone, QStringLiteral("System default (Headset)"));
+        QCOMPARE(Settings::load().microphone, QString{});
+
+        // The volume counts while the slider moves, and is kept when the menu closes.
+        w.login(port_, QStringLiteral("Anna"));
+        QTRY_VERIFY_WITH_TIMEOUT(w.connection().voiceReady(), 10000);
+        w.speak(0.1f, 10);
+        const float before = w.audio().engine().microphoneDb();
+        const auto turn = [&](Device device, int percent) {
+            QMenu menu;
+            w.fillDeviceMenu(menu, device);
+            auto* slider = menu.findChild<QSlider*>(QStringLiteral("volume"));
+            QVERIFY(slider);
+            QCOMPARE(slider->value(), 100);
+            slider->setValue(percent);
+            Q_EMIT menu.aboutToHide();
+        };
+        turn(Device::Microphone, 200);
+        w.speak(0.1f, 10);
+        QVERIFY(std::abs(w.audio().engine().microphoneDb() - before - 6) < 0.5f);
+        QCOMPARE(Settings::load().microphonePercent, 200);
+        const auto beep = [&] {
+            w.audio().engine().play(std::vector<float>(kSampleRate / 10, 0.1f), 1);
+            std::vector<float> out(kSampleRate / 10);
+            w.audio().engine().render(out);
+            return *std::ranges::max_element(out);
+        };
+        QTest::qWait(50);
+        std::vector<float> away(kSampleRate);
+        w.audio().engine().render(away);  // Sounds of connecting.
+        const float loud = beep();
+        turn(Device::Speaker, 50);
+        QVERIFY(std::abs(beep() - loud / 2) < 0.01f);
+        QCOMPARE(Settings::load().speakerPercent, 50);
+
+        // Looking does not turn anything on, and a right click asks for the menu.
+        w.connection().setMuted(true);
+        choose(Device::Microphone, QStringLiteral("Headset"));
+        QVERIFY(w.connection().muted());
+        disconnect(w.findChild<ServerPage*>(), &ServerPage::deviceMenuRequested, nullptr, nullptr);
+        QSignalSpy asked{w.findChild<ServerPage*>(), &ServerPage::deviceMenuRequested};
+        for (const auto& [name, device] :
+             {std::pair{"microphone", Device::Microphone}, {"sound", Device::Speaker}, {"camera", Device::Camera}}) {
+            auto* button = w.get<QPushButton>(name);
+            QContextMenuEvent click{QContextMenuEvent::Mouse, button->rect().center(), button->mapToGlobal(button->rect().center())};
+            QCoreApplication::sendEvent(button, &click);
+            QCOMPARE(asked.last().first().value<Device>(), device);
+        }
+    }
+
+    void camerasAreChosenNextToTheirButton() {
+        qputenv("OPENSPEAK_TEST_CAMERA", "1");
+        struct Reset {
+            ~Reset() { qunsetenv("OPENSPEAK_TEST_CAMERA"); }
+        } reset;
+        auto settings = Settings::load();
+        settings.cameraDevice = QStringLiteral("gone");
+        settings.save();
+        Window w;
+        w.login(port_, QStringLiteral("Anna"));
+        QTRY_VERIFY_WITH_TIMEOUT(w.connection().voiceReady(), 10000);
+        const auto entry = [](QMenu& menu, const QString& id) -> QAction* {
+            for (auto* action : menu.actions())
+                if (action->isCheckable() && action->data().isValid() && action->data().toString() == id)
+                    return action;
+            return nullptr;
+        };
+        QMenu menu;
+        w.fillDeviceMenu(menu, ServerPage::Device::Camera);
+        const auto* gone = entry(menu, QStringLiteral("gone"));
+        QVERIFY(gone && gone->isChecked() && !gone->isEnabled());
+        auto* test = entry(menu, QString::fromLatin1(CameraCapture::kTestDevice));
+        QVERIFY(test && !test->isChecked());
+        // While it is on, the picture goes on with the new one.
+        w.get<QPushButton>("camera")->click();
+        QVERIFY(w.connection().cameraOn());
+        QSignalSpy pictures{&w.cameraCapture(), &CameraCapture::preview};
+        test->trigger();
+        QCOMPARE(Settings::load().cameraDevice, QString::fromLatin1(CameraCapture::kTestDevice));
+        QVERIFY(w.connection().cameraOn() && w.cameraCapture().running());
+        QTRY_VERIFY(!pictures.isEmpty());
+        // Turning is still there.
+        for (auto* action : menu.actions())
+            if (action->text() == QStringLiteral("Mirror"))
+                action->trigger();
+        QVERIFY(w.settings().cameraMirror);
+        w.mirrorCamera(false);
+    }
+
     void trayShowsThatOneSpeaks() {
         QApplication::setWindowIcon(QIcon{QStringLiteral(":/icons/openspeak.svg")});
         // Always sends, which is no speaking as long as nothing is said.

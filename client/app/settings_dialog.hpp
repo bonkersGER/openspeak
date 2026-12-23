@@ -15,6 +15,7 @@ class QComboBox;
 class QLabel;
 class QSlider;
 class QSpinBox;
+class QTabWidget;
 
 namespace openspeak::app {
 
@@ -73,6 +74,9 @@ public:
     SettingsDialog(const Settings& settings, Audio& audio, QWidget* parent = nullptr);
     ~SettingsDialog() override;
 
+    enum class Page { Voice, Keys, Window, Profile };
+    void showPage(Page page);
+
     /// What came of a check for updates that was asked for here.
     void showUpdateStatus(const QString& text);
     /// When a check for updates last got an answer; invalid if never.
@@ -100,6 +104,7 @@ private:
     Settings settings_;
     Audio& audio_;
     Audio::Use audioUse_;  // For the level meter, even without a connection.
+    QTabWidget* pages_;
     QComboBox* microphone_;
     QComboBox* speaker_;
     QSlider* microphoneVolume_;

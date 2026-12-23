@@ -18,14 +18,17 @@
 #include "app/camera_capture.hpp"
 #include "app/remote_control.hpp"
 #include "app/screen_capture.hpp"
+#include "app/server_page.hpp"
 #include "app/sound_capture.hpp"
 #include "app/settings.hpp"
+#include "app/settings_dialog.hpp"
 #include "app/sounds.hpp"
 #include "app/tray.hpp"
 #include "app/updates.hpp"
 #include "core/profile.hpp"
 
 class QLabel;
+class QMenu;
 class QMessageBox;
 class QProgressBar;
 class QPushButton;
@@ -36,7 +39,6 @@ namespace openspeak::app {
 class ConnectPage;
 class MeetingWindow;
 class ScreenWindow;
-class ServerPage;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -64,7 +66,11 @@ public:
     /// Turns the own camera picture by quarter turns, clockwise for positive `quarters`.
     void turnCamera(int quarters);
     void mirrorCamera(bool mirror);
+    /// Which camera to use; at once if it is on. Empty for the default of the system.
+    void chooseCamera(const QString& id);
     void showCameras();
+    /// What a right click on the button for a device offers.
+    void fillDeviceMenu(QMenu& menu, ServerPage::Device device);
     const Settings& settings() const { return settings_; }
 
     /// Asks whether there is a newer version. Only a check that was `asked` for offers a version
@@ -118,7 +124,7 @@ private:
     void askAboutKnownServer(const ServerAddress& server, const QString& serverId, const QStringList& hosts);
     /// Whether a key from a link may replace the one trusted so far; trusts it if so.
     bool askToTrustLink(const ServerAddress& address);
-    void openSettings();
+    void openSettings(SettingsDialog::Page page = SettingsDialog::Page::Voice);
     void askWhatToShare();
     /// Begins to share, or changes to this if something is shared already.
     void share(const ScreenCapture::Source& source, const ScreenEngine::Quality& quality, bool sound);
@@ -130,7 +136,8 @@ private:
     void showWatching();
     /// Who the meeting window shows, and which webcams are drawn over screens.
     void updateCameras();
-    void showCameraMenu(const QPoint& where);
+    void showDeviceMenu(ServerPage::Device device, const QPoint& where);
+    void fillCameraMenu(QMenu& menu);
     ScreenWindow* newScreenWindow();
     void applySettings(const Settings& settings);
     void showState();

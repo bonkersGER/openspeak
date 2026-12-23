@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "app/settings.hpp"
@@ -32,6 +33,10 @@ public:
     AudioEngine& engine() { return engine_; }
     QStringList microphones();
     QStringList speakers();
+    /// The same with which one is the default of the system.
+    std::vector<DeviceInfo> devices(bool microphone) { return list_(microphone); }
+    /// Where they come from; tests, which have none, replace it.
+    void setDeviceList(std::function<std::vector<DeviceInfo>(bool microphone)> list) { list_ = std::move(list); }
 
     void apply(const Settings& settings);
 
@@ -98,6 +103,7 @@ private:
 
     AudioEngine engine_;
     std::unique_ptr<AudioDevices> devices_;
+    std::function<std::vector<DeviceInfo>(bool microphone)> list_;
     Settings settings_;
     int users_ = 0;
     Direction microphone_{true};

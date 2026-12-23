@@ -11,15 +11,10 @@
 namespace openspeak::app {
 namespace {
 
-QStringList names(const std::function<std::vector<DeviceInfo>()>& list) {
+QStringList names(const std::vector<DeviceInfo>& devices) {
     QStringList result;
-    try {
-        for (const auto& device : list())
-            result.append(QString::fromStdString(device.name));
-    } catch (const std::runtime_error& e) {
-        // The sound system may be starting anew.
-        log::warning(e.what());
-    }
+    for (const auto& device : devices)
+        result.append(QString::fromStdString(device.name));
     return result;
 }
 
@@ -27,6 +22,17 @@ QStringList names(const std::function<std::vector<DeviceInfo>()>& list) {
 
 Audio::Audio(bool useDevices, QObject* parent) : QObject{parent}, engine_{{}} {
     clock_.start();
+    list_ = [this](bool microphone) -> std::vector<DeviceInfo> {
+        if (!devices_)
+            return {};
+        try {
+            return microphone ? devices_->microphones() : devices_->speakers();
+        } catch (const std::runtime_error& e) {
+            // The sound system may be starting anew.
+            log::warning(e.what());
+            return {};
+        }
+    };
     if (!useDevices)
         return;
     try {
@@ -65,13 +71,8 @@ void Audio::playSound(std::vector<float> sound, float volume) {
         close_.start(std::max(close_.remainingTime(), ms + 200));
 }
 
-QStringList Audio::microphones() {
-    return devices_ ? names([this] { return devices_->microphones(); }) : QStringList{};
-}
-
-QStringList Audio::speakers() {
-    return devices_ ? names([this] { return devices_->speakers(); }) : QStringList{};
-}
+QStringList Audio::microphones() { return names(devices(true)); }
+QStringList Audio::speakers() { return names(devices(false)); }
 
 void Audio::apply(const Settings& settings) {
     const auto before = std::exchange(settings_, settings);
