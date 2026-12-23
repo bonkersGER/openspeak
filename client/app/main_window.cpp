@@ -638,8 +638,9 @@ QString MainWindow::control(const QString& what, const QString& to) {
     const auto source = inFront_();
     if (!source)
         return QStringLiteral("no-window");
+    // Said, as nothing changes: otherwise the key seems to be broken.
     if (front && ScreenCapture::same(*source, shared_))
-        return {};
+        return QStringLiteral("already-shared");
     share(*source, ShareDialog::rememberedQuality(connection_.server().maxScreenKbps), ShareDialog::rememberedSound());
     if (!connection_.sharing())
         return QStringLiteral("no-right");

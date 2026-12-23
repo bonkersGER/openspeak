@@ -36,6 +36,7 @@ Flüstern und Vorrang beim Sprechen. Der Aufbau lässt Platz dafür.
 - Ist der Ton aus, zeigt auch die Mikrofontaste „aus“. So macht es der Client heute schon, denn wer
   nichts hört, sendet auch nichts.
 - Klappt etwas nicht, blinkt das gelbe Warndreieck des Stream Decks (`showAlert`).
+- **Wechseln** sieht danach aus wie vorher. Hat es geklappt, erscheint deshalb kurz ein Häkchen (`showOk`).
 - Wer einer Taste ein eigenes Bild gibt, sieht immer dieses; das Stream Deck lässt das Addon dann
   nichts anderes zeigen.
 
@@ -78,7 +79,8 @@ OpenSpeak:  {"event":"done","id":7}  oder  {"event":"refused","id":7,"reason":"n
   `off` braucht es für Multi-Aktionen, in denen man „Mikrofon aus“ fest auswählt. `share` kennt außerdem `front`: das
   geteilte Fenster gegen das im Vordergrund tauschen.
 - Gründe für `refused`: `not-allowed` (keine Erlaubnis für das Stream Deck), `not-connected`, `no-right`
-  (der Server erlaubt es nicht), `no-window`, `not-sharing` und `unknown`.
+  (der Server erlaubt es nicht), `no-window`, `not-sharing`, `already-shared` (dieses Fenster wird schon
+  geteilt) und `unknown`.
 - Der Zustand kommt beim Verbinden und nach jeder Änderung, aber nicht öfter.
 - Unbekannte Felder werden überlesen, unbekannte Befehle abgelehnt. So passen auch ein neues Addon
   und ein älterer Client zusammen.
@@ -105,8 +107,9 @@ Es wird bewusst nicht weiter geraten: Lieber passiert nichts, als dass das falsc
 - **Qualität und Ton** sind die aus dem Auswahlfenster vom letzten Mal. Wer nie eines benutzt hat, teilt
   mit 15 Bildern je Sekunde und ohne Ton; für Spiele stellt man also einmal 60 ein.
 - **Es bleibt bei diesem Fenster**, auch wenn man danach zu einem anderen Programm wechselt, bis man
-  „Wechseln“ drückt. Ist dann kein passendes Fenster vorn, läuft das bisherige weiter. Wird es
-  geschlossen, endet das Teilen wie heute, und die Taste geht zurück auf Petrol.
+  „Wechseln“ drückt. Ist dann kein passendes Fenster vorn oder schon das geteilte, läuft das bisherige
+  weiter, und das Warndreieck blinkt. Wird es geschlossen, endet das Teilen wie heute, und die Taste
+  geht zurück auf Petrol.
 
 ## Wer steuern darf
 

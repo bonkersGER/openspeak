@@ -37,7 +37,10 @@ class OpenSpeakKey extends SingletonAction {
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
     const wanted = ev.payload.isInMultiAction ? ev.payload.userDesiredState : undefined;
     const problem = await openspeak.send(this.#key.command(wanted));
-    if (problem === undefined) return;
+    if (problem === undefined) {
+      if (this.#key.confirms) await ev.action.showOk();
+      return;
+    }
     streamDeck.logger.warn(`${this.#key.name}: ${problem}`);
     await ev.action.showAlert();
   }

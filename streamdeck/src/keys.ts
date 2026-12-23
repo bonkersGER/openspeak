@@ -41,6 +41,8 @@ export interface Key {
   look(state: State): Look;
   /** `wanted` is the state chosen in a multi action; otherwise the key turns it over. */
   command(wanted?: number): Command;
+  /** Looks the same after it has worked, so that has to be said. */
+  confirms?: true;
 }
 
 function toggle(name: string, what: Command["do"], usually: "on" | "off", on: (s: State) => boolean, can: (s: State) => boolean): Key {
@@ -66,5 +68,6 @@ export const keys: readonly Key[] = [
     name: "switch",
     look: (state) => ({ state: 0, image: state.connected && state.share ? "switch-on" : "switch-none" }),
     command: () => ({ do: "share", to: "front" }),
+    confirms: true,
   },
 ];
