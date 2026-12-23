@@ -135,16 +135,22 @@ test("the plugin shows OpenSpeak on the keys and passes on what is pressed", asy
   assert.deepEqual([openspeak.commands[1]!["do"], openspeak.commands[1]!["to"]], ["share", "front"]);
   // Its picture stays the same, so a tick says that it worked.
   await until("a tick", () => ticks().length === 1);
-  openspeak.refuse = "already-shared";
+  openspeak.refuse = "no-window";
   send("keyDown", "switch");
   await until("an alert for what was refused", () => alerts() === 2);
+  // Nothing went wrong if the window is shared already: a picture for a moment, and no sign.
+  openspeak.refuse = "already-shared";
+  send("keyDown", "switch");
+  // Not only the latest picture: on a busy computer, this one may be gone again.
+  await until("the window is shared already", () => told.some((m) => m["event"] === "setImage" && m["payload"].image === "imgs/keys/switch-same.svg"));
+  await shows("switch", "switch-on");
   openspeak.refuse = "";
 
   // In a multi action, what was chosen there counts.
   send("willAppear", "camera", { isInMultiAction: true }, "multi");
   send("keyDown", "camera", { isInMultiAction: true, userDesiredState: 1 }, "multi");
-  await until("a chosen command", () => openspeak.commands.length === 4);
-  assert.deepEqual([openspeak.commands[3]!["do"], openspeak.commands[3]!["to"]], ["camera", "on"]);
+  await until("a chosen command", () => openspeak.commands.length === 5);
+  assert.deepEqual([openspeak.commands[4]!["do"], openspeak.commands[4]!["to"]], ["camera", "on"]);
 
   // The same key on another page, and nothing said twice.
   send("willAppear", "microphone", {}, "second");

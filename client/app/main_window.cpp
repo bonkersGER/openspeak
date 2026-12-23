@@ -687,13 +687,13 @@ QString MainWindow::control(const QString& what, const QString& to) {
     const auto source = inFront_();
     if (!source)
         return QStringLiteral("no-window");
-    // Said, as nothing changes: otherwise the key seems to be broken.
+    // Said, as nothing changes: the key shows it.
     if (front && ScreenCapture::same(*source, shared_))
         return QStringLiteral("already-shared");
     share(*source, ShareDialog::rememberedQuality(connection_.server().maxScreenKbps), ShareDialog::rememberedSound());
     if (!connection_.sharing())
         return QStringLiteral("no-right");
-    // Nobody was asked, and our window is behind that one: say what the others see now.
+    // Nobody was asked, and our window may be behind that one: say what the others see now.
     tray_.tell(tr("You are sharing this window now"), source->name);
     return {};
 }

@@ -78,14 +78,6 @@ QString programOf(HWND window) {
     return QFileInfo{QString::fromWCharArray(path.data(), size)}.completeBaseName();
 }
 
-/// Ours, or one from which somebody may have pressed the key.
-bool isController(HWND window, const QString& program) {
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    return process == GetCurrentProcessId() || program.compare(QStringLiteral("openspeak"), Qt::CaseInsensitive) == 0 ||
-           program.compare(QStringLiteral("StreamDeck"), Qt::CaseInsensitive) == 0;
-}
-
 /// The desktop, the task bar, the start menu, the lock screen and the like.
 bool isPartOfWindows(HWND window, const QString& program) {
     if (window == GetShellWindow())
@@ -366,17 +358,7 @@ std::optional<ScreenCapture::Source> ScreenCapture::inFront(const std::any& give
     if (!window)
         return std::nullopt;
     window = GetAncestor(window, GA_ROOT);
-    auto program = programOf(window);
-    if (isController(window, program)) {
-        // In the order in which they lie on top of each other. Overlays of games and drivers, which
-        // nobody can click on, are not what anybody works in.
-        do {
-            window = GetWindow(window, GW_HWNDNEXT);
-            program = window ? programOf(window) : QString{};
-        } while (window && (!canBeShown(window) || IsIconic(window) || titleOf(window).isEmpty() ||
-                            (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
-                            isController(window, program)));
-    }
+    const auto program = programOf(window);
     if (!window || isPartOfWindows(window, program))
         return std::nullopt;
     window = mainWindowOf(window);

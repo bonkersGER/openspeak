@@ -13,10 +13,12 @@ const share =
 const stop = `${screen}<rect x="9.5" y="7.5" width="5" height="5" rx="0.8" fill="#fff"/>`;
 const swap =
   '<g transform="rotate(-45 12 12)"><path d="M4 11.5V10A3 3 0 0 1 7 7H20M16 3L20 7L16 11M20 12.5V14A3 3 0 0 1 17 17H4M8 13L4 17L8 21"/></g>';
+const eye = '<path d="M2 12C4.5 7.5 8 5.500 12 5.500S19.500 7.500 22 12C19.500 16.500 16 18.500 12 18.500S4.500 16.500 2 12Z"/><circle cx="12" cy="12" r="2.500" fill="#fff"/>';
 
 const usual = "#1f6f78";
 const off = "#d13b36";
 const live = "#1c8a55";
+const already = "#d97706";
 const none = "#3b4445";
 
 const pictures = {
@@ -34,6 +36,7 @@ const pictures = {
   "screen-none": [none, share],
   "switch-on": [usual, swap],
   "switch-none": [none, swap],
+  "switch-same": [already, eye],
 };
 
 const stroke = 'fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';

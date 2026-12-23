@@ -37,6 +37,8 @@ Flüstern und Vorrang beim Sprechen. Der Aufbau lässt Platz dafür.
   nichts hört, sendet auch nichts.
 - Klappt etwas nicht, blinkt das gelbe Warndreieck des Stream Decks (`showAlert`).
 - **Wechseln** sieht danach aus wie vorher. Hat es geklappt, erscheint deshalb kurz ein Häkchen (`showOk`).
+  Wird das Fenster schon geteilt, erscheint kurz ein Auge auf Orange: Die anderen sehen es bereits, falsch
+  ist nichts. Mit einem eigenen Bild auf der Taste sieht man das Auge nicht.
 - Wer einer Taste ein eigenes Bild gibt, sieht immer dieses; das Stream Deck lässt das Addon dann
   nichts anderes zeigen.
 
@@ -97,19 +99,20 @@ Programm gemeint ist, bestimmt OpenSpeak in dem Moment, in dem der Befehl ankomm
 |---|---|
 | ein normales Fenster oder Spiel | dieses Fenster |
 | ein Dialog eines Programms | das Hauptfenster dazu |
-| OpenSpeak selbst oder die Stream-Deck-Software | das nächste Fenster dahinter |
+| OpenSpeak selbst oder die Stream-Deck-Software | dieses Fenster, wie jedes andere |
 | der Desktop, die Taskleiste, der Sperrbildschirm | nichts, Warndreieck |
 
 Es wird bewusst nicht weiter geraten: Lieber passiert nichts, als dass das falsche Fenster zu sehen ist.
+Ein Fenster dahinter wird deshalb nie geteilt. Das virtuelle Stream Deck ist nie im Vordergrund, auch wenn
+man darauf klickt. Teilt man OpenSpeak, geht dessen Ton nicht mit, denn das sind die Stimmen der anderen.
 
 - **Rückmeldung**: OpenSpeak zeigt eine Windows-Benachrichtigung „Du teilst jetzt: …“ mit dem Titel des
   Fensters, weil OpenSpeak selbst dabei meist verdeckt ist.
 - **Qualität und Ton** sind die aus dem Auswahlfenster vom letzten Mal. Wer nie eines benutzt hat, teilt
   mit 15 Bildern je Sekunde und ohne Ton; für Spiele stellt man also einmal 60 ein.
 - **Es bleibt bei diesem Fenster**, auch wenn man danach zu einem anderen Programm wechselt, bis man
-  „Wechseln“ drückt. Ist dann kein passendes Fenster vorn oder schon das geteilte, läuft das bisherige
-  weiter, und das Warndreieck blinkt. Wird es geschlossen, endet das Teilen wie heute, und die Taste
-  geht zurück auf Petrol.
+  „Wechseln“ drückt. Ist dann kein passendes Fenster vorn, läuft das bisherige weiter, und das Warndreieck
+  blinkt. Wird es geschlossen, endet das Teilen wie heute, und die Taste geht zurück auf Petrol.
 
 ## Wer steuern darf
 
