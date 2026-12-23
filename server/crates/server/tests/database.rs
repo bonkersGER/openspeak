@@ -86,6 +86,7 @@ both!(
     announcements_reach_everybody,
     a_backup_moves_to_the_other_database,
     broken_backups_change_nothing,
+    a_backup_may_take_its_time_to_arrive,
     older_backups_get_the_rules_of_new_permissions,
     refused_logins_leave_nothing_behind,
     whoever_says_which_server_they_see_has_to_go_on,
@@ -2504,6 +2505,31 @@ async fn broken_backups_change_nothing(kind: Kind) {
     }
     // Still there, and still logged in.
     assert_eq!(api.get("/backup").await["accounts"], good["accounts"]);
+}
+
+/// Other requests have 15 seconds for their body. This one can be large, and the line slow.
+async fn a_backup_may_take_its_time_to_arrive(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let backup = api.get("/backup").await.to_string();
+    let (first, rest) = backup.split_at(backup.len() / 2);
+    let head = format!(
+        "POST /api/v1/restore HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
+         Authorization: Bearer {}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{first}",
+        api.token,
+        backup.len()
+    );
+    let mut tcp = TcpStream::connect(server).await.unwrap();
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(17)).await;
+    tcp.write_all(rest.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    tcp.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 
 async fn older_backups_get_the_rules_of_new_permissions(kind: Kind) {

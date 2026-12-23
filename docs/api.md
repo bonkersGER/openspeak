@@ -22,7 +22,7 @@ curl --insecure --pinnedpubkey 'sha256//<key>' https://voice.example.org:9870/ap
 `--insecure` alone would send the password to whoever answers.
 
 Tokens are valid for 12 hours, until the password or the authenticator app changes, or the
-server restarts.
+server restarts. The body of a request has to arrive within 15 seconds, except for `/restore`.
 
 | Request | Body | Permission |
 |---|---|---|

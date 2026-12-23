@@ -2,18 +2,21 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::time::Duration;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::middleware::map_response;
+use axum::middleware::{map_request, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use futures_util::{StreamExt, stream};
 use openspeak_protocol::{AccountId, ChannelId, ErrorCode, Permission, SessionId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::time::{Instant, timeout_at};
 
 use crate::ClientIp;
 use crate::access::{
@@ -31,6 +34,8 @@ const MAX_AUDIT_ENTRIES: u32 = 200;
 const MAX_BACKUP_BYTES: usize = 256 * 1024 * 1024;
 /// For what somebody without a login may send.
 const MAX_SMALL_BYTES: usize = 16 * 1024;
+/// How long the body of a request may take to arrive. The largest ones are icons, of 45 KB.
+const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 
 type Shared = State<Arc<Server>>;
 type Result<T, E = Refusal> = std::result::Result<T, E>;
@@ -44,8 +49,6 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/server", get(server_settings).patch(edit_server))
         .route("/announcements", post(announce))
         .route("/backup", get(backup))
-        // A backup holds the whole audit log, which can be large.
-        .route("/restore", post(restore).layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES)))
         .route("/sessions/{id}/move", post(move_session))
         .route("/sessions/{id}/kick", post(kick_session))
         .route("/sessions/{id}/ban", post(ban_session))
@@ -80,11 +83,31 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/bans", get(bans).post(ban))
         .route("/bans/{id}", delete(unban))
         .route("/audit", get(audit))
+        .layer(map_request(body_in_time))
+        // A backup holds the whole audit log, which can be large. So it may also take its time, as
+        // it is only read for those who may restore it.
+        .route("/restore", post(restore).layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES)))
         .layer(map_response(|mut answer: Response| async {
             let never = HeaderValue::from_static("no-store");
             answer.headers_mut().entry(header::CACHE_CONTROL).or_insert(never);
             answer
         }))
+}
+
+/// Gives up on the body of a request that does not arrive in time, or it would keep the connection
+/// open for good.
+async fn body_in_time(request: Request) -> Request {
+    let until = Instant::now() + BODY_TIMEOUT;
+    request.map(|body| {
+        let chunks = stream::unfold(body.into_data_stream(), move |mut body| async move {
+            let next = match timeout_at(until, body.next()).await {
+                Ok(next) => next?,
+                Err(late) => Err(axum::Error::new(late)),
+            };
+            Some((next, body))
+        });
+        axum::body::Body::from_stream(chunks)
+    })
 }
 
 impl IntoResponse for Refusal {
