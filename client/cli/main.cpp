@@ -54,7 +54,7 @@ constexpr const char* kCommands = R"(  <text>                 write to everyone 
                          ids with a leading #; nobody without ids
   /w                     start or stop whispering to them
   /channels              channels and who is in them
-  /join <id>             switch to a channel
+  /join <id> [password]  switch to a channel
   /mute, /deafen         toggle microphone or all sound
   /create <name>         new channel that disappears when it is empty
   /sub <channel id> <name>   the same inside of another channel
@@ -335,7 +335,7 @@ void runCommands(Session& session, AudioEngine& engine, AudioDevices& devices,
             }
             else if (command == "/help") say(kCommands);
             else if (command == "/channels") Printer::describe(session.state());
-            else if (command == "/join") session.join(number<std::uint32_t>(first));
+            else if (command == "/join") session.join(number<std::uint32_t>(first), rest(line, 2));
             else if (command == "/mute") session.setState(muted = !muted, deafened);
             else if (command == "/deafen") session.setState(muted, deafened = !deafened);
             else if (command == "/create") session.createChannel(rest(line, 1), true);

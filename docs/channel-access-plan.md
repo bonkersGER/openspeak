@@ -1,6 +1,6 @@
 # Plan: Kanäle mit Passwort, Kanäle für Gruppen, Verschieben hinein
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 4 sind gebaut.
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 5 sind gebaut.
 
 ## Kurz
 
@@ -155,15 +155,17 @@ Zugang zu „Clan“
 
 ## Schritt 5: Client
 
-- [ ] Kanäle mit Passwort zeigen das Schloss und „Passwort“ statt „kein Zugang“. Sind sie geöffnet,
+- [x] Kanäle mit Passwort zeigen das Schloss und „Passwort“ statt „kein Zugang“. Sind sie geöffnet,
       sehen sie aus wie andere, der Tooltip nennt das Passwort.
-- [ ] Doppelklick oder „Kanal betreten“ fragt nach dem Passwort. Bei einem falschen kommt die Frage mit
+- [x] Doppelklick oder „Kanal betreten“ fragt nach dem Passwort. Bei einem falschen kommt die Frage mit
       Hinweis wieder.
-- [ ] Solange OpenSpeak läuft, merkt es sich das Passwort für das Wiederverbinden. Mit „Passwort merken“
+- [x] Solange OpenSpeak läuft, merkt es sich das Passwort für das Wiederverbinden. Mit „Passwort merken“
       auch darüber hinaus, unter Windows verschlüsselt wie das Serverpasswort. Es gehört zu genau einem
       Server und wird vergessen, wenn es nicht mehr stimmt.
-- [ ] Drag-and-drop braucht keinen neuen Code, nur Tests: Ziel gesperrt vor der Eingabe, frei danach.
-- [ ] Bilder in allen Skins, deutsche Texte.
+- [x] Wer beim Verbinden in seinen letzten Kanal zurückkehrt und das Passwort nicht (mehr) kennt, bleibt
+      im ersten Kanal und liest im Chat, warum. Gefragt wird erst beim Doppelklick.
+- [x] Drag-and-drop braucht keinen neuen Code, nur Tests: Ziel gesperrt vor der Eingabe, frei danach.
+- [x] Bilder in allen Skins, deutsche Texte.
 
 ## Schritt 6: Temporäre Kanäle mit Passwort
 

@@ -68,6 +68,7 @@ Channel parseChannel(const json& j) {
         channel.parentId = parent->get<std::uint32_t>();
     if (const auto icon = j.find("icon"); icon != j.end() && icon->is_string())
         channel.icon = *icon;
+    channel.password = j.value("password", false);
     return channel;
 }
 
@@ -940,7 +941,12 @@ void Session::ping() {
     impl_->send("ping", {{"id", id}});
 }
 
-void Session::join(std::uint32_t channelId) { impl_->send("join", {{"channel_id", channelId}}); }
+void Session::join(std::uint32_t channelId, const std::string& password) {
+    json data{{"channel_id", channelId}};
+    if (!password.empty())
+        data["password"] = password;
+    impl_->send("join", std::move(data));
+}
 
 void Session::setState(bool muted, bool deafened, bool away) {
     impl_->engine.setMuted(muted);

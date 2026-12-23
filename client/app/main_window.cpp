@@ -375,6 +375,26 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
         settings_.save();
         connectPage_->setServers(settings_.servers);
     });
+    connect(&connection_, &Connection::channelPasswordWorked, this,
+            [this](const std::vector<std::uint32_t>& ids, const QString& password) {
+                const auto& channels = connection_.server().channels;
+                const auto sealed = canProtect() ? protect(password.toUtf8()) : QByteArray{};
+                auto* saved = settings_.saved(settings_.server);
+                if (!saved || sealed.isEmpty())
+                    return;
+                for (const auto id : ids)
+                    if (const auto channel = channels.find(id); channel != channels.end() && !channel->second.temporary)
+                        saved->channelPasswords[id] = sealed;
+                settings_.save();
+                connectPage_->setServers(settings_.servers);
+            });
+    connect(&connection_, &Connection::channelPasswordOutdated, this, [this](std::uint32_t id) {
+        auto* saved = settings_.saved(settings_.server);
+        if (!saved || saved->channelPasswords.erase(id) == 0)
+            return;
+        settings_.save();
+        connectPage_->setServers(settings_.servers);
+    });
     if (useDevices_)
         tray_.show();
     applySettings(settings_);
@@ -577,8 +597,13 @@ void MainWindow::connectToServer() {
     if (!profile_)
         profile_ = ensureProfile(this, settings_.nickname);
     const auto* saved = settings_.saved(settings_.server);
+    Connection::ChannelPasswords passwords;
+    if (saved)
+        for (const auto& [id, sealed] : saved->channelPasswords)
+            if (const auto password = unprotect(sealed); !password.isEmpty())
+                passwords[id] = QString::fromUtf8(password);
     connection_.open(settings_.server, settings_.nickname, connectPage_->password(), *profile_,
-                     saved ? saved->channel : std::nullopt);
+                     saved ? saved->channel : std::nullopt, passwords);
 }
 
 void MainWindow::askWhatToShare() {

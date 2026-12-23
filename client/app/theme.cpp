@@ -106,6 +106,7 @@ QPushButton:focus { border-color: @accent; }
 QPushButton:disabled { color: @quiet; border-color: @line; }
 QPushButton:default, QPushButton#submit { color: @inverse; background: @accent; border-color: @accent; }
 QPushButton:default:hover, QPushButton#submit:hover { border-color: @text; }
+QPushButton:default:disabled { color: @quiet; background: transparent; border-color: @line; }
 QPushButton#submit { padding: 7px 14px; border-radius: 6px; }
 QPushButton#submit:disabled { color: @quiet; background: transparent; border-color: transparent; }
 QPushButton[off="true"] { color: @warn; background: @tint; border-color: @warn; }

@@ -497,6 +497,14 @@
         <translation>Achtung: Dieser Server hatte bisher ein Zertifikat einer Zertifizierungsstelle und hat jetzt ein selbst ausgestelltes. Vielleicht versucht jemand mitzuhören. Verbinde dich nur über einen neuen Link von der Person, die den Server betreibt.</translation>
     </message>
     <message>
+        <source>The channel “%1” has another password now. Double-click it to enter the new one.</source>
+        <translation>Der Channel „%1“ hat jetzt ein anderes Passwort. Doppelklick darauf, um das neue einzugeben.</translation>
+    </message>
+    <message>
+        <source>The channel “%1” needs a password. Double-click it to enter.</source>
+        <translation>Der Channel „%1“ braucht ein Passwort. Doppelklick darauf, um es einzugeben.</translation>
+    </message>
+    <message>
         <source>Warning: this server used to have the key you trust, and now has a certificate of an authority with another key.</source>
         <translation>Achtung: Dieser Server hatte bisher den Schlüssel, dem du vertraust, und hat jetzt ein Zertifikat einer Zertifizierungsstelle mit einem anderen Schlüssel.</translation>
     </message>
@@ -519,6 +527,10 @@
     <message>
         <source>This name belongs to somebody else on this server. Choose another one.</source>
         <translation>Dieser Name gehört auf diesem Server jemand anderem. Wähle einen anderen.</translation>
+    </message>
+    <message>
+        <source>This channel needs a password.</source>
+        <translation>Dieser Channel braucht ein Passwort.</translation>
     </message>
     <message>
         <source>Too many failed attempts. Wait a minute.</source>
@@ -1420,6 +1432,14 @@ Rechtsklick, um die Kamera zu wählen oder das Bild zu drehen.</translation>
         <translation>Ton an</translation>
     </message>
     <message>
+        <source>Double-click to enter with the password</source>
+        <translation>Doppelklick, um mit dem Passwort hineinzukommen</translation>
+    </message>
+    <message>
+        <source>This channel has a password</source>
+        <translation>Dieser Channel hat ein Passwort</translation>
+    </message>
+    <message>
         <source>no access</source>
         <translation>kein Zutritt</translation>
     </message>
@@ -1442,6 +1462,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Disappears when nobody is in it any more</source>
         <translation>Verschwindet, wenn niemand mehr darin ist</translation>
+    </message>
+    <message>
+        <source>password</source>
+        <translation>Passwort</translation>
     </message>
     <message numerus="yes">
         <source>%n in this channel</source>
@@ -1547,6 +1571,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Channel betreten</translation>
     </message>
     <message>
+        <source>Join channel…</source>
+        <translation>Channel betreten…</translation>
+    </message>
+    <message>
         <source>Whisper to this channel</source>
         <translation>Diesem Channel zuflüstern</translation>
     </message>
@@ -1629,6 +1657,34 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Keep it when nobody is in it</source>
         <translation>Behalten, wenn niemand darin ist</translation>
+    </message>
+    <message>
+        <source>Password of %1</source>
+        <translation>Passwort von %1</translation>
+    </message>
+    <message>
+        <source>Join</source>
+        <translation>Betreten</translation>
+    </message>
+    <message>
+        <source>The password is wrong.</source>
+        <translation>Das Passwort ist falsch.</translation>
+    </message>
+    <message>
+        <source>The password has changed.</source>
+        <translation>Das Passwort hat sich geändert.</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Remember password</source>
+        <translation>Passwort merken</translation>
+    </message>
+    <message>
+        <source>Kept on this computer, encrypted for your Windows account.</source>
+        <translation>Wird auf diesem Computer gespeichert, verschlüsselt für dein Windows-Konto.</translation>
     </message>
     <message>
         <source>Remove %1 from the server</source>

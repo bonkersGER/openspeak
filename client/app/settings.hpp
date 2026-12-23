@@ -42,6 +42,8 @@ struct SavedServer {
     QString nickname;       ///< Used there the last time.
     std::optional<std::uint32_t> channel;  ///< The one last chosen there.
     QByteArray password;    ///< Of the server, from protect(); empty unless the user wants it kept.
+    /// Of its channels, from protect(), as far as the user wants them kept.
+    std::map<std::uint32_t, QByteArray> channelPasswords;
 
     /// The name the user chose, else the server's own; empty if there is neither.
     QString label() const { return name.isEmpty() ? serverName : name; }

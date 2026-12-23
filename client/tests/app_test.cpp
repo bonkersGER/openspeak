@@ -139,6 +139,44 @@ QByteArray json(const char* text) {
     return QByteArray{text}.replace('\'', '"');
 }
 
+/// The API of the web interface, as its administrators use it.
+struct Api {
+    int port = 0;
+    QByteArray token;
+    QNetworkAccessManager network{};
+
+    QJsonDocument operator()(const QByteArray& method, const QString& path, const QByteArray& body = {}) {
+        QNetworkRequest request{QUrl{QStringLiteral("http://127.0.0.1:%1/api/v1%2").arg(port).arg(path)}};
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        if (!token.isEmpty())
+            request.setRawHeader("Authorization", "Bearer " + token);
+        auto* reply = network.sendCustomRequest(request, method, body);
+        QElapsedTimer waited;
+        waited.start();
+        while (!reply->isFinished() && waited.elapsed() < 10000)
+            QTest::qWait(10);
+        const auto answer = QJsonDocument::fromJson(reply->readAll());
+        reply->deleteLater();
+        return answer;
+    }
+    /// As the account that addAdmin() has added.
+    bool login() {
+        token = (*this)("POST", QStringLiteral("/login"), json("{'name': 'Admin', 'password': 'correct horse'}"))
+                    .object()[u"token"].toString().toUtf8();
+        return !token.isEmpty();
+    }
+};
+
+/// To a database that no server uses yet, which gets the channels "Lobby" and "Talk".
+bool addAdmin(const QString& database) {
+    QProcess process;
+    process.start(serverProgram(), {"--database-url", database, "--channel", "Lobby", "--channel", "Talk",
+                                    "account", "add", "Admin", "--group", "Admin"});
+    process.write("correct horse\n");
+    process.closeWriteChannel();
+    return process.waitForFinished() && process.exitCode() == 0;
+}
+
 /// Answers like GitHub, from what the test puts into `files`.
 struct FakeWeb : QTcpServer {
     struct Answer {
@@ -4220,15 +4258,7 @@ private Q_SLOTS:
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         const auto database = QStringLiteral("sqlite://") + folder.filePath(QStringLiteral("test.db"));
-        const auto account = [&](const QStringList& arguments) {
-            QProcess process;
-            process.start(serverProgram(), QStringList{"--database-url", database, "--channel", "Lobby",
-                                                       "--channel", "Talk", "account", "add"} + arguments);
-            process.write("correct horse\n");
-            process.closeWriteChannel();
-            return process.waitForFinished() && process.exitCode() == 0;
-        };
-        QVERIFY(account({"Admin", "--group", "Admin"}));
+        QVERIFY(addAdmin(database));
         QProcess createBot;
         createBot.start(serverProgram(), {"--database-url", database, "--channel", "Lobby", "--channel", "Talk",
                                           "account", "bot", "Helper"});
@@ -4260,25 +4290,8 @@ private Q_SLOTS:
         QVERIFY(who(anna, "Chef").fingerprint != who(anna, "Anna").fingerprint);
 
         // The admin gives the profile of Chef the rights of an admin, in the web interface.
-        QNetworkAccessManager network;
-        QByteArray token;
-        const auto api = [&](const QByteArray& method, const QString& path, const QByteArray& body = {}) {
-            QNetworkRequest request{QUrl{QStringLiteral("http://127.0.0.1:%1/api/v1%2").arg(port_).arg(path)}};
-            request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-            if (!token.isEmpty())
-                request.setRawHeader("Authorization", "Bearer " + token);
-            auto* reply = network.sendCustomRequest(request, method, body);
-            QElapsedTimer waited;
-            waited.start();
-            while (!reply->isFinished() && waited.elapsed() < 10000)
-                QTest::qWait(10);
-            const auto answer = QJsonDocument::fromJson(reply->readAll());
-            reply->deleteLater();
-            return answer;
-        };
-        token = api("POST", QStringLiteral("/login"), json("{'name': 'Admin', 'password': 'correct horse'}"))
-                    .object()[u"token"].toString().toUtf8();
-        QVERIFY(!token.isEmpty());
+        Api api{.port = port_};
+        QVERIFY(api.login());
 
         // A channel gets a picture, then another one, and loses it. Everybody sees it at once.
         const auto setIcon = [&](const QColor& color) {
@@ -4342,8 +4355,8 @@ private Q_SLOTS:
         QNetworkRequest request{QUrl{QStringLiteral("http://127.0.0.1:%1/api/v1/messages").arg(port_)}};
         request.setRawHeader("Authorization", "Bot " + botKey);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-        auto* reply = network.post(request, json("{'channel_id': %1, 'text': 'deployed'}")
-                                                .replace("%1", QByteArray::number(chef.connection().self()->channelId)));
+        auto* reply = api.network.post(request, json("{'channel_id': %1, 'text': 'deployed'}")
+                                                    .replace("%1", QByteArray::number(chef.connection().self()->channelId)));
         QTRY_VERIFY(reply->isFinished());
         QVERIFY2(reply->error() == QNetworkReply::NoError, qPrintable(reply->errorString()));
         QCOMPARE(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 204);
@@ -4519,6 +4532,196 @@ private Q_SLOTS:
         QTest::qWait(200);
         QCOMPARE(chef.connection().state(), Connection::State::Online);
 
+        stopServer();
+        startServer();
+    }
+
+    void channelsOpenWithTheirPassword() {
+        const auto text = [](const char* source) {
+            return QCoreApplication::translate("openspeak::app::ServerPage", source);
+        };
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto database = QStringLiteral("sqlite://") + folder.filePath(QStringLiteral("test.db"));
+        QVERIFY(addAdmin(database));
+        stopServer();
+        startServer(database);
+        Api api{.port = port_};
+        QVERIFY(api.login());
+        const auto clan = api("POST", QStringLiteral("/channels"), json("{'name': 'Clan'}")).object()[u"id"].toInt();
+        api("POST", QStringLiteral("/channels"),
+            json("{'name': 'Taktik', 'parent_id': %1}").replace("%1", QByteArray::number(clan)));
+        const auto lock = [&](const char* password) {
+            api("PUT", QStringLiteral("/channels/%1/access").arg(clan),
+                json("{'access': 'restricted', 'password': '%1'}").replace("%1", password));
+        };
+        lock("sesame");
+        api("PUT", QStringLiteral("/rules"),
+            json("{'subject': {'kind': 'everyone'}, 'channel_id': null, 'permission': 'move_users', 'allow': true}"));
+
+        const auto clanId = static_cast<std::uint32_t>(clan);
+        const auto channelOf = [](Window& w) { return w.connection().self() ? w.connection().self()->channelId : 0; };
+        const auto note = [](Window& w, const char* channel) {
+            auto* item = w.item(QLatin1StringView{channel});
+            return item ? item->data(0, Qt::UserRole + 2).toString() : QString{};
+        };
+        const auto asked = [] { return qobject_cast<QDialog*>(QApplication::activeModalWidget()); };
+        // Double-clicks the channel and answers the questions that follow, one after the other, until
+        // the channel opens or no answer is left. Tells what the questions said first.
+        const auto enter = [&](Window& w, const char* channel, const QStringList& passwords, bool keep) {
+            QStringList hints;
+            bool closed = false;
+            QTimer answers;
+            qsizetype next = 0;
+            QPointer<QDialog> last;
+            connect(&answers, &QTimer::timeout, &w, [&] {
+                auto* dialog = asked();
+                if (!dialog || dialog == last)
+                    return;
+                last = dialog;
+                const auto* label = dialog->findChild<QLabel*>();
+                hints << (label ? label->text() : QString{});
+                picture(*dialog, QStringLiteral("18-channel-password-%1").arg(next));
+                if (next == passwords.size()) {
+                    closed = true;
+                    return dialog->reject();
+                }
+                dialog->findChild<QLineEdit*>()->setText(passwords[next++]);
+                if (dialog->findChild<QCheckBox*>()->isChecked() != keep)
+                    dialog->findChild<QCheckBox*>()->click();
+                dialog->accept();
+            });
+            answers.start(20);
+            Q_EMIT w.get<QTreeWidget>("tree")->itemActivated(w.item(QLatin1StringView{channel}), 0);
+            const auto wanted = w.item(QLatin1StringView{channel})->data(0, Qt::UserRole).toUInt();
+            const auto finished = [&] { return closed || channelOf(w) == wanted; };
+            if (!QTest::qWaitFor(finished, 10000))
+                return QStringList{QStringLiteral("nothing happened")};
+            QTest::qWait(50);  // Then the tree shows it.
+            return hints;
+        };
+        const auto first = text("Password"), wrong = text("The password is wrong."),
+                   changed = text("The password has changed.");
+
+        {
+            Window anna, ben;
+            anna.login(port_, QStringLiteral("Anna"));
+            ben.login(port_, QStringLiteral("Ben"));
+            for (auto* w : {&anna, &ben})
+                QTRY_COMPARE_WITH_TIMEOUT(note(*w, "Clan"), text("password"), 10000);
+            QCOMPARE(note(anna, "Taktik"), text("password"));
+            QCOMPARE(anna.item(QStringLiteral("Clan"))->toolTip(0), text("Double-click to enter with the password"));
+            QVERIFY(anna.menu(QStringLiteral("Clan")).contains(text("Join channel…")));
+            // Nobody can be put where one could not go oneself.
+            QTRY_VERIFY(anna.connection().can(permission::kMoveUsers));
+            const auto benId = ben.connection().self()->sessionId;
+            QTRY_VERIFY(anna.item(QStringLiteral("Ben")));
+            QVERIFY(!anna.drop(benId, QStringLiteral("Clan")));
+            for (const auto theme : kThemes) {
+                applyTheme(theme, QApplication::font());
+                QTest::qWait(30);
+                picture(anna, QStringLiteral("18-locked-%1").arg(static_cast<int>(theme)));
+            }
+            applyTheme(Theme::System, QApplication::font());
+
+            // Closing the question changes nothing.
+            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{first});
+            QCOMPARE(channelOf(anna), 1u);
+            // The channel inside opens with the same password, and that one with it. Spaces come
+            // along with what is pasted.
+            QCOMPARE(enter(anna, "Taktik", {QStringLiteral("Sesame"), QStringLiteral(" sesame ")}, true),
+                     (QStringList{first, wrong}));
+            QCOMPARE(note(anna, "Taktik"), text("you are here") + QStringLiteral(" · 1"));
+            QCOMPARE(note(anna, "Clan"), QString{});
+            QCOMPARE(anna.item(QStringLiteral("Clan"))->toolTip(0), text("This channel has a password"));
+            QVERIFY(anna.menu(QStringLiteral("Clan")).contains(text("Join channel")));
+            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{});
+            QCOMPARE(channelOf(anna), clanId);
+            picture(anna, QStringLiteral("18-entered"));
+
+            // Now others can be pulled in, who need no password but do not know it either.
+            QVERIFY(anna.drop(benId, QStringLiteral("Clan")));
+            QTRY_COMPARE(channelOf(ben), clanId);
+            QTRY_COMPARE(note(ben, "Clan"), text("you are here") + QStringLiteral(" · 2"));
+            ben.connection().join(1);
+            QTRY_COMPARE(note(ben, "Clan"), text("password") + QStringLiteral(" · 1"));
+            // If that happens while he is asked for it, the question goes away.
+            bool wasAsked = false, stillAsked = false;
+            QTimer::singleShot(200, &anna, [&] {
+                wasAsked = asked();
+                anna.connection().move(*ben.connection().self(), clanId);
+            });
+            QTimer::singleShot(3000, &ben, [&] {
+                if (auto* dialog = asked()) {
+                    stillAsked = true;
+                    dialog->reject();
+                }
+            });
+            QTest::qWait(0);
+            Q_EMIT ben.get<QTreeWidget>("tree")->itemActivated(ben.item(QStringLiteral("Clan")), 0);
+            QTRY_COMPARE(channelOf(ben), clanId);
+            QTRY_VERIFY(!asked());
+            QVERIFY(wasAsked && !stillAsked);
+
+            // It is kept encrypted, and after the connection was lost nobody is asked again.
+            const auto& kept = anna.settings().servers.first();
+            QCOMPARE(kept.channelPasswords.size(), canProtect() ? 2u : 0u);
+            if (canProtect()) {
+                const auto sealed = kept.channelPasswords.at(clanId);
+                QVERIFY(!sealed.contains("sesame"));
+                QCOMPARE(unprotect(sealed), QByteArray{"sesame"});
+            }
+            QVERIFY(kept.channel == clanId);
+            QVERIFY(ben.settings().servers.first().channelPasswords.empty());
+            stopServer();
+            QTRY_COMPARE_WITH_TIMEOUT(anna.connection().state(), Connection::State::Reconnecting, 10000);
+            startServer(database);
+            QTRY_VERIFY_WITH_TIMEOUT(anna.connection().state() == Connection::State::Online && channelOf(anna) == clanId, 30000);
+            // Ben was in it, but never knew the password.
+            QTRY_COMPARE_WITH_TIMEOUT(ben.connection().state(), Connection::State::Online, 30000);
+            QTRY_VERIFY(chatText(ben.get<QTextBrowser>("log")).contains(
+                Connection::tr("The channel “%1” needs a password. Double-click it to enter.").arg(QStringLiteral("Clan"))));
+            QCOMPARE(channelOf(ben), 1u);
+            QVERIFY(!asked());
+            // Both windows of this test have the same place for their settings.
+            ben.connection().close();
+            anna.settings().save();
+        }
+        if (canProtect()) {
+            // The next time OpenSpeak runs, the password is still known, but only for this server.
+            Window anna;
+            anna.login(port_, QStringLiteral("Anna2"));
+            QTRY_COMPARE_WITH_TIMEOUT(channelOf(anna), clanId, 10000);
+            anna.login({QStringLiteral("localhost:%1").arg(port_), false, {}}, QStringLiteral("Anna2"), QStringLiteral("pw"));
+            QTRY_COMPARE_WITH_TIMEOUT(note(anna, "Clan"), text("password"), 10000);
+            QVERIFY(anna.connection().needsPassword(clanId));
+            anna.login(port_, QStringLiteral("Anna2"));
+            QTRY_COMPARE_WITH_TIMEOUT(channelOf(anna), clanId, 10000);
+
+            // A new password throws nobody out. Whoever comes back is told, and asked when they want to go in.
+            QVERIFY(api.login());
+            lock("tahini");
+            QTRY_VERIFY(!anna.connection().can(permission::kJoin, clanId));
+            QTRY_COMPARE(note(anna, "Clan"), text("you are here") + QStringLiteral(" · 1"));
+            anna.connection().close();
+            anna.login(port_, QStringLiteral("Anna2"));
+            QTRY_VERIFY_WITH_TIMEOUT(chatText(anna.get<QTextBrowser>("log")).contains(
+                Connection::tr("The channel “%1” has another password now. Double-click it to enter the new one.")
+                    .arg(QStringLiteral("Clan"))), 10000);
+            QCOMPARE(channelOf(anna), 1u);
+            QVERIFY(!Settings::load().servers.first().channelPasswords.contains(clanId));
+            // That of the channel inside is outdated as well, which shows once it is used.
+            QCOMPARE(enter(anna, "Taktik", {QStringLiteral("tahini")}, false), QStringList{changed});
+            QVERIFY(channelOf(anna) != 1u);
+            QVERIFY(Settings::load().servers.first().channelPasswords.empty());
+            // Without the wish to keep it, it is known as long as OpenSpeak runs.
+            anna.connection().join(1);
+            anna.connection().close();
+            anna.login(port_, QStringLiteral("Anna2"));
+            QTRY_COMPARE_WITH_TIMEOUT(note(anna, "Clan"), text("password"), 10000);
+            QCOMPARE(enter(anna, "Clan", {}, false), QStringList{});
+            QCOMPARE(channelOf(anna), clanId);
+        }
         stopServer();
         startServer();
     }

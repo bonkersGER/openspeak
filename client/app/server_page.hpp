@@ -100,6 +100,7 @@ private:
     void fillChannelMenu(QMenu& menu, std::uint32_t id);
     void fillUserMenu(QMenu& menu, const User& user);
     void askForChannel(std::optional<std::uint32_t> parent);
+    void askForPassword(std::uint32_t id, Connection::PasswordWanted why);
     /// Whether we may create channels of either kind in `parent` or on the top level.
     bool mayCreatePermanent(std::optional<std::uint32_t> parent) const;
     bool mayCreateTemporary(std::optional<std::uint32_t> parent) const;
@@ -161,6 +162,7 @@ private:
     QTimer treeTimer_;  ///< Runs out as soon as nothing else is to do.
     QHash<std::uint32_t, QTreeWidgetItem*> userItems_;
     QSet<std::uint32_t> collapsed_;  ///< Channels somebody has closed in the tree.
+    bool keepPassword_ = false;  ///< As chosen the last time the password of a channel was entered.
 };
 
 }  // namespace openspeak::app

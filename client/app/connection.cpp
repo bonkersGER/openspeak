@@ -134,6 +134,8 @@ struct Connection::Listener : SessionListener {
                              channel != c.server_.channels.end() && channel->second.afk;
             if (self && !put)
                 c.wantedChannel_ = user.channelId;
+            if (self)
+                c.entry_.reset();
             Q_EMIT c.userMoved(user, before.channelId);
             if (self && std::exchange(c.chosenChannel_, std::nullopt) == user.channelId)
                 Q_EMIT c.channelChosen(user.channelId);
@@ -147,7 +149,8 @@ struct Connection::Listener : SessionListener {
     }
     void onServerChanged(const ServerState& server) override {
         post([server](Connection& c) {
-            c.server_ = server;
+            const auto before = std::exchange(c.server_, server);
+            c.checkEntry(before.permissions);
             c.requestIcons();
             c.checkWhisper();
             c.checkWatching();
@@ -203,6 +206,11 @@ struct Connection::Listener : SessionListener {
                 c.endSharing();
             if (c.cameraRequested_ && (code == "permission_denied" || code == "unavailable"))
                 c.endCamera();
+            // It comes only after join(), and the last one counts.
+            if (code == "channel_password" && c.entry_)
+                return c.onEntryRefused();
+            if (code == "too_many_attempts" || code == "permission_denied")
+                c.entry_.reset();
             if (code == "too_many_messages")
                 Q_EMIT c.messageRefused(c.describe(code, message));
             else
@@ -237,7 +245,7 @@ Connection::~Connection() {
 
 void Connection::open(const ServerAddress& server, const QString& nickname,
                       const QString& password, const Profile& profile,
-                      std::optional<std::uint32_t> channel) {
+                      std::optional<std::uint32_t> channel, const ChannelPasswords& channelPasswords) {
     stop();
     address_ = server;
     config_.url = server.url().toStdString();
@@ -251,6 +259,8 @@ void Connection::open(const ServerAddress& server, const QString& nickname,
     config_.trustedKey = (known.isEmpty() ? server.fingerprint : known).toStdString();
     wantedChannel_ = channel;
     chosenChannel_.reset();
+    // What was entered since is newer.
+    channelPasswords_[config_.url].insert(channelPasswords.begin(), channelPasswords.end());
     attempts_ = 0;
     audioUse_.emplace(audio_);
     const auto& trusted = config_.trustedKey;
@@ -307,13 +317,85 @@ const User* Connection::self() const {
     return it == server_.users.end() ? nullptr : &it->second;
 }
 
-void Connection::join(std::uint32_t channelId) {
+void Connection::join(std::uint32_t channelId, const QString& password, bool keep) {
+    if (password.isEmpty() && needsPassword(channelId)) {
+        Q_EMIT channelPasswordNeeded(channelId, PasswordWanted::First);
+        return;
+    }
     // The server may refuse. Only without a connection it is noted right away.
     if (state_ != State::Online)
         wantedChannel_ = channelId;
     chosenChannel_ = channelId;
-    if (session_)
-        session_->join(channelId);
+    if (password.isEmpty())
+        enter({.channel = channelId, .password = locked(channelId) ? channelPassword(channelId) : QString{}});
+    else
+        enter({.channel = channelId, .password = password, .entered = true, .keep = keep});
+}
+
+void Connection::enter(Entry entry) {
+    if (!session_)
+        return;
+    session_->join(entry.channel, entry.password.toStdString());
+    entry_ = std::move(entry);
+}
+
+bool Connection::locked(std::uint32_t channelId) const {
+    const auto channel = server_.channels.find(channelId);
+    const auto* user = self();
+    return state_ == State::Online && channel != server_.channels.end() && channel->second.password &&
+           !can(permission::kJoin, channelId) && !(user && user->channelId == channelId);
+}
+
+bool Connection::needsPassword(std::uint32_t channelId) const {
+    return locked(channelId) && channelPassword(channelId).isEmpty();
+}
+
+QString Connection::channelPassword(std::uint32_t channelId) const {
+    const auto server = channelPasswords_.find(config_.url);
+    if (server == channelPasswords_.end())
+        return {};
+    const auto password = server->second.find(channelId);
+    return password == server->second.end() ? QString{} : password->second;
+}
+
+void Connection::checkEntry(const Permissions& before) {
+    if (!entry_ || !entry_->entered || !can(permission::kJoin, entry_->channel))
+        return;
+    const auto entry = *std::exchange(entry_, std::nullopt);
+    // A password also opens the channels inside, or one around the channel that we chose.
+    std::vector<std::uint32_t> opened;
+    for (const auto& [id, channel] : server_.channels)
+        if (channel.password && can(permission::kJoin, id) && !before.can(permission::kJoin, id)) {
+            channelPasswords_[config_.url][id] = entry.password;
+            opened.push_back(id);
+        }
+    if (entry.keep)
+        Q_EMIT channelPasswordWorked(opened, entry.password);
+}
+
+void Connection::onEntryRefused() {
+    const auto entry = *std::exchange(entry_, std::nullopt);
+    chosenChannel_.reset();
+    const bool outdated = !entry.entered && !entry.password.isEmpty();
+    if (outdated) {
+        channelPasswords_[config_.url].erase(entry.channel);
+        Q_EMIT channelPasswordOutdated(entry.channel);
+    }
+    if (!entry.returning) {
+        Q_EMIT channelPasswordNeeded(entry.channel, entry.entered ? PasswordWanted::Wrong
+                                                    : outdated    ? PasswordWanted::Changed
+                                                                  : PasswordWanted::First);
+        return;
+    }
+    // Nobody is waiting for a question now. We stay where we have arrived, also the next time.
+    if (wantedChannel_ == entry.channel)
+        wantedChannel_.reset();
+    const auto channel = server_.channels.find(entry.channel);
+    if (channel == server_.channels.end())
+        return;
+    Q_EMIT problem((outdated ? tr("The channel “%1” has another password now. Double-click it to enter the new one.")
+                             : tr("The channel “%1” needs a password. Double-click it to enter."))
+                       .arg(QString::fromStdString(channel->second.name)));
 }
 
 void Connection::setWhisperToUser(std::uint32_t sessionId, bool chosen) {
@@ -1254,6 +1336,7 @@ void Connection::applyScreenVolume(const User& user) {
 
 void Connection::start() {
     session_.reset();
+    entry_.reset();
     clearWhisper();  // Ids only mean something within one connection.
     // So do offers. Transfers that are connected already go on without the server.
     pendingOffers_.clear();
@@ -1327,7 +1410,9 @@ void Connection::onWelcome(const ServerState& server) {
     Q_EMIT serverChanged();
     // Before we are away, or the server would take us out of the first channel, and back there.
     if (wantedChannel_ && server_.channels.contains(*wantedChannel_))
-        session_->join(*wantedChannel_);
+        enter({.channel = *wantedChannel_,
+               .password = locked(*wantedChannel_) ? channelPassword(*wantedChannel_) : QString{},
+               .returning = true});
     if (muted_ || deafened_ || away_)
         sendState();
 }
@@ -1478,6 +1563,8 @@ QString Connection::describe(const std::string& code, const std::string& message
                   "between, or whoever runs the server has to name its address with --public-host.");
     if (code == "account_required")
         return tr("This name belongs to somebody else on this server. Choose another one.");
+    if (code == "channel_password")
+        return tr("This channel needs a password.");
     if (code == "too_many_attempts")
         return tr("Too many failed attempts. Wait a minute.");
     if (code == "too_many_messages")

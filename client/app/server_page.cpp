@@ -42,6 +42,7 @@
 #include "app/connection_status.hpp"
 #include "app/icons.hpp"
 #include "app/menu_parts.hpp"
+#include "app/secrets.hpp"
 
 namespace openspeak::app {
 namespace {
@@ -563,6 +564,8 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
                 .arg(QString::fromStdString(user.nickname)));
     });
     connect(&connection_, &Connection::problem, this, &ServerPage::log);
+    // Not from within the click or the message of the server, as the question stays open.
+    connect(&connection_, &Connection::channelPasswordNeeded, this, &ServerPage::askForPassword, Qt::QueuedConnection);
     // Who comes and goes elsewhere shows in the tree, and would bury what people write.
     const auto isHere = [this](std::uint32_t channel) {
         const auto* self = connection_.self();
@@ -1006,8 +1009,10 @@ void ServerPage::rebuildTree() {
         const auto& info = server.channels.at(id);
         auto* channel = new QTreeWidgetItem{parent, kChannel};
         channel->setFlags(channel->flags() & ~Qt::ItemIsDragEnabled);
-        const bool open = connection_.state() != Connection::State::Online ||
-                          connection_.can(permission::kJoin, id);
+        const bool here = self && self->channelId == id;
+        const bool may = connection_.state() != Connection::State::Online || connection_.can(permission::kJoin, id);
+        const bool locked = connection_.locked(id);
+        const bool open = may || (info.password && here);
         channel->setText(0, QString::fromStdString(info.name));
         channel->setData(0, kIdRole, id);
         const auto look = !open ? QStringLiteral("lock") : info.afk ? QStringLiteral("away") : QStringLiteral("channel");
@@ -1015,12 +1020,15 @@ void ServerPage::rebuildTree() {
             channel->setIcon(0, pictureIcon(picture, !open));
         else
             channel->setIcon(0, icon(look, palette().color(open ? QPalette::Text : QPalette::PlaceholderText)));
-        const bool here = self && self->channelId == id;
         channel->setData(0, kOwnRole, here);
-        if (open && info.afk)
-            channel->setToolTip(0, tr("Whoever is away is moved here"));
+        QStringList tips;
         if (info.temporary)
-            channel->setToolTip(0, tr("Disappears when nobody is in it any more"));
+            tips << tr("Disappears when nobody is in it any more");
+        else if (open && info.afk)
+            tips << tr("Whoever is away is moved here");
+        if (info.password)
+            tips << (locked ? tr("Double-click to enter with the password") : tr("This channel has a password"));
+        channel->setToolTip(0, tips.join(u'\n'));
         auto font = channel->font(0);
         font.setWeight(QFont::DemiBold);
         font.setItalic(info.temporary);
@@ -1037,7 +1045,7 @@ void ServerPage::rebuildTree() {
             const int order = compareNames(collator, a.first, b.first);
             return order != 0 ? order < 0 : a.second < b.second;
         });
-        const auto state = !open ? tr("no access") : here ? tr("you are here") : QString{};
+        const auto state = locked ? tr("password") : !open ? tr("no access") : here ? tr("you are here") : QString{};
         const auto count = people.empty() ? QString{} : QString::number(people.size());
         const auto both = [](const QString& a, const QString& b, const QString& between) {
             return a.isEmpty() || b.isEmpty() ? a + b : a + between + b;
@@ -1260,8 +1268,8 @@ bool ServerPage::mayCreateTemporary(std::optional<std::uint32_t> parent) const {
 }
 
 void ServerPage::fillChannelMenu(QMenu& menu, std::uint32_t id) {
-    auto* join = menu.addAction(tr("Join channel"));
-    join->setEnabled(connection_.can(permission::kJoin, id));
+    auto* join = menu.addAction(connection_.needsPassword(id) ? tr("Join channel…") : tr("Join channel"));
+    join->setEnabled(connection_.can(permission::kJoin, id) || connection_.locked(id));
     connect(join, &QAction::triggered, this, [this, id] { connection_.join(id); });
     if (connection_.can(permission::kWhisper, id)) {
         auto* whisper = menu.addAction(tr("Whisper to this channel"));
@@ -1372,6 +1380,44 @@ void ServerPage::askForChannel(std::optional<std::uint32_t> parent) {
     });
     if (question.exec() == QDialog::Accepted)
         connection_.createChannel(name->text(), !keep->isChecked(), parent);
+}
+
+void ServerPage::askForPassword(std::uint32_t id, Connection::PasswordWanted why) {
+    using Why = Connection::PasswordWanted;
+    if (!connection_.needsPassword(id))
+        return;
+    Question question{this, tr("Password of %1").arg(channelName(id)), tr("Join")};
+    if (why != Why::First) {
+        auto* hint = new QLabel{why == Why::Wrong ? tr("The password is wrong.") : tr("The password has changed.")};
+        auto colors = hint->palette();
+        colors.setColor(QPalette::WindowText, warningColor());
+        hint->setPalette(colors);
+        question.form->addRow(hint);
+    }
+    auto* password = new QLineEdit;
+    password->setEchoMode(QLineEdit::Password);
+    question.form->addRow(tr("Password"), password);
+    auto* keep = new QCheckBox{tr("Remember password")};
+    keep->setToolTip(tr("Kept on this computer, encrypted for your Windows account."));
+    keep->setChecked(why == Why::Wrong && keepPassword_);
+    question.form->addRow(QString{}, keep);
+    question.form->setRowVisible(keep, canProtect());
+    question.confirm->setEnabled(false);
+    connect(password, &QLineEdit::textChanged, &question, [&question](const QString& text) {
+        question.confirm->setEnabled(!text.trimmed().isEmpty());
+    });
+    // It must not go to another server, which a link may lead to meanwhile.
+    const auto check = [this, id, &question] {
+        if (!connection_.needsPassword(id))
+            question.reject();
+    };
+    connect(&connection_, &Connection::stateChanged, &question, check);
+    connect(&connection_, &Connection::serverChanged, &question, check);
+    if (question.exec() != QDialog::Accepted)
+        return;
+    keepPassword_ = keep->isChecked();
+    // Those of channels never have spaces around them, but what is pasted may.
+    connection_.join(id, password->text().trimmed(), keepPassword_);
 }
 
 void ServerPage::askToKick(const User& user) {

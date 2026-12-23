@@ -229,6 +229,10 @@ Settings Settings::load() {
         if (const auto channel = reader.value(QStringLiteral("channel")); channel.isValid())
             server.channel = channel.toUInt();
         server.password = QByteArray::fromBase64(reader.value(QStringLiteral("password")).toByteArray());
+        reader.beginGroup(QStringLiteral("channelPasswords"));
+        for (const auto& id : reader.childKeys())
+            server.channelPasswords[id.toUInt()] = QByteArray::fromBase64(reader.value(id).toByteArray());
+        reader.endGroup();
         if (!server.address.host.isEmpty())
             s.servers.append(server);
     }
@@ -311,6 +315,8 @@ void Settings::save() const {
             store.setValue(QStringLiteral("channel"), *servers[i].channel);
         if (!servers[i].password.isEmpty())
             store.setValue(QStringLiteral("password"), servers[i].password.toBase64());
+        for (const auto& [id, password] : servers[i].channelPasswords)
+            store.setValue(QStringLiteral("channelPasswords/%1").arg(id), password.toBase64());
     }
     store.endArray();
 }

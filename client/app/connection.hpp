@@ -72,10 +72,14 @@ public:
     explicit Connection(Audio& audio, QObject* parent = nullptr);
     ~Connection() override;
 
+    /// Passwords of channels on one server.
+    using ChannelPasswords = std::map<std::uint32_t, QString>;
+
     /// `password` is the server's, if it has one. The server recognizes us by `profile`. Goes to
-    /// `channel` if that is still there.
+    /// `channel` if that is still there. `channelPasswords` are known from earlier.
     void open(const ServerAddress& server, const QString& nickname, const QString& password,
-              const Profile& profile, std::optional<std::uint32_t> channel = std::nullopt);
+              const Profile& profile, std::optional<std::uint32_t> channel = std::nullopt,
+              const ChannelPasswords& channelPasswords = {});
     void close();
     /// After certificateUnknown(): trusts the certificate with this key from now on, and connects
     /// again as before. Does nothing if `server` is not the one of the last attempt any more, as a
@@ -101,7 +105,20 @@ public:
     /// Whether the server was reached by an address that works only on this computer.
     bool isLocal() const { return address_.isLocal(); }
 
-    void join(std::uint32_t channelId);
+    /// A channel that is locked() opens with `password`, or else with the one that worked before.
+    /// Without any, or if it is wrong, channelPasswordNeeded() follows. With `keep` it is to be
+    /// remembered for longer than until OpenSpeak quits, see channelPasswordWorked().
+    void join(std::uint32_t channelId, const QString& password = {}, bool keep = false);
+    enum class PasswordWanted {
+        First,    ///< None is known.
+        Wrong,    ///< The one just entered was wrong.
+        Changed,  ///< The one that used to work does not any more.
+    };
+    /// Whether a password would let us into this channel, which is closed to us without it. Not
+    /// while we are in it: we may stay when the password changes, or when others have moved us there.
+    bool locked(std::uint32_t channelId) const;
+    /// The same, and we do not know the password.
+    bool needsPassword(std::uint32_t channelId) const;
     /// The picture of a channel, null without one or until it has arrived.
     QImage iconOf(const Channel& channel) const { return icons_.value(QByteArray::fromStdString(channel.icon)); }
     QImage iconOf(const Badge& badge) const { return icons_.value(QByteArray::fromStdString(badge.icon)); }
@@ -256,6 +273,12 @@ Q_SIGNALS:
     void userMoved(const openspeak::User& user, std::uint32_t fromChannel);
     /// We are now in a channel that we went to ourselves, instead of being moved there.
     void channelChosen(std::uint32_t channelId);
+    /// To be asked for, and given to join().
+    void channelPasswordNeeded(std::uint32_t channelId, openspeak::app::Connection::PasswordWanted why);
+    /// It opened these channels and is to be kept, as wished for in join().
+    void channelPasswordWorked(const std::vector<std::uint32_t>& channelIds, const QString& password);
+    /// The one kept for this channel is not right any more.
+    void channelPasswordOutdated(std::uint32_t channelId);
     void messageReceived(const openspeak::TextMessage& message);
     /// Includes our own.
     void fileOffered(const openspeak::FileOffer& offer);
@@ -322,6 +345,22 @@ private:
     ServerState server_;
     std::optional<std::uint32_t> wantedChannel_;
     std::optional<std::uint32_t> chosenChannel_;  ///< By join(), until we are there.
+    /// The last attempt to join a channel, until the server has answered.
+    struct Entry {
+        std::uint32_t channel = 0;
+        QString password;        ///< Sent along; empty if none was.
+        bool entered = false;    ///< The password has just been entered, and did not work before.
+        bool keep = false;
+        bool returning = false;  ///< Not chosen now, but where we were before.
+    };
+    std::optional<Entry> entry_;
+    void enter(Entry entry);
+    /// After our rights have changed from what they were `before`: whether the password was right.
+    void checkEntry(const Permissions& before);
+    void onEntryRefused();
+    QString channelPassword(std::uint32_t channelId) const;
+    /// Those that worked while OpenSpeak is running, by the URL of the server.
+    std::map<std::string, ChannelPasswords> channelPasswords_;
     bool muted_ = false;
     bool deafened_ = false;
     bool away_ = false;

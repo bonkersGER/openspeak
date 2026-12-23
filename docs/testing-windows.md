@@ -101,3 +101,13 @@ verschickst.
       erscheint, und *Jetzt aktualisieren* installiert es und startet OpenSpeak neu.
 - [ ] 8.2 Deinstallieren und die Frage nach den Einstellungen mit „Nein“ beantworten. Nach
       einer neuen Installation sind die Server noch da.
+
+## 9. Channels mit Passwort
+
+- [ ] 9.1 In der Weboberfläche unter *Channels → Zugang* einen Channel beschränken und ihm ein
+      Passwort geben. Bei A und B steht dort ein Schloss mit „Passwort“.
+- [ ] 9.2 A klickt doppelt darauf, gibt erst ein falsches und dann das richtige Passwort ein, mit
+      Häkchen bei „Passwort merken“. A ist im Channel.
+- [ ] 9.3 A darf andere verschieben und zieht B hinein. B wird nach nichts gefragt.
+- [ ] 9.4 A beendet OpenSpeak, startet es neu und verbindet sich. A ist wieder in dem Channel, ohne
+      gefragt zu werden.

@@ -55,6 +55,8 @@ struct Channel {
     /// Names its picture: the SHA-256 of the file in hexadecimal. Empty without one, see
     /// Session::requestIcons.
     std::string icon;
+    /// Whoever may not join it gets in with a password, see Session::join.
+    bool password = false;
 };
 
 /// Names of the protocol for what a user may do.
@@ -280,7 +282,9 @@ public:
     /// Who we are connected to, for Config::knownServers.
     Identity identity() const;
 
-    void join(std::uint32_t channelId);
+    /// `password` opens a channel that needs one, see Channel::password. The server remembers that it
+    /// was right until the connection ends or the password changes.
+    void join(std::uint32_t channelId, const std::string& password = {});
     /// Asks for the pictures behind Channel::icon and Badge::icon, see SessionListener::onChannelIcon. The server
     /// sends each only once per session.
     void requestIcons(const std::vector<std::string>& icons);
