@@ -16,6 +16,7 @@ use openspeak_protocol::{
     SCREEN_SOUND, SCREEN_SOUND_SLOTS, SessionId, VP9_PAYLOAD_TYPE, WHISPERED,
 };
 use str0m::change::SdpOffer;
+use str0m::format::Codec;
 use str0m::media::{Direction, KeyframeRequestKind, MediaKind, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::rtp::{RtpPacket, RtpWrite};
@@ -154,6 +155,9 @@ struct Peer {
     rtc: Rtc,
     /// The ICE user name of the answer, which new paths of the client ask for.
     ufrag: Option<String>,
+    /// The payload type agreed on for Opus. Our clients offer [`OPUS_PAYLOAD_TYPE`], browsers choose
+    /// their own: Firefox takes another one.
+    opus: u8,
     /// Listed in [`Shard::dirty`].
     dirty: bool,
     slots: SlotMap,
@@ -496,6 +500,8 @@ impl Shard {
         let candidate = Candidate::host(self.advertised, "udp").map_err(|e| invalid(&e))?;
         rtc.add_local_candidate(candidate);
         let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| invalid(&e))?.to_sdp_string();
+        let opus = rtc.codec_config().iter().find(|p| p.spec().codec == Codec::Opus);
+        let opus = opus.map_or(OPUS_PAYLOAD_TYPE, |p| *p.pt());
         let ufrag =
             answer.lines().find_map(|l| l.trim().strip_prefix("a=ice-ufrag:")).map(str::to_owned);
         if let Some(ufrag) = &ufrag {
@@ -509,6 +515,7 @@ impl Shard {
             Peer {
                 rtc,
                 ufrag,
+                opus,
                 dirty: false,
                 slots: SlotMap::default(),
                 slot_mids: Vec::new(),
@@ -595,10 +602,12 @@ impl Shard {
             self.lose(session);
             return;
         };
+        let opus = peer.opus;
         let packets: Vec<_> =
             voice.into_iter().map(|p| (peer.is_screen_sound(&p), peer.is_camera(&p), p)).collect();
         for (screen_sound, camera, packet) in packets {
-            if is_video(*packet.header.payload_type) {
+            let payload_type = *packet.header.payload_type;
+            if payload_type != opus && is_video(payload_type) {
                 let source = if camera { session | CAMERA } else { session };
                 self.forward_video(source, packet, now);
             } else if screen_sound {
@@ -612,7 +621,7 @@ impl Shard {
     fn forward(&mut self, speaker: SessionId, packet: RtpPacket, received: Instant) {
         self.stats.packets_in.fetch_add(1, Relaxed);
         let Some(peer) = self.peers.get_mut(&speaker) else { return };
-        if *packet.header.payload_type != OPUS_PAYLOAD_TYPE
+        if *packet.header.payload_type != peer.opus
             || packet.payload.is_empty()
             || packet.payload.len() > MAX_OPUS_PAYLOAD
             || !peer.limiter.allow(1.0, received)
@@ -703,7 +712,7 @@ impl Shard {
         let size = packet.payload.len();
         self.stats.screen_bytes_in.fetch_add(size as u64, Relaxed);
         let Some(peer) = self.peers.get_mut(&sharer) else { return };
-        if *packet.header.payload_type != OPUS_PAYLOAD_TYPE
+        if *packet.header.payload_type != peer.opus
             || size == 0
             || size > MAX_OPUS_PAYLOAD
             || !peer.sound_limiter.allow(1.0, received)
@@ -786,14 +795,14 @@ impl Shard {
                 missed.fetch_add(1, Relaxed);
                 continue;
             };
-            let mid = mids[out.slot];
+            let (mid, opus) = (mids[out.slot], peer.opus);
             let mut api = peer.rtc.direct_api();
             let Some(stream) = api.stream_tx_by_mid(mid, None) else {
                 continue;
             };
             stream.write_rtp(
                 RtpWrite::new(
-                    OPUS_PAYLOAD_TYPE.into(),
+                    opus.into(),
                     out.seq.into(),
                     out.timestamp,
                     sound.received,

@@ -11,7 +11,8 @@ use openspeak_protocol::{
 };
 use openspeak_server::{Config, FileRelay, app, store::Store};
 use str0m::change::SdpAnswer;
-use str0m::media::{Direction, MediaKind, Mid};
+use str0m::format::{Codec, FormatParams};
+use str0m::media::{Direction, Frequency, MediaKind, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::rtp::RtpWrite;
 use str0m::{Candidate, Event, Input, Output, Rtc};
@@ -266,6 +267,8 @@ pub struct Client {
     pub ws: Signaling,
     rtc: Rtc,
     udp: UdpSocket,
+    /// The payload type of Opus. Our clients always use the same, browsers their own.
+    opus: u8,
     mic: Mid,
     sound: Mid,
     screen: Mid,
@@ -319,27 +322,39 @@ impl Client {
     pub async fn connect_old(server: SocketAddr, nickname: &str) -> Self {
         let mut ws = Signaling::open(server).await;
         let welcome = ws.login(nickname, None).await;
-        Self::start_as(ws, welcome, false).await
+        Self::start_as(ws, welcome, false, OPUS_PAYLOAD_TYPE).await
+    }
+
+    /// Like `connect`, by a browser that has another payload type for Opus.
+    pub async fn connect_browser(server: SocketAddr, nickname: &str, opus: u8) -> Self {
+        let mut ws = Signaling::open(server).await;
+        let welcome = ws.login(nickname, None).await;
+        Self::start_as(ws, welcome, false, opus).await
     }
 
     /// Sets up voice on a connection that has just been admitted.
     pub async fn start(ws: Signaling, welcome: ServerMessage) -> Self {
-        Self::start_as(ws, welcome, true).await
+        Self::start_as(ws, welcome, true, OPUS_PAYLOAD_TYPE).await
     }
 
     /// `apart`: whether to receive the sound of screens apart from voices, if the server can.
-    pub async fn start_as(mut ws: Signaling, welcome: ServerMessage, apart: bool) -> Self {
+    pub async fn start_as(
+        mut ws: Signaling,
+        welcome: ServerMessage,
+        apart: bool,
+        opus: u8,
+    ) -> Self {
         let ServerMessage::Welcome { session_id: id, screen_sound_slots, .. } = welcome else {
             panic!("not welcome: {welcome:?}");
         };
         let screen_sound_slots = if apart { screen_sound_slots } else { 0 };
 
         let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let mut config = Rtc::builder()
-            .set_rtp_mode(true)
-            .clear_codecs()
-            .enable_opus(true, false)
-            .enable_vp9(true);
+        let mut config = Rtc::builder().set_rtp_mode(true).clear_codecs().enable_vp9(true);
+        let format =
+            FormatParams { min_p_time: Some(10), use_inband_fec: Some(true), ..Default::default() };
+        let clock = Frequency::FORTY_EIGHT_KHZ;
+        config.codec_config().add_config(opus.into(), None, Codec::Opus, clock, Some(2), format);
         config.codec_config().add_h264(H264_PAYLOAD_TYPE.into(), Some(103.into()), true, 0x64_0033);
         let mut rtc = config.build(Instant::now());
         rtc.add_local_candidate(Candidate::host(udp.local_addr().unwrap(), "udp").unwrap());
@@ -378,6 +393,7 @@ impl Client {
             ws,
             rtc,
             udp,
+            opus,
             mic,
             sound,
             screen,
@@ -456,7 +472,7 @@ impl Client {
         self.next_seq += 1;
         let timestamp = (seq * 960) as u32;
         let mut packet =
-            RtpWrite::new(OPUS_PAYLOAD_TYPE.into(), seq.into(), timestamp, Instant::now(), payload);
+            RtpWrite::new(self.opus.into(), seq.into(), timestamp, Instant::now(), payload);
         if let Some(id) = self.whisper {
             packet = packet.csrc(&[id]);
         }
@@ -471,7 +487,7 @@ impl Client {
         self.next_sound_seq += 1;
         let timestamp = (seq * 960) as u32;
         let packet =
-            RtpWrite::new(OPUS_PAYLOAD_TYPE.into(), seq.into(), timestamp, Instant::now(), payload);
+            RtpWrite::new(self.opus.into(), seq.into(), timestamp, Instant::now(), payload);
         let mut api = self.rtc.direct_api();
         api.stream_tx_by_mid(self.sound, None).unwrap().write_rtp(packet);
         self.rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
@@ -563,6 +579,8 @@ impl Client {
                     continue;
                 }
                 Output::Event(Event::RtpPacket(p)) => {
+                    // Anything else would be silence in a browser.
+                    assert_eq!(*p.header.payload_type, self.opus);
                     let mid = self.rtc.direct_api().stream_rx(&p.header.ssrc).map(|s| s.mid());
                     let apart = mid.is_some_and(|m| self.screen_sound_mids.contains(&m));
                     let screen_sound = p.header.csrc_count == 2 && p.header.csrc[1] == SCREEN_SOUND;

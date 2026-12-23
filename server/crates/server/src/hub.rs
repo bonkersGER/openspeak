@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use openspeak_media::{MediaHandle, Route, Whisper};
 use openspeak_protocol::{
     AccountId, CAMERA, Channel, ChannelId, ChannelPermissions, ErrorCode, MAX_VIEWS, MAX_WATCHED,
-    PRIORITY_SPEECH, Permission, SCREEN_SOUND_SLOTS, ServerMessage, SessionId, User,
+    PRIORITY, PRIORITY_SPEECH, Permission, SCREEN_SOUND_SLOTS, ServerMessage, SessionId, User,
 };
 use tokio::sync::mpsc;
 
@@ -277,7 +277,9 @@ impl Hub {
             temporary: BTreeMap::new(),
             stale: false,
             next_temporary: FIRST_TEMPORARY,
-            last_session: 0,
+            // The marks in packets of voice are not the number of anybody: browsers name all sources of
+            // a packet without their order.
+            last_session: PRIORITY,
             sessions: HashMap::new(),
             spent: HashMap::new(),
             last_offer: 0,

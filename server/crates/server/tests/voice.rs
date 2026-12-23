@@ -33,6 +33,21 @@ async fn voice_stays_within_the_channel() {
 }
 
 #[tokio::test]
+async fn browsers_with_another_number_for_opus_talk_to_everybody() {
+    let server = start_server(None).await;
+    let mut client = Client::connect(server, "client").await;
+    let mut firefox = Client::connect_browser(server, "firefox", 109).await;
+    let mut other = Client::connect_browser(server, "other", 120).await;
+
+    let heard = say(&mut firefox, b"hello", [&mut client, &mut other]).await;
+    assert_eq!(heard, [0; 2].map(|_| vec![(firefox.id, b"hello".to_vec())]));
+    let heard = say(&mut client, b"hi", [&mut firefox, &mut other]).await;
+    assert_eq!(heard, [0; 2].map(|_| vec![(client.id, b"hi".to_vec())]));
+    let heard = say(&mut other, b"hey", [&mut firefox, &mut client]).await;
+    assert_eq!(heard, [0; 2].map(|_| vec![(other.id, b"hey".to_vec())]));
+}
+
+#[tokio::test]
 async fn mute_and_deafen_are_enforced_by_the_server() {
     let server = start_server(None).await;
     let mut a = Client::connect(server, "a").await;
