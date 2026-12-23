@@ -89,11 +89,14 @@ know it. It also opens what is in the channel, unless that is private or restric
 server remembers who has entered it until they disconnect or it changes. Whoever is inside when it
 changes stays and needs the new one the next time. After 10 wrong passwords within a minute, an
 address has to wait. Only those with `manage_permissions` can set one: with `manage_channels`,
-moderators could let themselves into the channel of a group. `PUT /channels/{id}/access` sets groups
-and password, see [api.md](api.md).
+moderators could let themselves into the channel of a group.
 
-**Private channels** do not need a deny either. Turn off `inherit` for the channel, and server-wide
-*allow* rules no longer count there; then allow `join`, `speak`,
+In the web interface, *Access* under *Channels* makes a channel open, restricted or private and
+chooses the groups and the password. Single accounts can have a rule of their own under *Permissions*.
+For programs it is `PUT /channels/{id}/access`, see [api.md](api.md).
+
+**Private channels** do not need a deny either. Make the channel private under *Access* (in the API,
+`inherit` is off then), and server-wide *allow* rules no longer count there; then allow `join`, `speak`,
 `whisper`, `write`, `share_screen`, `webcam`, `send_files` and `priority_speaker` to those who should get in.
 Denies still count. Two things are different there:
 

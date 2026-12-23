@@ -241,8 +241,10 @@ test("an administrator sets up accounts, channels and permissions", async ({ pag
   await away.getByRole("button", { name: "Delete" }).click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(row(page, "Loose")).toHaveCount(0);
-  await row(page, "Talk").getByRole("button", { name: "Make private" }).click();
-  await dialog.getByRole("button", { name: "Make private" }).click();
+  await row(page, "Talk").getByRole("button", { name: "Access" }).click();
+  await expect(dialog.getByLabel("Open:")).toBeChecked();
+  await dialog.getByLabel("Private:").check();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(row(page, "Talk")).toContainText("Private");
   // Administrators still get in and can change it.
   for (const name of ["Talk", "Inner"])
@@ -289,6 +291,130 @@ test("an administrator sets up accounts, channels and permissions", async ({ pag
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
+test("an administrator decides who gets into a channel", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  const change = async (name: string) => {
+    await open(page, "Channels");
+    await row(page, name).getByRole("button", { name: "Access" }).click();
+  };
+  const save = async () => {
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await login(page, "Chef");
+
+  // Everybody arrives in the first channel.
+  await open(page, "Channels");
+  await page.getByRole("row").filter({ hasText: "Users arrive here" }).getByRole("button", { name: "Access" }).click();
+  await expect(dialog.getByLabel("Restricted:")).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // Whoever had a rule for the channel is suggested. Nobody at all is worth a warning.
+  await change("Talk");
+  await expect(dialog.getByLabel("Private:")).toBeChecked();
+  await dialog.getByLabel("Restricted:").check();
+  const friends = dialog.getByLabel("Friends", { exact: true });
+  await expect(friends).toBeChecked();
+  const nobody = dialog.getByText("Like this, only administrators get in.");
+  await expect(nobody).toHaveCount(0);
+  await friends.uncheck();
+  await expect(nobody).toBeVisible();
+  await dialog.getByLabel("Password", { exact: true }).fill("sesame");
+  await expect(nobody).toHaveCount(0);
+  await picture(page, "14-access");
+  await save();
+  await expect(row(page, "Talk")).toContainText("Restricted: password");
+  await expect(row(page, "Inner")).toContainText("Permissions of Talk apply");
+
+  // It lets people in. The web interface does not know who has entered it.
+  const zoe = await person("Zoe");
+  const answers: { type: string; data: Record<string, unknown> }[] = [];
+  zoe.socket.addEventListener("message", (e) => answers.push(JSON.parse(String(e.data))));
+  const talk = await page.evaluate(async () => {
+    const headers = { Authorization: `Bearer ${sessionStorage.getItem("openspeak-token")}` };
+    const channels = await (await fetch("/api/v1/channels", { headers })).json() as { id: number; name: string }[];
+    return channels.find((c) => c.name === "Talk")!.id;
+  });
+  zoe.say("join", { channel_id: talk });
+  await expect.poll(() => answers.find((a) => a.type === "error")?.data.code).toBe("channel_password");
+  zoe.say("join", { channel_id: talk, password: "sesame" });
+  await expect.poll(() => answers.find((a) => a.type === "user_moved")?.data.channel_id).toBe(talk);
+
+  // The password stays when only the groups change, and is never shown.
+  await change("Talk");
+  const secret = dialog.getByLabel("Password", { exact: true });
+  await expect(secret).toHaveValue("");
+  await expect(secret).toHaveAttribute("placeholder", "Set. Type another one to change it.");
+  await friends.check();
+  await picture(page, "14-access-changed");
+  await save();
+  await expect(row(page, "Talk")).toContainText("Restricted: Friends or password");
+  await picture(page, "14-channels-restricted");
+
+  // Other pages say so as well.
+  await row(page, "Talk").getByRole("link", { name: "Permissions" }).click();
+  await expect(page.getByText("This channel is restricted:")).toBeVisible();
+  await page.getByLabel("Who").selectOption({ label: "Mod" });
+  const join = page.getByRole("table").first().getByRole("row", { name: "Join channels" });
+  await expect(join).toContainText("only with the password");
+  await page.getByLabel("Where").selectOption({ label: "\u2003Inner" });
+  await expect(join).toContainText("only with the password");
+  // Somebody with a rule of their own is named next to the groups.
+  await page.getByLabel("Where").selectOption({ label: "Talk" });
+  await join.getByLabel("Allow", { exact: true }).click();
+  await expect(join).toContainText("through Mod, Talk");
+  await change("Talk");
+  await expect(row(page, "Talk")).toContainText("Restricted: Friends, Mod, or password");
+  await expect(dialog).toContainText("Also let in by a rule of their own: Mod.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await row(page, "Talk").getByRole("link", { name: "Permissions" }).click();
+  await join.getByLabel("No rule").click();
+  await expect(join).toContainText("only with the password");
+  await open(page, "Server");
+  const tree = page.getByRole("list", { name: "Channels and people" });
+  const node = (name: string) => tree.locator(".node").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(node("Talk")).toContainText("restricted, with a password");
+  await page.getByRole("button", { name: "Log out" }).click();
+
+  // Moderators do not see the rules, and are told why they cannot move anybody there or away.
+  await login(page, "Mod");
+  await open(page, "Channels");
+  await expect(row(page, "Talk")).toContainText("Restricted: only some groups can join, or whoever knows the password");
+  await expect(row(page, "Talk").getByRole("button", { name: "Access" })).toHaveCount(0);
+  await open(page, "Server");
+  await node("Zoe").locator("summary").click();
+  await node("Zoe").getByRole("button", { name: "Move…", exact: true }).click();
+  await dialog.getByRole("combobox").selectOption({ label: "Lobby" });
+  await dialog.getByRole("button", { name: "Move" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("You only get into this channel with its password");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+
+  // Without the password, whoever came in with it has to go.
+  await login(page, "Chef");
+  await change("Talk");
+  await dialog.getByLabel("Remove the password").check();
+  await expect(secret).toBeDisabled();
+  await save();
+  await expect(row(page, "Talk")).toContainText("Restricted: Friends");
+  await expect(row(page, "Talk")).not.toContainText("password");
+  await expect.poll(() => answers.filter((a) => a.type === "user_moved").at(-1)?.data.channel_id).toBe(1);
+  zoe.socket.close();
+  await open(page, "Accounts");
+  await row(page, "Zoe").getByRole("button", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(row(page, "Zoe")).toHaveCount(0);
+  await open(page, "Audit log");
+  const log = page.getByRole("row").filter({ hasText: "Channel restricted" });
+  await expect(log).toHaveCount(3);
+  await expect(log.first()).toContainText("password removed");
+  await expect(log.last()).toContainText("new password");
+  await change("Talk");
+  await dialog.getByLabel("Private:").check();
+  await save();
+  await expect(row(page, "Talk")).toContainText("Private");
 });
 
 test("an administrator sets up a bot, whose key works once shown", async ({ page }) => {
@@ -855,8 +981,14 @@ test.describe("in German, on a phone, in the dark", () => {
       await picture(page, `9-${name}`);
     }
     await open(page, "Channels");
-    await page.getByRole("button", { name: "Icon", exact: true }).first().click();
     const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Zugang", exact: true }).last().click();
+    await dialog.getByLabel("Beschränkt:").check();
+    await expect(dialog).toContainText("Gruppen, die hineinkommen");
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    await picture(page, "9-Zugang");
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await page.getByRole("button", { name: "Icon", exact: true }).first().click();
     await expect(dialog).toContainText("In Google Bilder suchen");
     expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
     await picture(page, "9-Icon");

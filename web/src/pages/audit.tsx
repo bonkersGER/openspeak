@@ -67,6 +67,9 @@ function target({ action, target, details }: AuditEntry): string {
 
 function more({ action, details }: AuditEntry): string {
   switch (action) {
+    case "set_access":
+      return details.password === undefined ? ""
+        : details.password ? t("new password") : t("password removed");
     case "set_rule": {
       const text = permissionTexts[details.permission as Permission];
       return text ? t(text) : String(details.permission);

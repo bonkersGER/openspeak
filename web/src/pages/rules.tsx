@@ -12,7 +12,7 @@ import {
   permissions,
   useData,
 } from "../api";
-import { nested, pathOf } from "../channels";
+import { limiting, nested, pathOf } from "../channels";
 import { type Text, t } from "../i18n";
 import { ErrorNote, Field, Loaded, Page, useAction } from "../ui";
 
@@ -36,6 +36,10 @@ export const permissionTexts: Record<Permission, Text> = {
   mute_users: "Mute others",
   manage_server: "Change server settings",
 };
+
+/// Names of profiles are not unique, and somebody could call themselves like somebody else.
+export const accountName = (a: Account) =>
+  a.fingerprint ? `${a.name} · ${a.fingerprint}` : a.bot ? `${a.name} (${t("bot")})` : a.name;
 
 // Subjects as values of a select element: "everyone", "group:1" or "account:1".
 const encode = (s: Subject) => (s.kind === "everyone" ? s.kind : `${s.kind}:${s.id}`);
@@ -84,10 +88,7 @@ export function Rules() {
 
   const names = new Map<string, string>([["everyone", t("Everyone")]]);
   for (const g of groups.data ?? []) names.set(`group:${g.id}`, g.name);
-  // Names of profiles are not unique, and somebody could call themselves like somebody else.
-  const nameOf = (a: Account) =>
-    a.fingerprint ? `${a.name} · ${a.fingerprint}` : a.bot ? `${a.name} (${t("bot")})` : a.name;
-  for (const a of accounts.data ?? []) names.set(`account:${a.id}`, nameOf(a));
+  for (const a of accounts.data ?? []) names.set(`account:${a.id}`, accountName(a));
   const channel = channels.data?.find((c) => String(c.id) === wantedPlace);
   // What was chosen before may have been deleted.
   const subject = names.has(wantedSubject) ? wantedSubject : "everyone";
@@ -138,7 +139,7 @@ export function Rules() {
                     </optgroup>
                     <optgroup label={t("Accounts")}>
                       {accounts.data?.map((a) => (
-                        <option key={a.id} value={`account:${a.id}`}>{nameOf(a)}</option>
+                        <option key={a.id} value={`account:${a.id}`}>{accountName(a)}</option>
                       ))}
                     </optgroup>
                   </select>
@@ -162,6 +163,11 @@ export function Rules() {
             {channel && !channel.inherit && (
               <p>
                 {t("This channel is private: what is allowed elsewhere does not count here, only what is denied.")}
+              </p>
+            )}
+            {channel?.inherit && channel.restricted && (
+              <p>
+                {t("This channel is restricted: being allowed to join elsewhere does not count here, everything else does. Choose groups and a password under Channels.")}
               </p>
             )}
             {channel?.inherit && channel.parent_id !== null && (
@@ -218,7 +224,9 @@ export function Rules() {
                                 <p className="hint">
                                   {result.rule
                                     ? t("through {rule}", { rule: describe(result.rule) })
-                                    : t("no rule allows it")}
+                                    : permission === "join" && limiting(channels.data ?? [], channelId)?.password
+                                      ? t("only with the password")
+                                      : t("no rule allows it")}
                                 </p>
                               </>
                             )}

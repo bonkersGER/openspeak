@@ -29,6 +29,17 @@ export function subtree(channels: Nested[], id: number): number[] {
   return [id, ...inside];
 }
 
+/// The channel that says who gets into this one: itself, or the innermost one around it that does not
+/// let everybody in. None if nothing is limited.
+export function limiting<T extends Nested & { inherit: boolean; restricted: boolean }>(
+  channels: T[],
+  id: number | null,
+): T | undefined {
+  const channel = channels.find((c) => c.id === id);
+  if (!channel || !channel.inherit || channel.restricted) return channel;
+  return limiting(channels, channel.parent_id);
+}
+
 /// "Games / Chess"
 export function pathOf(channels: Nested[], id: number): string {
   const channel = channels.find((c) => c.id === id);

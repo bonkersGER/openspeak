@@ -165,13 +165,35 @@ const de = {
   "Server-wide permissions apply": "Serverweite Rechte gelten",
   "Private: only its own permissions apply": "Privat: nur eigene Rechte gelten",
   "Restricted: only some groups can join": "Beschränkt: nur bestimmte Gruppen kommen hinein",
-  "Make private": "Privat machen",
-  "Make public": "Öffentlich machen",
+  "Restricted: only some groups can join, or whoever knows the password":
+    "Beschränkt: nur bestimmte Gruppen kommen hinein oder wer das Passwort kennt",
+  "Restricted: only administrators": "Beschränkt: nur Administratoren",
+  "Restricted: {who}": "Beschränkt: {who}",
+  // At the end of "Clan or password".
+  password: "Passwort",
+  "Access to {name}": "Zugang zu {name}",
+  "Open: whoever may join channels on this server": "Offen: alle, die auf diesem Server Channels betreten dürfen",
+  "Open: whoever gets into {name}": "Offen: alle, die in {name} hineinkommen",
+  "Restricted: some groups, or whoever knows a password": "Beschränkt: bestimmte Gruppen oder wer ein Passwort kennt",
+  "Private: every permission on its own, under Permissions": "Privat: alle Rechte einzeln, einzustellen unter Rechte",
+  "Users arrive here, so this channel cannot be restricted.":
+    "Hier kommen alle an, deshalb lässt sich dieser Channel nicht beschränken.",
+  "Groups that get in": "Gruppen, die hineinkommen",
+  "Also let in by a rule of their own: {who}. You can change that under Permissions.":
+    "Außerdem kommen durch eine eigene Regel hinein: {who}. Das änderst du unter Rechte.",
+  "Lets in everybody else who knows it. These groups and administrators do not need it.":
+    "Damit kommen auch alle anderen hinein, die es kennen. Diese Gruppen und Administratoren brauchen es nicht.",
+  "Set. Type another one to change it.": "Gesetzt. Zum Ändern neu eingeben.",
+  None: "Keins",
+  "Remove the password": "Passwort entfernen",
+  "Like this, only administrators get in.": "So kommen nur Administratoren hinein.",
+  "Whoever is inside and no longer gets in goes to the first channel. With a new password everybody stays, and needs it the next time.":
+    "Wer darin ist und nicht mehr hineindarf, kommt in den ersten Channel. Bei einem neuen Passwort bleiben alle drin und brauchen es erst beim nächsten Mal.",
+  "The password of the channel is removed.": "Das Passwort des Channels wird entfernt.",
   "Users arrive here": "Hier kommen alle an",
   "People who are away go here": "Abwesende kommen hierher",
   "Use for people who are away": "Für Abwesende verwenden",
   "Stop using for people who are away": "Nicht mehr für Abwesende",
-  "Make {name} private?": "{name} privat machen?",
   "Afterwards only people with a permission for this channel can join, and admins. Set it up under Permissions.":
     "Danach kommen nur noch Personen mit einem Recht für diesen Channel hinein, und Admins. Richte es unter Rechte ein.",
   "Delete the channel {name}?": "Den Channel {name} löschen?",
@@ -187,6 +209,9 @@ const de = {
     "Ein Verbot gewinnt immer, egal wo es steht. Ohne Regel ist es nicht erlaubt.",
   "This channel is private: what is allowed elsewhere does not count here, only what is denied.":
     "Dieser Channel ist privat: Was anderswo erlaubt ist, zählt hier nicht, Verbote schon.",
+  "This channel is restricted: being allowed to join elsewhere does not count here, everything else does. Choose groups and a password under Channels.":
+    "Dieser Channel ist beschränkt: Das Recht zum Betreten von anderswo zählt hier nicht, alles andere schon. Gruppen und Passwort wählst du unter Channels.",
+  "only with the password": "nur mit dem Passwort",
   "The rules for {name} count here as well.": "Die Regeln für {name} gelten auch hier.",
   Permission: "Recht",
   Rule: "Regel",
@@ -253,6 +278,8 @@ const de = {
   "Channel made private": "Channel privat gemacht",
   "Channel made public": "Channel öffentlich gemacht",
   "Channel restricted": "Zugang zum Channel beschränkt",
+  "new password": "neues Passwort",
+  "password removed": "Passwort entfernt",
   "Channel moved": "Channel verschoben",
   "Channel for people who are away chosen": "Channel für Abwesende festgelegt",
   "Channel no longer for people who are away": "Channel nicht mehr für Abwesende",
@@ -363,6 +390,9 @@ const de = {
   Administrator: "Administrator",
   "muted by a moderator": "von Moderation stummgeschaltet",
   "for people who are away": "für Abwesende",
+  private: "privat",
+  restricted: "beschränkt",
+  "restricted, with a password": "beschränkt, mit Passwort",
   "Most people at once": "Höchstens gleichzeitig",
   "Name of the server": "Name des Servers",
   "Announcement to everybody": "Durchsage an alle",
@@ -590,6 +620,10 @@ export function durationText(seconds: number) {
   ].filter(Boolean);
   return parts.join(" ") || t("{count} min", { count: 0 });
 }
+
+const alternatives = new Intl.ListFormat(locale, { type: "disjunction" });
+/// "Clan, Guild, or password"
+export const either = (names: string[]) => alternatives.format(names);
 
 const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 export const dateText = (seconds: number) => dates.format(seconds * 1000);

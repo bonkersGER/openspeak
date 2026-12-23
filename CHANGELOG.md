@@ -18,6 +18,11 @@ shows the part about its new version under “What is new?”.
   lists that fold out.
 - **Stream Deck:** The key that changes the shared window shows a tick when it worked, and the warning
   sign when that window is already shared. Thanks to davidh2k. The tick needs the new plugin.
+- **Channels for some people only:** In the web interface, “Access” under “Channels” takes the place of
+  “Make private”. A channel can be restricted to some groups now, with a single tick for each; inside,
+  everything else is allowed as elsewhere. It can also have a password for everybody else. Bots can
+  enter such a channel, and OpenSpeak itself will ask for the password in a later version. This needs
+  the new server, and older ones refuse a backup with restricted channels.
 - **Private channels:** Whoever may move people can move them into every channel they may enter
   themselves, private ones included. Administrators now get into every channel. Both need the new
   server.

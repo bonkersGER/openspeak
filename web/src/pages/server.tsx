@@ -35,6 +35,11 @@ export function Server({ me }: { me: Me }) {
     });
 
   const manageable = (id: number) => stored.data?.find((c) => c.id === id)?.manageable ?? false;
+  const accessTag = (id: number) => {
+    const channel = stored.data?.find((c) => c.id === id);
+    if (!channel?.inherit) return channel && t("private");
+    return channel.restricted ? (channel.password ? t("restricted, with a password") : t("restricted")) : undefined;
+  };
 
   // Somebody else has made a channel. Asked for once per channel, as it may be gone again.
   const unknown = status.data?.channels.filter((c) => !c.temporary).map((c) => c.id)
@@ -174,6 +179,7 @@ export function Server({ me }: { me: Me }) {
                   </span>
                   {channel.temporary && <span className="tag">{t("temporary")}</span>}
                   {channel.afk && <span className="tag">{t("for people who are away")}</span>}
+                  {accessTag(channel.id) && <span className="tag">{accessTag(channel.id)}</span>}
                   <span className="tag">{people.length || ""}</span>
                   {changeable && (
                     <Menu label={t("Actions for {name}", { name: channel.name })}>

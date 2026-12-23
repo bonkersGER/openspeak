@@ -1,7 +1,8 @@
-import { type Channel, type Me, call, useData } from "../api";
+import { type Account, type Channel, type Group, type Me, type Rule, call, useData } from "../api";
 import { indent, nested, pathOf, subtree } from "../channels";
 import { t } from "../i18n";
 import { Dialog, ErrorNote, Field, Loaded, Page, textOf, useAction, useDialog } from "../ui";
+import { AccessDialog, restrictedText } from "./channel_access";
 import { channelDialogs } from "./channel_dialogs";
 import { ChannelIcon } from "./channel_icon";
 
@@ -12,6 +13,12 @@ export function Channels({ me }: { me: Me }) {
   const mayManage = me.permissions.includes("manage_channels");
   const mayRule = me.permissions.includes("manage_permissions");
   const { reload } = channels;
+  // Who gets into the restricted ones.
+  const rules = useData<Rule[]>(mayRule ? "/rules" : null);
+  const groups = useData<Group[]>(mayRule ? "/groups" : null);
+  const accounts = useData<Account[]>(mayRule ? "/accounts" : null);
+  const people = rules.data && groups.data && accounts.data
+    && { rules: rules.data, groups: groups.data, accounts: accounts.data };
 
   const { create, rename, chooseIcon, remove } = channelDialogs(show, close, reload);
 
@@ -51,23 +58,14 @@ export function Channels({ me }: { me: Me }) {
     reload();
   };
 
-  const setInherit = async (channel: Channel, inherit: boolean) => {
-    await call("PATCH", `/channels/${channel.id}`, { inherit });
-    reload();
-  };
-
-  const makePrivate = (channel: Channel) =>
-    show(
-      <Dialog
-        title={t("Make {name} private?", { name: channel.name })}
-        action={t("Make private")}
-        onClose={close}
-        onSubmit={() => setInherit(channel, false)}
-      >
-        <p>
-          {t("Afterwards only people with a permission for this channel can join, and admins. Set it up under Permissions.")}
-        </p>
-      </Dialog>,
+  const changeAccess = (all: Channel[], channel: Channel) =>
+    people && show(
+      <AccessDialog channel={channel} first={channel === all[0]} people={people} onClose={close}
+        around={channel.parent_id === null ? undefined : pathOf(all, channel.parent_id)}
+        onSaved={() => {
+          reload();
+          rules.reload();
+        }} />,
     );
 
   return (
@@ -82,7 +80,7 @@ export function Channels({ me }: { me: Me }) {
       }
     >
       {open}
-      <ErrorNote>{error}</ErrorNote>
+      <ErrorNote>{error ?? rules.error ?? groups.error ?? accounts.error}</ErrorNote>
       <Loaded from={channels}>
         {(channels) => (
           <div className="scroll">
@@ -107,7 +105,7 @@ export function Channels({ me }: { me: Me }) {
                       {!channel.inherit
                         ? t("Private: only its own permissions apply")
                         : channel.restricted
-                          ? t("Restricted: only some groups can join")
+                          ? restrictedText(channel, people)
                           : channel.parent_id === null
                             ? t("Server-wide permissions apply")
                             : t("Permissions of {name} apply", {
@@ -121,14 +119,9 @@ export function Channels({ me }: { me: Me }) {
                             onClick={() => sessionStorage.setItem("place", String(channel.id))}>
                             {t("Permissions")}
                           </a>
-                          {channel.inherit ? (
-                            <button onClick={() => makePrivate(channel)}>{t("Make private")}</button>
-                          ) : (
-                            <button disabled={busy}
-                              onClick={() => void run(() => setInherit(channel, true))}>
-                              {t("Make public")}
-                            </button>
-                          )}
+                          <button disabled={!people} onClick={() => changeAccess(channels, channel)}>
+                            {t("Access")}
+                          </button>
                         </>
                       )}
                       {mayRule && channel !== channels[0] && (

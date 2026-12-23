@@ -1,6 +1,6 @@
 # Plan: Kanäle mit Passwort, Kanäle für Gruppen, Verschieben hinein
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 3 sind gebaut.
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 bis 4 sind gebaut.
 
 ## Kurz
 
@@ -138,19 +138,20 @@ Zugang zu „Clan“
   ( ) Offen: alle, die Kanäle betreten dürfen
   (•) Beschränkt
         Gruppen        [x] Clan  [ ] Moderator
-        Passwort       [ gesetzt            ] [Ändern] [Entfernen]
+        Passwort       [ Gesetzt. Zum Ändern neu eingeben. ]
+                       [ ] Passwort entfernen
                        Mitglieder der Gruppen und Administratoren brauchen es nicht.
   ( ) Privat: alle Rechte einzeln unter Berechtigungen
                                         [Abbrechen] [Speichern]
 ```
 
-- [ ] Beschränkt ohne Gruppe und ohne Passwort heißt: nur Administratoren. Der Dialog sagt das dazu.
-- [ ] Einzelne Konten mit eigener Regel werden angezeigt, geändert werden sie unter *Berechtigungen*.
-- [ ] Spalte *Zugang* zeigt zum Beispiel „Clan oder Passwort“. *Berechtigungen* und *Server*
+- [x] Beschränkt ohne Gruppe und ohne Passwort heißt: nur Administratoren. Der Dialog sagt das dazu.
+- [x] Einzelne Konten mit eigener Regel werden angezeigt, geändert werden sie unter *Berechtigungen*.
+- [x] Spalte *Zugang* zeigt zum Beispiel „Clan oder Passwort“. *Berechtigungen* und *Server*
       weisen auf die Beschränkung hin.
-- [ ] Beim Verschieben in der Weboberfläche zählt nur der Zutritt über Gruppen. Sonst erscheint eine
+- [x] Beim Verschieben in der Weboberfläche zählt nur der Zutritt über Gruppen. Sonst erscheint eine
       verständliche Meldung.
-- [ ] Playwright-Tests und deutsche Texte.
+- [x] Playwright-Tests und deutsche Texte.
 
 ## Schritt 5: Client
 
