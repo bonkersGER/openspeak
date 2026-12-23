@@ -141,7 +141,7 @@ docker logs openspeak   # shows the password of the account "admin"
 ```
 
 `<version>` is that of the [latest release](https://github.com/bonkersGER/openspeak/releases/latest)
-without the `v`, such as `0.1.34`. There is also `latest`, but then the server changes whenever Docker
+without the `v`, such as `0.1.35`. There is also `latest`, but then the server changes whenever Docker
 happens to fetch the image again. To update, remove the container with `docker rm -f openspeak` and
 start it with the new version: everything the server keeps is in the volume.
 
@@ -424,7 +424,7 @@ scripts\build-web.ps1 -Test             # web interface in a real browser (Edge)
 scripts\build-streamdeck.ps1            # Stream Deck plugin; also packs it into streamdeck\dist
 scripts\build-client.ps1                # also runs the client's tests; the windows need a server build
 scripts\e2e.ps1                         # C++ clients against the server, with and without encryption (Linux: e2e.sh)
-scripts\test-installer.ps1              # installs, updates and uninstalls the installer silently
+scripts\test-installer.ps1              # installs, updates (also from an old version) and uninstalls silently
 ```
 
 ## Translate
