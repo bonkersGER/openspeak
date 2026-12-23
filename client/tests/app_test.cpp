@@ -61,6 +61,7 @@
 #include <chrono>
 
 #include <algorithm>
+#include <atomic>
 #include <numbers>
 #include <cmath>
 #include <cstdio>
@@ -73,6 +74,7 @@
 #include <windows.h>
 // After windows.h, which it needs.
 #include <d3d11_4.h>
+#include <dwmapi.h>
 #include <psapi.h>
 #include <wrl/client.h>
 
@@ -97,6 +99,7 @@
 #include "app/profile_store.hpp"
 #include "app/settings_dialog.hpp"
 #include "app/sounds.hpp"
+#include "app/first_picture.hpp"
 #include "app/icons.hpp"
 #include "app/share_dialog.hpp"
 #include "app/sound_capture.hpp"
@@ -3628,7 +3631,7 @@ private Q_SLOTS:
         // Both at the top, ours above that one.
         QVERIFY(SetWindowPos(windows[0], HWND_TOPMOST, 0, 0, 0, 0, keep));
         QVERIFY(SetWindowPos(ours, HWND_TOPMOST, 0, 0, 0, 0, keep));
-        QCOMPARE(nameOf(ours), QStringLiteral("own"));
+        QTRY_COMPARE(nameOf(ours), QStringLiteral("own"));  // Once it is painted.
         own.close();
 
         Window a, b;
@@ -5057,6 +5060,157 @@ private Q_SLOTS:
                                                            "openspeak::app::SettingsDialog “Settings”"));
     }
 
+    void windowsWaitForTheirPicture() {
+#ifdef Q_OS_WIN
+        const auto covered = [](const QWidget& window) {
+            DWORD reason = 0;
+            return SUCCEEDED(DwmGetWindowAttribute(reinterpret_cast<HWND>(window.internalWinId()), DWMWA_CLOAKED,
+                                                   &reason, sizeof reason)) &&
+                   reason;
+        };
+        struct Painted : QWidget {
+            int times = 0;
+            void paintEvent(QPaintEvent*) override { ++times; }
+        } window;
+        window.show();
+        QVERIFY(covered(window));
+        QTRY_VERIFY(!covered(window));
+        QVERIFY(window.times > 0);
+        window.hide();
+        window.show();
+        QVERIFY(covered(window));
+        QTRY_VERIFY(!covered(window));
+        // Without anything to paint, it does not stay away for good.
+        QWidget minimized;
+        minimized.showMinimized();
+        QTRY_VERIFY(!covered(minimized));
+        // Closed before its turn comes.
+        auto closed = std::make_unique<QWidget>();
+        closed->show();
+        closed.reset();
+        QTest::qWait(50);
+#endif
+    }
+
+    /// Windows shows a window before anything is painted in it. In a dark look that flashes up white.
+    void windowsOpenPainted_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("settings") << 0;
+        QTest::newRow("question") << 1;
+        QTest::newRow("main window") << 2;
+        QTest::newRow("menu") << 3;
+    }
+
+    void windowsOpenPainted() {
+        if (!qEnvironmentVariableIsSet("OPENSPEAK_CAPTURE"))
+            QSKIP("needs a desktop, see OPENSPEAK_CAPTURE");
+#ifdef Q_OS_WIN
+        if (const auto desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS))
+            CloseDesktop(desktop);
+        else
+            QSKIP("this session is locked or disconnected");
+        QFETCH(const int, kind);
+        const auto font = QApplication::font();
+        applyTheme(Theme::Black, font);
+        const auto restore = qScopeGuard([&] { applyTheme(Theme::System, font); });
+        // Behind the window, so that nothing else of the screen is looked at.
+        QWidget behind{nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint};
+        behind.setObjectName("behind");
+        behind.setStyleSheet(QStringLiteral("#behind { background: #00ff00; }"));
+        behind.resize(1100, 900);
+        behind.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&behind));
+        RECT area{};
+        QVERIFY(GetWindowRect(reinterpret_cast<HWND>(behind.winId()), &area));
+        QTest::qWait(300);
+
+        Audio audio{false};
+        std::unique_ptr<QWidget> window;
+        if (kind == 0)
+            window = std::make_unique<SettingsDialog>(Settings{}, audio, &behind);
+        else if (kind == 1)
+            window = std::make_unique<QMessageBox>(QMessageBox::Question, QStringLiteral("Test"),
+                                                   QStringLiteral("A question of some length?\n\n\n\n\nReally?"),
+                                                   QMessageBox::Yes | QMessageBox::No, &behind);
+        else if (kind == 3) {
+            auto menu = std::make_unique<QMenu>(&behind);
+            for (int i = 0; i < 20; ++i)
+                menu->addAction(QStringLiteral("An entry of the menu, long enough to be seen here"));
+            menu->move(behind.geometry().center() - QPoint{150, 300});
+            window = std::move(menu);
+        } else {
+            Settings settings;
+            settings.theme = Theme::Black;
+            settings.save();
+            window = std::make_unique<MainWindow>(false);
+            window->setWindowFlag(Qt::WindowStaysOnTopHint);
+            window->move(behind.geometry().center() - window->rect().center());
+        }
+        struct Seen {
+            qint64 at;
+            int point;
+            QColor color;
+        };
+        std::vector<Seen> seen;
+        std::atomic<bool> stop = false;
+        int looks = 0;
+        QElapsedTimer time;
+        time.start();
+        std::thread watcher{[&] {
+            const auto screen = GetDC(nullptr);
+            constexpr int kWide = 160, kHigh = 100;
+            const auto memory = CreateCompatibleDC(screen);
+            BITMAPINFO info{};
+            info.bmiHeader = {sizeof(BITMAPINFOHEADER), kWide, -kHigh, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+            void* bits = nullptr;
+            const auto bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            const auto before = SelectObject(memory, bitmap);
+            const QImage image{static_cast<const uchar*>(bits), kWide, kHigh, QImage::Format_RGB32};
+            const QPoint points[]{{80, 50}, {5, 5}, {155, 95}};
+            QColor last[std::size(points)];
+            while (!stop) {
+                BitBlt(memory, 0, 0, kWide, kHigh, screen, (area.left + area.right - kWide) / 2,
+                       (area.top + area.bottom - kHigh) / 2, SRCCOPY);
+                GdiFlush();
+                ++looks;
+                for (int i = 0; i < static_cast<int>(std::size(points)); ++i)
+                    if (const auto color = image.pixelColor(points[i]); color != last[i]) {
+                        seen.push_back({time.elapsed(), i, color});
+                        last[i] = color;
+                    }
+            }
+            SelectObject(memory, before);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(nullptr, screen);
+        }};
+        QTest::qWait(100);
+        const auto shownAt = time.elapsed();
+        window->show();
+        const auto returnedAt = time.elapsed();
+        // As if painting took long: what is on the screen before is seen for a moment otherwise, but not
+        // reliably by this test.
+        QTest::qSleep(200);
+        QTest::qWait(700);
+        stop = true;
+        watcher.join();
+        QStringList story;
+        bool dark = false, white = false;
+        for (const auto& s : seen) {
+            story << QStringLiteral("%1 ms point %2 %3").arg(s.at).arg(s.point).arg(s.color.name());
+            if (s.color.saturation() < 60) {
+                dark |= s.color.lightness() < 60;
+                white |= !dark && s.color.lightness() > 150;
+            }
+        }
+        qInfo("show at %lld ms, returned at %lld ms, looked %d times: %s", shownAt, returnedAt, looks,
+              qPrintable(story.join(QStringLiteral(", "))));
+        QVERIFY(dark);
+        QVERIFY(!white);
+        QVERIFY(window->isActiveWindow() || kind == 3);
+#endif
+    }
+
     void microphoneIsTested() {
         using Test = AudioEngine::MicrophoneTest;
         Window w;
@@ -5289,6 +5443,7 @@ int main(int argc, char** argv) {
         for (const int size : {16, 32, 48, 256})
             QIcon{QStringLiteral(":/icons/openspeak.svg")}.pixmap(QSize{size, size}, 1.0)
                 .save(QDir{folder}.filePath(QStringLiteral("icon-%1.png").arg(size)));
+    showWindowsOncePainted(app);
     AppTest test;
     if (argc > 1)
         return QTest::qExec(&test, argc, argv);

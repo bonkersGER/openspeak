@@ -20,6 +20,7 @@
 #include <shellapi.h>
 #endif
 
+#include "app/first_picture.hpp"
 #include "app/log_file.hpp"
 #include "app/main_window.hpp"
 
@@ -204,6 +205,7 @@ int main(int argc, char** argv) {
                      QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
         QApplication::installTranslator(&qtTexts);
 
+    openspeak::app::showWindowsOncePainted(app);
     // The window decides: it may be closed while the program goes on, and other windows may
     // still be open when it ends.
     QApplication::setQuitOnLastWindowClosed(false);

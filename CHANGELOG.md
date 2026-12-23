@@ -8,6 +8,8 @@ shows the part about its new version under “What is new?”.
 - **Stream Deck:** The key that changes the shared window turns green with a small tick for a moment when it
   worked. It turns red with a small cross when it did not, and so do the keys for sharing and the camera.
   Needs the new plugin. Thanks to davidh2k.
+- **Windows and menus:** In a dark look, the settings and every other window flashed up white for a moment
+  when they opened. They now appear only once their content is there.
 
 ## 0.1.37
 
