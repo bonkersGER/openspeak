@@ -69,7 +69,8 @@ sent on, as the password or token in it was already readable for others on the w
 | `GET /channels` | | |
 | `POST /channels` | `name`, `parent_id` (optional) | `manage_channels`, for a subchannel in the one around it |
 | `PATCH /channels/{id}` | `name` | `manage_channels` in the channel |
-| `PATCH /channels/{id}` | `inherit` | `manage_permissions` |
+| `PATCH /channels/{id}` | `inherit`: false for a private channel, true for an open one | `manage_permissions` |
+| `PUT /channels/{id}/access` | `access`: `open`, `restricted` or `private`, `groups` (ids, only for `restricted`) | `manage_permissions` |
 | `PATCH /channels/{id}` | `afk`: where people who are away go, instead of the previous channel | `manage_channels` in the channel and in the previous one |
 | `PATCH /channels/{id}` | `parent_id`, null for the top level | `manage_permissions` |
 | `PUT /channels/{id}/icon` | `png`: 64 x 64 pixels, at most 32 KB, in Base64 | `manage_channels` in the channel |
@@ -98,6 +99,13 @@ sent on, as the password or token in it was already readable for others on the w
   the search is there.
 - `/channels` does not list temporary channels, as they are not stored. `manageable` tells whether
   one has `manage_channels` there.
+- `/channels/{id}/access` with `restricted` lets in exactly the `groups` given, administrators, and
+  single accounts with a rule of their own. Rules to `join` this channel that everybody or other
+  groups have are removed, and those that deny it to one of the `groups`. Without `groups`, only
+  administrators and those accounts get in. `/channels` shows it as `restricted`, private channels as
+  `inherit` false.
+- Backups have `openspeak_backup` 2 if a channel is restricted, otherwise 1. Servers before 0.1.34
+  refuse 2, as they would open those channels to everybody.
 - `/status` tells who is connected and in which channel, including temporary ones.
 - `/stats` tells the load of the server in the last hour: `samples`, oldest first, and the `interval`
   between them in seconds.

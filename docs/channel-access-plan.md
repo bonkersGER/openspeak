@@ -1,6 +1,6 @@
 # Plan: Kanäle mit Passwort, Kanäle für Gruppen, Verschieben hinein
 
-Stand: 23.12.2026, nach 0.1.33. Schritt 1 ist gebaut.
+Stand: 23.12.2026, nach 0.1.33. Schritt 1 und 2 sind gebaut.
 
 ## Kurz
 
@@ -10,7 +10,7 @@ Stand: 23.12.2026, nach 0.1.33. Schritt 1 ist gebaut.
 | 2 | Server: Kanäle nur für Gruppen | – |
 | 3 | Server: Passwort für Kanäle | Schritt 2 |
 | 4 | Weboberfläche: Dialog „Zugang“ | 2, 3 |
-| 5 | Client: Passwort eingeben und merken | 3, Schritt 4 im [Skins-Plan](skins-plan.md) |
+| 5 | Client: Passwort eingeben und merken | 3 |
 | 6 | Temporäre Kanäle mit Passwort | 3, 5 |
 | 7 | Doku, Texte, Release | 1–6 |
 
@@ -88,16 +88,17 @@ herausziehen kann und einer ohne Zutritt nicht.
 
 ## Schritt 2: Kanäle nur für Gruppen (Server)
 
-- [ ] Migration für SQLite und PostgreSQL: `channel.restricted`, voreingestellt aus. Bestehende Kanäle
+- [x] Migration für SQLite und PostgreSQL: `channel.restricted`, voreingestellt aus. Bestehende Kanäle
       ändern sich nicht.
-- [ ] `Access::decide`: In einem beschränkten Kanal zählt `join` von weiter oben nicht, `move_users`
+- [x] `Access::decide`: In einem beschränkten Kanal zählt `join` von weiter oben nicht, `move_users`
       nur mit Zutritt (wie Schritt 1). Alle anderen Rechte zählen normal.
-- [ ] `PUT /api/v1/channels/{id}/access` stellt offen, beschränkt oder privat samt Gruppen in **einer**
+- [x] `PUT /api/v1/channels/{id}/access` stellt offen, beschränkt oder privat samt Gruppen in **einer**
       Transaktion ein, damit der Kanal nie kurz offen steht. Braucht `manage_permissions`, wie heute
-      „privat machen“. Ein Eintrag im Audit-Log.
-- [ ] Der erste Kanal kann nicht beschränkt werden, weil dort alle ankommen.
-- [ ] Wer sein Recht verliert, während er im Kanal ist, kommt wie heute in den ersten Kanal.
-- [ ] **Backup:** `restricted` sichern und wiederherstellen. Ältere Server würden das Feld übergehen und
+      „privat machen“. Ein Eintrag im Audit-Log. Regeln zum Betreten, die alle oder andere Gruppen in
+      diesem Kanal hatten, fallen dabei weg.
+- [x] Der erste Kanal kann nicht beschränkt werden, weil dort alle ankommen.
+- [x] Wer sein Recht verliert, während er im Kanal ist, kommt wie heute in den ersten Kanal.
+- [x] **Backup:** `restricted` sichern und wiederherstellen. Ältere Server würden das Feld übergehen und
       den Kanal öffnen. Backups mit beschränkten Kanälen bekommen deshalb die Formatnummer 2, die ältere
       Server ablehnen.
 
@@ -161,9 +162,6 @@ Zugang zu „Clan“
       Server und wird vergessen, wenn es nicht mehr stimmt.
 - [ ] Drag-and-drop braucht keinen neuen Code, nur Tests: Ziel gesperrt vor der Eingabe, frei danach.
 - [ ] Bilder in allen Skins, deutsche Texte.
-
-An `server_page.cpp` wird gerade für den Skins-Plan gearbeitet. Dieser Schritt beginnt, wenn dort
-Schritt 4 (Kanäle als Balken) fertig ist.
 
 ## Schritt 6: Temporäre Kanäle mit Passwort
 

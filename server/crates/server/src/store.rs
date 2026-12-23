@@ -22,8 +22,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 use sqlx::types::Json;
 
 use crate::access::{
-    Access, Account, Ban, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, Rule, StoredChannel,
-    Subject, ip_key,
+    Access, Account, Ban, ChannelAccess, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, Rule,
+    StoredChannel, Subject, ip_key,
 };
 use crate::icon;
 use crate::refusal::{DENIED, NOT_FOUND, Refusal, refuse};
@@ -62,7 +62,7 @@ pub struct Store {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Backup {
-    /// Always 1 so far.
+    /// 1, or 2 with restricted channels: servers from before those would open them to everybody.
     pub openspeak_backup: u32,
     pub created_at: i64,
     pub settings: BTreeMap<String, String>,
@@ -147,6 +147,9 @@ pub struct BackupChannel {
     pub id: i32,
     pub name: String,
     pub inherit: bool,
+    /// Missing in backups from before channels could be restricted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted: bool,
     pub parent_id: Option<i32>,
     pub afk: bool,
     /// A PNG; missing in backups from before channels had icons.
@@ -316,6 +319,13 @@ pub enum Change {
     SetInherit {
         channel_id: ChannelId,
         inherit: bool,
+    },
+    /// Who gets in. With `Restricted`, exactly these `groups`, and single accounts that have a rule
+    /// of their own.
+    SetAccess {
+        channel_id: ChannelId,
+        access: ChannelAccess,
+        groups: BTreeSet<GroupId>,
     },
     /// Makes it the channel for users who are away, instead of the previous one.
     SetAfk {
@@ -747,7 +757,7 @@ impl Store {
         actor: Actor,
         backup: &Backup,
     ) -> Result<(String, Access), Refusal> {
-        if backup.openspeak_backup != 1 {
+        if !(1..=2).contains(&backup.openspeak_backup) {
             return Err(refuse(ErrorCode::InvalidRequest, "this is no backup of OpenSpeak 1"));
         }
         let before = self.backup().await?;
@@ -969,8 +979,8 @@ mod pg {
             password_version, disabled, created_at, bot, key_hash, public_key, last_seen)
         OVERRIDING SYSTEM VALUE
         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), $8, $9, $10, to_timestamp($11))";
-    const RESTORE_CHANNEL: &str = "INSERT INTO channel (id, name, inherit, afk)
-        OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4)";
+    const RESTORE_CHANNEL: &str = "INSERT INTO channel (id, name, inherit, restricted, afk)
+        OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5)";
     const RESTORE_BAN: &str = "INSERT INTO ban (id, name, account_id, ip, reason, created_at,
             expires_at)
         OVERRIDING SYSTEM VALUE
@@ -1023,7 +1033,7 @@ mod lite {
             password_version, disabled, created_at, bot, key_hash, public_key, last_seen)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
     const RESTORE_CHANNEL: &str =
-        "INSERT INTO channel (id, name, inherit, afk) VALUES ($1, $2, $3, $4)";
+        "INSERT INTO channel (id, name, inherit, restricted, afk) VALUES ($1, $2, $3, $4, $5)";
     const RESTORE_BAN: &str = "INSERT INTO ban (id, name, account_id, ip, reason, created_at,
             expires_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)";
@@ -1138,6 +1148,20 @@ fn check(change: &Change, access: &Access) -> Result<(), Refusal> {
         }
         Change::SetMessageRate { rate } | Change::SetChannelRate { rate } if !rate.valid() => {
             invalid("at most 1000 in 1 to 3600 seconds, or 0 for no limit")
+        }
+        Change::SetAccess { channel_id, access: chosen, groups } => {
+            let restricted = *chosen == ChannelAccess::Restricted;
+            if !access.channels.contains_key(channel_id)
+                || !groups.iter().all(|id| access.groups.contains_key(id))
+            {
+                Err(NOT_FOUND)
+            } else if restricted && access.channels.keys().next() == Some(channel_id) {
+                invalid("users arrive in the first channel, so it cannot be restricted")
+            } else if !restricted && !groups.is_empty() {
+                invalid("only restricted channels are opened for groups")
+            } else {
+                Ok(())
+            }
         }
         Change::SetAfk { channel_id, afk: true }
             if access.channels.keys().next() == Some(channel_id) =>
@@ -1257,6 +1281,7 @@ pub(crate) fn allowed(actor: Actor, change: &Change, access: &Access) -> bool {
         | Change::DeleteGroup { .. }
         | Change::SetGroupIcon { .. }
         | Change::SetInherit { .. }
+        | Change::SetAccess { .. }
         // Changes who can get in, as other permissions apply afterwards.
         | Change::SetParent { .. }
         | Change::SetRule { .. } => can(ManagePermissions),
@@ -1332,6 +1357,11 @@ fn target(change: &Change, access: &Access) -> String {
         | Change::SetAfk { channel_id, .. }
         | Change::SetIcon { channel_id, .. }
         | Change::SetParent { channel_id, .. } => channel(channel_id),
+        Change::SetAccess { channel_id, groups, .. } if !groups.is_empty() => {
+            let names: Vec<_> = groups.iter().map(group).collect();
+            format!("{}: {}", channel(channel_id), names.join(", "))
+        }
+        Change::SetAccess { channel_id, .. } => channel(channel_id),
         Change::DeleteChannel { channel_id } => {
             let names: Vec<_> = access.subtree(*channel_id).iter().map(channel).collect();
             names.join(", ")

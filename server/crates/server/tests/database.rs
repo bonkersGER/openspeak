@@ -54,6 +54,7 @@ both!(
     moderators_throw_out_guests_but_not_admins,
     moving_people_is_checked_and_recorded,
     whoever_gets_into_a_private_channel_moves_others_there,
+    restricted_channels_are_for_some_groups,
     changed_permissions_take_effect_at_once,
     nobody_can_raise_their_own_rights,
     subchannels_belong_to_the_channel_around_them,
@@ -477,6 +478,128 @@ async fn whoever_gets_into_a_private_channel_moves_others_there(kind: Kind) {
     assert_eq!(guest.recv_until(moved).await, (admin.id, TALK));
     admin.ws.send(&to(guest_id, LOBBY)).await;
     assert_eq!(guest.recv_until(moved).await, (guest_id, LOBBY));
+    db.drop().await;
+}
+
+async fn restricted_channels_are_for_some_groups(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    let id = account(&store, "Member", None).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let member_api = Api::login(server, "Member").await;
+    let mut group_ids = vec![];
+    for name in ["Clan", "Guild"] {
+        group_ids.push(api.ok("POST", "/groups", json!({ "name": name })).await["id"].clone());
+    }
+    let (clan, guild) = (&group_ids[0], &group_ids[1]);
+    api.ok("PUT", &format!("/accounts/{id}/groups/{clan}"), Value::Null).await;
+    let mut member = enter_quietly(server, "Member").await;
+    let mut guest = Signaling::open(server).await;
+    let (guest_id, _) = welcome_of(guest.login("guest", None).await);
+    let moved = |m| match m {
+        ServerMessage::UserMoved { session_id, channel_id } => Some((session_id, channel_id)),
+        ServerMessage::Error { code, .. } => panic!("{code:?}"),
+        _ => None,
+    };
+    let join = |channel_id| ClientMessage::Join { channel_id };
+    let path = format!("/channels/{TALK}/access");
+    let only = |groups: &[&Value]| json!({ "access": "restricted", "groups": groups });
+
+    // Whoever is not in the group has to leave, even with a rule for everybody from before.
+    let everyone = json!({ "kind": "everyone" });
+    api.rule(everyone, Some(TALK), "join", json!(true)).await;
+    guest.send(&join(TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, TALK));
+    api.ok("PUT", &path, only(&[clan])).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, LOBBY));
+    guest.send(&join(TALK)).await;
+    assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+    member.ws.send(&join(TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (member.id, TALK));
+    // One rule is enough: everything else is as on the whole server.
+    let rules = api.get("/rules").await;
+    let rules: Vec<_> =
+        rules.as_array().unwrap().iter().filter(|r| r["channel_id"] == TALK).collect();
+    let subject = json!({ "kind": "group", "id": clan });
+    let rule =
+        json!({ "subject": subject, "channel_id": TALK, "permission": "join", "allow": true });
+    assert_eq!(rules, [&rule]);
+    let why = api.get(&format!("/accounts/{id}/permissions?channel_id={TALK}")).await;
+    for (at, permission, channel) in [(0, "join", json!(TALK)), (1, "speak", Value::Null)] {
+        assert_eq!(
+            (&why[at]["permission"], &why[at]["allowed"]),
+            (&json!(permission), &json!(true))
+        );
+        assert_eq!(why[at]["rule"]["channel_id"], channel);
+    }
+    let log = api.get("/audit?limit=1").await;
+    assert_eq!(
+        (&log[0]["action"], &log[0]["target"]),
+        (&json!("set_access"), &json!("Talk: Clan"))
+    );
+    assert_eq!(log[0]["details"]["access"], "restricted");
+
+    // The same counts for what is inside.
+    let den = json!({ "name": "Den", "parent_id": TALK });
+    let den = api.ok("POST", "/channels", den).await["id"].as_u64().unwrap();
+    let den = u32::try_from(den).unwrap();
+    guest.send(&join(den)).await;
+    assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+    member.ws.send(&join(den)).await;
+    assert_eq!(guest.recv_until(moved).await, (member.id, den));
+
+    // What makes no sense is refused, and changes nothing.
+    for (who, path, body, wanted) in [
+        (&api, format!("/channels/{LOBBY}/access"), only(&[clan]), "invalid_request"),
+        (&api, "/channels/99/access".into(), only(&[clan]), "not_found"),
+        (&api, path.clone(), only(&[clan, &json!(99)]), "not_found"),
+        (&api, path.clone(), json!({ "access": "open", "groups": [clan] }), "invalid_request"),
+        (&api, path.clone(), json!({ "access": "closed" }), "invalid_request"),
+        (&member_api, path.clone(), json!({ "access": "open" }), "permission_denied"),
+    ] {
+        assert_eq!(who.err("PUT", &path, body.clone()).await, wanted, "{path} {body}");
+    }
+
+    // Another group takes the place of the first. A group that was denied is let in when chosen.
+    api.rule(json!({ "kind": "group", "id": guild }), Some(TALK), "join", json!(false)).await;
+    api.ok("PUT", &path, only(&[guild])).await;
+    assert_eq!(guest.recv_until(moved).await, (member.id, LOBBY));
+    api.ok("PUT", &format!("/accounts/{id}/groups/{guild}"), Value::Null).await;
+    member.ws.send(&join(TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (member.id, TALK));
+
+    // It stays so after a restart and in backups, which older servers must not take.
+    let backup = api.get("/backup").await;
+    assert_eq!(backup["openspeak_backup"], 2);
+    api.ok("PUT", &path, json!({ "access": "open" })).await;
+    guest.send(&join(TALK)).await;
+    assert_eq!(guest.recv_until(moved).await, (guest_id, TALK));
+    assert_eq!(api.get("/backup").await["openspeak_backup"], 1);
+    api.ok("POST", "/restore", backup).await;
+    for server in [server, start_server_with(None, Some(db.open().await)).await] {
+        let api = Api::login(server, "Admin").await;
+        let talk = &api.get("/channels").await[1];
+        assert_eq!((&talk["restricted"], &talk["inherit"]), (&json!(true), &json!(true)));
+        let mut guest = Signaling::open(server).await;
+        welcome_of(guest.login("guest", None).await);
+        guest.send(&join(TALK)).await;
+        assert_eq!(guest.error().await, ErrorCode::PermissionDenied);
+    }
+
+    // Private is something else, and public again is open to everybody.
+    let api = Api::login(server, "Admin").await;
+    for (method, path, body, restricted, inherit) in [
+        ("PUT", path.clone(), json!({ "access": "private" }), false, false),
+        ("PUT", path, only(&[]), true, true),
+        ("PATCH", format!("/channels/{TALK}"), json!({ "inherit": true }), false, true),
+    ] {
+        api.ok(method, &path, body).await;
+        let talk = &api.get("/channels").await[1];
+        let now = (&talk["restricted"], &talk["inherit"]);
+        assert_eq!(now, (&json!(restricted), &json!(inherit)), "{method} {path}");
+    }
     db.drop().await;
 }
 
@@ -2635,7 +2758,7 @@ async fn broken_backups_change_nothing(kind: Kind) {
     let mut no_channels = good.clone();
     no_channels["channels"] = json!([]);
     let mut future = good.clone();
-    future["openspeak_backup"] = json!(2);
+    future["openspeak_backup"] = json!(3);
     let mut damaged = good.clone();
     damaged["rules"][0]["permission"] = json!("fly");
     for backup in [nobody_in_charge, no_channels, future, damaged, json!({ "x": 1 })] {

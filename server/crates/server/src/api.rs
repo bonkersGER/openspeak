@@ -1,5 +1,6 @@
 //! The HTTP API for administration, documented in `docs/api.md`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -20,7 +21,8 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::ClientIp;
 use crate::access::{
-    Access, Account, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, StoredChannel, Subject,
+    Access, Account, ChannelAccess, GroupId, MAX_SCREEN_KBPS, MIN_SCREEN_KBPS, Rate, StoredChannel,
+    Subject,
 };
 use crate::icon_search::{Findings, IconSearch};
 use crate::password;
@@ -75,6 +77,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/groups/{id}/screen-limit", put(set_group_screen_limit))
         .route("/channels", get(channels).post(create_channel))
         .route("/channels/{id}", patch(edit_channel).delete(delete_channel))
+        .route("/channels/{id}/access", put(set_channel_access))
         .route("/channels/{id}/icon", put(set_icon).delete(remove_icon))
         .route("/icons/{hash}", get(icon))
         .route("/icon-search", get(search_icons))
@@ -897,6 +900,7 @@ async fn channels(State(server): Shared, user: User) -> Json<Value> {
                 "id": id,
                 "name": c.name,
                 "inherit": c.inherit,
+                "restricted": c.restricted,
                 "afk": c.afk,
                 "parent_id": c.parent,
                 "icon": c.icon,
@@ -946,6 +950,25 @@ async fn edit_channel(
         EditChannel::ParentId(parent_id) => Change::SetParent { channel_id, parent_id },
     };
     user.change(&server, change).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewAccess {
+    access: ChannelAccess,
+    /// Those that get into a restricted channel, all others lose it.
+    #[serde(default)]
+    groups: BTreeSet<GroupId>,
+}
+
+/// All at once, so that the channel is not open in between.
+async fn set_channel_access(
+    State(server): Shared,
+    user: User,
+    Path(channel_id): Path<ChannelId>,
+    Body(NewAccess { access, groups }): Body<NewAccess>,
+) -> Result<StatusCode> {
+    user.change(&server, Change::SetAccess { channel_id, access, groups }).await
 }
 
 async fn delete_channel(

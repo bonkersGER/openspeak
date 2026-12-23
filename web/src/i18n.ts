@@ -164,6 +164,7 @@ const de = {
   Access: "Zugang",
   "Server-wide permissions apply": "Serverweite Rechte gelten",
   "Private: only its own permissions apply": "Privat: nur eigene Rechte gelten",
+  "Restricted: only some groups can join": "Beschränkt: nur bestimmte Gruppen kommen hinein",
   "Make private": "Privat machen",
   "Make public": "Öffentlich machen",
   "Users arrive here": "Hier kommen alle an",
@@ -251,6 +252,7 @@ const de = {
   "Channel renamed": "Channel umbenannt",
   "Channel made private": "Channel privat gemacht",
   "Channel made public": "Channel öffentlich gemacht",
+  "Channel restricted": "Zugang zum Channel beschränkt",
   "Channel moved": "Channel verschoben",
   "Channel for people who are away chosen": "Channel für Abwesende festgelegt",
   "Channel no longer for people who are away": "Channel nicht mehr für Abwesende",
@@ -539,6 +541,8 @@ const de = {
     "Höchstens 1000 in 1 bis 3600 Sekunden, oder 0 für keine Grenze",
   "users arrive in the first channel, so it cannot be the AFK channel":
     "Im ersten Channel kommen alle an, deshalb kann er nicht der AFK-Channel sein",
+  "users arrive in the first channel, so it cannot be restricted":
+    "Im ersten Channel kommen alle an, deshalb lässt sich der Zugang nicht beschränken",
   "users arrive in the first channel, so it stays on the top level":
     "Im ersten Channel kommen alle an, deshalb bleibt er auf der obersten Ebene",
   "icons are PNG files of 64 x 64 pixels and at most 32 KB":

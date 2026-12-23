@@ -89,12 +89,27 @@ pub struct StoredChannel {
     /// Whether allow rules from further up count here: those of the parent and whatever it
     /// inherits, or server-wide ones at the top level. Deny rules always count.
     pub inherit: bool,
+    /// Whether being allowed to join further up is not enough here, while everything else that is
+    /// allowed there counts. It takes a rule for this channel, or an administrator.
+    pub restricted: bool,
     /// Top level if missing.
     pub parent: Option<ChannelId>,
     /// Where users who are away are moved to. At most one channel has it.
     pub afk: bool,
     /// The hash of its picture, which only the database holds.
     pub icon: Option<String>,
+}
+
+/// Who gets into a channel, besides administrators and those with a rule for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelAccess {
+    /// Whoever may join the channel around it, or join on the whole server.
+    Open,
+    /// Nobody else, but inside the same is allowed as elsewhere.
+    Restricted,
+    /// Nobody else, and nothing that is allowed elsewhere counts inside.
+    Private,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +214,7 @@ impl Access {
                     let channel = StoredChannel {
                         name: name.clone(),
                         inherit: true,
+                        restricted: false,
                         parent: None,
                         afk: false,
                         icon: None,
@@ -285,12 +301,13 @@ impl Access {
         }
         let groups = account.and_then(|id| self.accounts.get(&id)).map(|a| &a.groups);
         let path = channel.map(|id| self.path(id)).unwrap_or_default();
-        // A private channel keeps out whatever is allowed further up. Not for administrators,
-        // who could change that anyway, and whoever may move people may do so wherever they get in.
-        let private = path
-            .iter()
-            .position(|id| self.channels.get(id).is_some_and(|c| !c.inherit))
-            .filter(|_| {
+        // A private channel keeps out whatever is allowed further up, a restricted one only what
+        // brings people in. Not for administrators, who could change that anyway, and whoever may
+        // move people may do so wherever they get in.
+        let entering = matches!(permission, Permission::Join | Permission::MoveUsers);
+        let closed = |c: &StoredChannel| !c.inherit || c.restricted && entering;
+        let limit =
+            path.iter().position(|id| self.channels.get(id).is_some_and(closed)).filter(|_| {
                 self.administers(account).is_none()
                     && !(permission == Permission::MoveUsers
                         && self.can(account, Permission::Join, channel))
@@ -311,7 +328,7 @@ impl Access {
             if !rule.allow {
                 return Some(rule);
             }
-            if private.is_none_or(|limit| distance <= limit) {
+            if limit.is_none_or(|limit| distance <= limit) {
                 allowed = allowed.or(Some(rule));
             }
         }
@@ -358,9 +375,9 @@ impl Access {
     }
 
     /// Whether `actor` may move `target` between two channels: with permission to move people in
-    /// both, and not somebody who ranks higher. In private channels it counts for those who may
-    /// join there, see [`Self::decide`]. The others need not be allowed to join, but whoever moves
-    /// themselves does.
+    /// both, and not somebody who ranks higher. In private and restricted channels it counts for
+    /// those who may join there, see [`Self::decide`]. The others need not be allowed to join, but
+    /// whoever moves themselves does.
     pub fn may_move(
         &self,
         actor: Option<AccountId>,
@@ -658,6 +675,7 @@ mod tests {
             let channel = |inherit, parent| StoredChannel {
                 name: "x".into(),
                 inherit,
+                restricted: false,
                 parent,
                 afk: false,
                 icon: None,
@@ -811,6 +829,60 @@ mod tests {
         let manages = rule(Subject::Account(MEMBER), None, ManageChannels, true);
         assert_eq!(access.permissions(Some(MEMBER), private), [Join, MoveUsers]);
         assert_eq!(with(&[joins, manages]).permissions(Some(MEMBER), private), [Join]);
+    }
+
+    #[test]
+    fn restricted_channels_only_limit_who_gets_in() {
+        use Permission::MoveUsers;
+        const INNER: ChannelId = 3;
+        const INNERMOST: ChannelId = 4;
+        let (outer, inner, innermost) = (Some(PRIVATE), Some(INNER), Some(INNERMOST));
+        let joins = rule(Subject::Group(MEMBERS), outer, Join, true);
+        let with = |rules: &[Rule], inner_restricted| {
+            let mut access = access(rules);
+            let channel = access.channels.get_mut(&PRIVATE).unwrap();
+            (channel.inherit, channel.restricted) = (true, true);
+            let channel = channel.clone();
+            for (id, parent, restricted) in
+                [(INNER, PRIVATE, inner_restricted), (INNERMOST, INNER, false)]
+            {
+                let parent = Some(parent);
+                access.channels.insert(id, StoredChannel { parent, restricted, ..channel.clone() });
+            }
+            access
+        };
+        // Everybody may join on the whole server, which does not count here.
+        let open = with(&[joins], false);
+        for place in [outer, inner, innermost] {
+            assert!(open.can(Some(MEMBER), Join, place));
+            assert!(!open.can(Some(ADMIN), Join, place) && !open.can(None, Join, place));
+            // Whoever is inside may do what is allowed elsewhere.
+            assert!(open.can(None, Speak, place) && open.can(Some(ADMIN), Speak, place));
+        }
+        assert!(open.can(None, Join, Some(LOBBY)));
+        assert_eq!(open.exceptions(Some(MEMBER)), [], "all as on the whole server");
+        // One inside another opens only for its own.
+        let nested = with(&[joins], true);
+        assert!(nested.can(Some(MEMBER), Join, outer));
+        assert!(!nested.can(Some(MEMBER), Join, inner));
+        assert!(!nested.can(Some(MEMBER), Join, innermost));
+        // Denied is denied.
+        for place in [None, outer] {
+            let denied = rule(Subject::Account(MEMBER), place, Join, false);
+            assert!(!with(&[joins, denied], false).can(Some(MEMBER), Join, inner));
+        }
+        // Moving people goes with getting in.
+        let mover = rule(Subject::Everyone, None, MoveUsers, true);
+        let access = with(&[joins, mover], false);
+        for place in [outer, innermost] {
+            assert!(access.may_move(Some(MEMBER), None, Some(LOBBY), place));
+            assert!(access.may_move(Some(MEMBER), None, place, Some(LOBBY)));
+            assert!(!access.may_move(Some(ADMIN), None, Some(LOBBY), place));
+        }
+        // Administrators need nothing for it.
+        let makes = rule(Subject::Group(ADMINS), None, ManagePermissions, true);
+        let access = with(&[makes, mover], true);
+        assert!(access.may_move(Some(ADMIN), Some(ADMIN), Some(LOBBY), innermost));
     }
 
     #[test]

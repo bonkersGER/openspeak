@@ -1,12 +1,13 @@
 // Queries for both databases: included once for PostgreSQL and once for SQLite, each with its
 // own `Conn` and the constants for what is written differently.
 
-/// Id, name, whether it inherits, parent, whether it is for those who are away, icon.
-type ChannelRow = (i32, String, bool, Option<i32>, bool, Option<String>);
+/// Id, name, whether it inherits, whether it is restricted, parent, whether it is for those who are
+/// away, icon.
+type ChannelRow = (i32, String, bool, bool, Option<i32>, bool, Option<String>);
 
 pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
     let channels: Vec<ChannelRow> =
-        sqlx::query_as("SELECT id, name, inherit, parent_id, afk, icon FROM channel")
+        sqlx::query_as("SELECT id, name, inherit, restricted, parent_id, afk, icon FROM channel")
             .fetch_all(&mut *db)
             .await?;
     let groups: Vec<(i32, String, Option<String>)> =
@@ -81,9 +82,9 @@ pub(super) async fn load(db: &mut Conn) -> Result<Access, sqlx::Error> {
     Ok(Access {
         channels: channels
             .into_iter()
-            .map(|(id, name, inherit, parent, afk, icon)| {
+            .map(|(id, name, inherit, restricted, parent, afk, icon)| {
                 let parent = parent.map(i32::cast_unsigned);
-                (id.cast_unsigned(), StoredChannel { name, inherit, parent, afk, icon })
+                (id.cast_unsigned(), StoredChannel { name, inherit, restricted, parent, afk, icon })
             })
             .collect(),
         group_icons: groups
@@ -397,9 +398,47 @@ pub(super) async fn apply(db: &mut Conn, change: &Change) -> Result<Option<u32>,
                 .bind(name)
         }
         Change::SetInherit { channel_id, inherit } => {
-            sqlx::query("UPDATE channel SET inherit = $2 WHERE id = $1")
+            sqlx::query("UPDATE channel SET inherit = $2, restricted = FALSE WHERE id = $1")
                 .bind(channel_id.cast_signed())
                 .bind(inherit)
+        }
+        Change::SetAccess { channel_id, access, groups } => {
+            let channel = channel_id.cast_signed();
+            sqlx::query("UPDATE channel SET inherit = $2, restricted = $3 WHERE id = $1")
+                .bind(channel)
+                .bind(*access != ChannelAccess::Private)
+                .bind(*access == ChannelAccess::Restricted)
+                .execute(&mut *db)
+                .await?;
+            if *access != ChannelAccess::Restricted {
+                return Ok(None);
+            }
+            // Whatever a rule for everybody was for, this takes its place. Groups that are denied
+            // stay so, unless they are among the chosen ones.
+            sqlx::query(
+                "DELETE FROM permission_rule WHERE channel_id = $1 AND permission = $2
+                     AND account_id IS NULL AND (group_id IS NULL OR allow)",
+            )
+            .bind(channel)
+            .bind(Permission::Join.name())
+            .execute(&mut *db)
+            .await?;
+            for group in groups {
+                for statement in [
+                    "DELETE FROM permission_rule
+                     WHERE channel_id = $1 AND permission = $2 AND group_id = $3",
+                    "INSERT INTO permission_rule (channel_id, permission, group_id, allow)
+                     VALUES ($1, $2, $3, TRUE)",
+                ] {
+                    sqlx::query(statement)
+                        .bind(channel)
+                        .bind(Permission::Join.name())
+                        .bind(group.cast_signed())
+                        .execute(&mut *db)
+                        .await?;
+                }
+            }
+            return Ok(None);
         }
         Change::SetAfk { channel_id, afk } => {
             // Apart, as the unique index is checked row by row.
@@ -763,10 +802,11 @@ pub(super) async fn backup(db: &mut Conn) -> Result<Backup, sqlx::Error> {
         .await?
         .into_iter()
         .collect();
-    let channels: Vec<ChannelRow> =
-        sqlx::query_as("SELECT id, name, inherit, parent_id, afk, icon FROM channel ORDER BY id")
-            .fetch_all(&mut *db)
-            .await?;
+    let channels: Vec<ChannelRow> = sqlx::query_as(
+        "SELECT id, name, inherit, restricted, parent_id, afk, icon FROM channel ORDER BY id",
+    )
+    .fetch_all(&mut *db)
+    .await?;
     let icons: BTreeMap<String, Vec<u8>> =
         sqlx::query_as("SELECT hash, png FROM channel_icon")
             .fetch_all(&mut *db)
@@ -785,7 +825,11 @@ pub(super) async fn backup(db: &mut Conn) -> Result<Backup, sqlx::Error> {
     let audit: Vec<AuditRow> = sqlx::query_as(BACKUP_AUDIT).fetch_all(&mut *db).await?;
 
     Ok(Backup {
-        openspeak_backup: 1,
+        openspeak_backup: if channels.iter().any(|(_, _, _, restricted, ..)| *restricted) {
+            2
+        } else {
+            1
+        },
         created_at,
         permissions: Some(Permission::ALL.map(Permission::name).to_vec()),
         settings: settings.into_iter().collect(),
@@ -820,10 +864,11 @@ pub(super) async fn backup(db: &mut Conn) -> Result<Backup, sqlx::Error> {
             .collect(),
         channels: channels
             .into_iter()
-            .map(|(id, name, inherit, parent_id, afk, icon)| BackupChannel {
+            .map(|(id, name, inherit, restricted, parent_id, afk, icon)| BackupChannel {
                 id,
                 name,
                 inherit,
+                restricted,
                 parent_id,
                 afk,
                 icon: encode_bytes(icon.and_then(|hash| icons.get(&hash).cloned())),
@@ -955,6 +1000,7 @@ pub(super) async fn restore(
             .bind(c.id)
             .bind(&c.name)
             .bind(c.inherit)
+            .bind(c.restricted)
             .bind(c.afk)
             .execute(&mut *db)
             .await?;

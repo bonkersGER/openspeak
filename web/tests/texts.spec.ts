@@ -20,6 +20,7 @@ const elsewhere = [
   "invalid secret",
   "nicknames have 1 to 32 printable characters",
   "no random numbers",
+  "only restricted channels are opened for groups",
   "one of name, max_users, max_screen_kbps, message_rate, channel_rate and password, and only one",
   'send the key as \\"Authorization: Bot <key>\\"',
   "temporary channels cannot have subchannels",

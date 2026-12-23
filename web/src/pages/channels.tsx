@@ -106,11 +106,13 @@ export function Channels({ me }: { me: Me }) {
                     <td>
                       {!channel.inherit
                         ? t("Private: only its own permissions apply")
-                        : channel.parent_id === null
-                          ? t("Server-wide permissions apply")
-                          : t("Permissions of {name} apply", {
-                              name: pathOf(channels, channel.parent_id),
-                            })}
+                        : channel.restricted
+                          ? t("Restricted: only some groups can join")
+                          : channel.parent_id === null
+                            ? t("Server-wide permissions apply")
+                            : t("Permissions of {name} apply", {
+                                name: pathOf(channels, channel.parent_id),
+                              })}
                     </td>
                     <td className="actions">
                       {mayRule && (

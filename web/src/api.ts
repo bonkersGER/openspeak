@@ -82,6 +82,8 @@ export interface Channel {
   id: number;
   name: string;
   inherit: boolean;
+  /// Only those with a rule to join this very channel get in, and administrators.
+  restricted: boolean;
   parent_id: number | null;
   /// Where people who are away are moved to. At most one channel.
   afk: boolean;

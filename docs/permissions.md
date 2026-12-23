@@ -74,10 +74,17 @@ The order of rules does not matter, and neither does how specific they are: **a 
 overruled.** This keeps the answer to "why can't they do this?" short: look for a deny, then
 for a missing allow.
 
-**Administrators**, who are those with `manage_permissions`, are the one exception: they may always
-join, in every channel, whatever the rules there say. They could change those anyway.
+**Administrators**, those with `manage_permissions`, are the one exception: they may join every
+channel, whatever the rules there say. They could change those anyway.
 
-**Private channels** do not need a deny. Turn off `inherit` for the channel, and server-wide
+**Restricted channels** are for some groups only. Being allowed to `join` further up is not enough
+there: it takes a rule for the channel itself, which also opens what is in it. Everything else counts
+as usual. So whoever is inside may speak and write like elsewhere, and one rule for each group is
+enough. Whoever may whisper on the whole server may also whisper into the channel, but does not hear
+what is said there. `PUT /channels/{id}/access` sets the groups, see [api.md](api.md). The first
+channel cannot be restricted, as everybody arrives there.
+
+**Private channels** do not need a deny either. Turn off `inherit` for the channel, and server-wide
 *allow* rules no longer count there; then allow `join`, `speak`,
 `whisper`, `write`, `share_screen`, `webcam`, `send_files` and `priority_speaker` to those who should get in.
 Denies still count. Two things are different there:
@@ -86,12 +93,13 @@ Denies still count. Two things are different there:
   would get in, but could not speak.
 - `move_users` counts for whoever may `join` the private channel, also if it is only allowed
   server-wide. So people who may move others may move them wherever they get in themselves, into the
-  channel and out of it.
+  channel and out of it. The same goes for restricted channels.
 
 **Subchannels** have the permissions of the channel around them, and rules of their own in
-addition. Whoever may join a private channel may therefore join what is in it, and a deny for a
-channel counts in all of its subchannels. A subchannel can be private itself: then nothing that is
-allowed further up counts in it. Temporary channels have no rules of their own.
+addition. Whoever may join a private or restricted channel may therefore join what is in it, and a
+deny for a channel counts in all of its subchannels. A subchannel can be private or restricted
+itself: then being allowed to join further up does not open it. Temporary channels have no rules of
+their own.
 
 - Creating a channel inside another one needs `manage_channels` there, for a temporary one
   `create_temporary_channels` and `join`.
