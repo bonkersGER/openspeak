@@ -1,5 +1,5 @@
 # Runs the server, which keeps accounts, permissions and channels in an SQLite file in the
-# volume "data". Put the settings into a file named .env next to this one:
+# volume "data". Copy .env.example to .env, which explains all settings, and fill in at least
 #
 #   OPENSPEAK_ADVERTISE_IP=<address under which clients reach this machine>
 #
@@ -42,7 +42,9 @@
 # The server encrypts with a certificate of its own. To use one of an authority, put cert.pem
 # and key.pem, readable for user 65532, into ./tls and remove the # from the lines below.
 #
-# Prometheus and Grafana with a ready dashboard come along with
+# Optional: Prometheus and Grafana with a ready dashboard. The server does not need them, and the
+# web interface shows the load of the last hour without them. The commands above leave them out;
+# they only come along with
 #
 #   docker compose --profile monitoring up -d --build
 #
@@ -90,6 +92,9 @@ services:
     mem_limit: ${OPENSPEAK_MEMORY_LIMIT:-1g}
     pids_limit: 1024
 
+  # Optional, from here to "volumes": the server runs without Prometheus and Grafana. Because of
+  # "profiles", both are neither downloaded nor started unless you ask for them with
+  # "docker compose --profile monitoring up -d --build".
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]
