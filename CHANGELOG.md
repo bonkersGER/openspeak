@@ -5,6 +5,10 @@ shows the part about its new version under “What is new?”.
 
 ## 0.1.40
 
+More protection for those who run a server. The client itself has not changed, and old and new versions still
+work together. If your OpenSpeak says “TLS initialization failed” when it looks for updates, please download
+the installer from the release page once and start it, as described under 0.1.35.
+
 - **Managing the server from certain computers only:** `--admin-from` says which addresses may use the web
   interface and the HTTP API, for example `--admin-from 127.0.0.1` for only the server's own machine. Guests
   notice nothing of it, also those who join in the browser. Without the option, everything stays as it was.
