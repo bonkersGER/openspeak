@@ -3,7 +3,7 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
-## 0.1.41
+## 0.1.42
 
 More protection for those who run a server. The client itself has not changed, and old and new versions still
 work together. If your OpenSpeak says “TLS initialization failed” when it looks for updates, please download
@@ -19,9 +19,13 @@ the installer from the release page once and start it, as described under 0.1.35
   administrators and by the system, as it has been on Linux before.
 - **Docker:** `.env.example` explains all settings that `compose.yaml` reads. Copy it to `.env` to start.
 
+## 0.1.41
+
+Only came out as a Docker image, as building the installer failed. The server in it is the same as in 0.1.42.
+
 ## 0.1.40
 
-Only came out as a Docker image, as building the installer failed. The server in it is the same as in 0.1.41.
+Only came out as a Docker image, too, with the same server.
 
 ## 0.1.39
 
