@@ -754,7 +754,9 @@ private Q_SLOTS:
             QSKIP("passwords are kept on Windows only");
         const auto saved = Settings::load().servers.first();
         QCOMPARE(saved.nickname, QStringLiteral("anna"));
-        QVERIFY(!saved.password.isEmpty() && !saved.password.contains("pw"));
+        QVERIFY(!saved.password.isEmpty());
+        // Not that it contains it: two letters also turn up by chance in what is encrypted.
+        QVERIFY(saved.password != QByteArray{"pw"});
         QCOMPARE(unprotect(saved.password), QByteArray{"pw"});
         // Another name used elsewhere does not matter.
         auto settings = Settings::load();
