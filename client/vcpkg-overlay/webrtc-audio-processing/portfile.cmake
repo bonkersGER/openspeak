@@ -1,13 +1,11 @@
 vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 
-vcpkg_from_gitlab(
-    GITLAB_URL https://gitlab.freedesktop.org
+# Not the archive of GitLab: the name of the folder in it changed back and forth in December 2026, and
+# its checksum with it. This is the commit of the tag v2.1, and git checks what it gets against it.
+vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
-    REPO pulseaudio/webrtc-audio-processing
-    REF "v${VERSION}"
-    # GitLab changed the name of the folder in its archives in December 2026, but nothing else in them.
-    FILE_DISAMBIGUATOR 1
-    SHA512 d7c5bc44c8bb84fd39f9092cb1aa473ea4ba1c282e44b833341b34ec65600dfe3d57e51add4d5b6961a5de76fa53533c022d2a9b3f25111c995248f6b08ebeb7
+    URL https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing.git
+    REF 846fe90a289f58b7c9303a635142aa2c7caa93e5
     HEAD_REF master
 )
 
