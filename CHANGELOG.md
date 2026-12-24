@@ -3,6 +3,17 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.40
+
+- **Managing the server from certain computers only:** `--admin-from` says which addresses may use the web
+  interface and the HTTP API, for example `--admin-from 127.0.0.1` for only the server's own machine. Guests
+  notice nothing of it, also those who join in the browser. Without the option, everything stays as it was.
+- **Backups:** Downloading and restoring one asks for your password again, and for a code if you use an
+  authenticator app. Scripts that do this with the HTTP API need a small change, see
+  [docs/api.md](https://github.com/bonkersGER/openspeak/blob/main/docs/api.md).
+- **Servers on Windows:** The database and the backups can only be read by the user the server runs as, by
+  administrators and by the system, as it has been on Linux before.
+
 ## 0.1.39
 
 Buttons that look alike, with or without texts, and an installer that is for all users by default. Old and

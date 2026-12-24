@@ -150,7 +150,8 @@ previous channel.
   over to another profile need their permissions in all channels as well.
 - Creating an account in a group needs `manage_permissions`, not only `manage_accounts`.
 - Backups need `manage_server` and `manage_permissions`: they hold the secrets of every account,
-  and restoring one replaces all permissions.
+  and restoring one replaces all permissions. For the same reason, downloading and restoring one asks for
+  the password again, and for a code if the account has an authenticator app.
 - A change after which nobody could manage permissions any more is refused. Only accounts with a
   password count, as profiles and bots do not get into the web interface.
 - An address may fail to log in 10 times a minute. After 20 wrong passwords for one account within

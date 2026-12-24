@@ -19,6 +19,7 @@ use crate::guesses::{self, Guesses};
 use crate::hub::{self, Hub, Places, allow, unwelcome};
 use crate::icon_search::IconSearch;
 use crate::metrics::{Counters, History};
+use crate::network::Network;
 use crate::password;
 use crate::refusal::{DENIED, NO_DATABASE, NOT_FOUND, Refusal, refuse};
 use crate::relay::Relay;
@@ -117,6 +118,9 @@ pub struct Config {
     pub store: Option<Store>,
     /// Reverse proxies whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpAddr>,
+    /// Where the web interface and the API may be used from, besides this machine itself, but not
+    /// what bots need of it. Empty for everywhere.
+    pub admin_from: Vec<Network>,
     /// Without it, files cannot be sent.
     pub files: Option<FileRelay>,
     /// Lets Prometheus read `/metrics` from elsewhere. Without it, only from this machine, and not
@@ -153,6 +157,7 @@ pub struct Server {
     /// Profiles derive their key for this server from it.
     server_id: String,
     pub trusted_proxies: Vec<IpAddr>,
+    pub admin_from: Vec<Network>,
     pub started: Instant,
     pub metrics_token: Option<String>,
     pub tls: Option<Arc<crate::tls::Tls>>,
@@ -259,6 +264,7 @@ impl Server {
         let server = Arc::new(Self {
             hub,
             trusted_proxies: config.trusted_proxies,
+            admin_from: config.admin_from,
             started: Instant::now(),
             metrics_token: config.metrics_token,
             tls: config.tls,

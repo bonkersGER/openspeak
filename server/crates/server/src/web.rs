@@ -30,9 +30,6 @@ pub fn routes() -> Router<Arc<Server>> {
                 Redirect::temporary(if on { "/talk/" } else { "/admin/" })
             }),
         )
-        .route("/admin", get(|| async { Redirect::temporary("/admin/") }))
-        .route("/admin/", get(|| async { file("index.html") }))
-        .route("/admin/{*path}", get(|Path(path): Path<String>| async move { file(&path) }))
         .route("/talk", get(|| async { Redirect::temporary("/talk/") }))
         .route(
             "/talk/",
@@ -44,6 +41,14 @@ pub fn routes() -> Router<Arc<Server>> {
                 talk(&server, &path)
             }),
         )
+}
+
+/// The web interface to manage the server with.
+pub fn management() -> Router<Arc<Server>> {
+    Router::new()
+        .route("/admin", get(|| async { Redirect::temporary("/admin/") }))
+        .route("/admin/", get(|| async { file("index.html") }))
+        .route("/admin/{*path}", get(|Path(path): Path<String>| async move { file(&path) }))
 }
 
 /// The web client.

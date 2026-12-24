@@ -468,7 +468,9 @@ const de = {
   Backup: "Backup",
   "The file holds everything secret about this server: the password hashes of all accounts, the keys of their authenticator apps and the key of the certificate. Whoever has it can pretend to be this server. Keep it where only you can read it, and do not send it to anybody.":
     "Die Datei enthält alles Geheime dieses Servers: die Passwort-Hashes aller Konten, die Schlüssel ihrer Authenticator-Apps und den Schlüssel des Zertifikats. Wer sie hat, kann sich als dieser Server ausgeben. Bewahre sie so auf, dass nur du sie lesen kannst, und schick sie niemandem.",
-  "Download backup": "Backup herunterladen",
+  "Download backup…": "Backup herunterladen…",
+  "Download a backup?": "Ein Backup herunterladen?",
+  Download: "Herunterladen",
   "Backup restored": "Backup wiederhergestellt",
   "Backup downloaded": "Backup heruntergeladen",
   "The server answers with error {status}.": "Der Server antwortet mit Fehler {status}.",

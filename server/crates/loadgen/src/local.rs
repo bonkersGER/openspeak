@@ -32,6 +32,7 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     max_screen_kbps: 8000,
                     store: None,
                     trusted_proxies: vec![],
+                    admin_from: vec![],
                     files: None,
                     metrics_token: Some(METRICS_TOKEN.into()),
                     icon_search: false,

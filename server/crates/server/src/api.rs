@@ -1,6 +1,7 @@
 //! The HTTP API for administration, documented in `docs/api.md`.
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -50,7 +51,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/status", get(status))
         .route("/server", get(server_settings).patch(edit_server))
         .route("/announcements", post(announce))
-        .route("/backup", get(backup))
+        .route("/backup", post(backup).layer(DefaultBodyLimit::max(MAX_SMALL_BYTES)))
         .route("/sessions/{id}/move", post(move_session))
         .route("/sessions/{id}/kick", post(kick_session))
         .route("/sessions/{id}/ban", post(ban_session))
@@ -70,7 +71,6 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/accounts/{id}/two-factor", delete(reset_two_factor))
         .route("/bots", post(create_bot))
         .route("/bots/{id}/key", post(renew_bot_key))
-        .route("/messages", post(bot_message).layer(DefaultBodyLimit::max(MAX_SMALL_BYTES)))
         .route("/groups", get(groups).post(create_group))
         .route("/groups/{id}", patch(rename_group).delete(delete_group))
         .route("/groups/{id}/icon", put(set_group_icon).delete(remove_group_icon))
@@ -90,11 +90,21 @@ pub fn routes() -> Router<Arc<Server>> {
         // A backup holds the whole audit log, which can be large. So it may also take its time, as
         // it is only read for those who may restore it.
         .route("/restore", post(restore).layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES)))
-        .layer(map_response(|mut answer: Response| async {
-            let never = HeaderValue::from_static("no-store");
-            answer.headers_mut().entry(header::CACHE_CONTROL).or_insert(never);
-            answer
-        }))
+        .layer(map_response(never_kept))
+}
+
+/// What bots use with their key. They may be anywhere, unlike those who manage the server.
+pub fn for_bots() -> Router<Arc<Server>> {
+    Router::new()
+        .route("/messages", post(bot_message).layer(DefaultBodyLimit::max(MAX_SMALL_BYTES)))
+        .layer(map_request(body_in_time))
+        .layer(map_response(never_kept))
+}
+
+async fn never_kept(mut answer: Response) -> Response {
+    let never = HeaderValue::from_static("no-store");
+    answer.headers_mut().entry(header::CACHE_CONTROL).or_insert(never);
+    answer
 }
 
 /// Gives up on the body of a request that does not arrive in time, or it would keep the connection
@@ -385,9 +395,36 @@ fn may_back_up(server: &Server, user: &User) -> Result<()> {
     user.read(server, &[Permission::ManagePermissions], |_| ())
 }
 
+/// Asks whoever is logged in for the password again, and for a code if the account has an
+/// authenticator app: a stolen token must not be enough to take over the account or the server.
+async fn confirm(
+    server: &Server,
+    user: &User,
+    password: &str,
+    code: Option<&str>,
+    ip: IpAddr,
+) -> Result<()> {
+    let name = account_name(server, user.0)?;
+    server.check_account(Entrance::Web, &name, password, ip).await?;
+    server.check_code(user.0, code, ip).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Download {
+    password: String,
+    code: Option<String>,
+}
+
 /// Everything in the database, to download.
-async fn backup(State(server): Shared, user: User) -> Result<Response> {
+async fn backup(
+    State(server): Shared,
+    user: User,
+    ClientIp(ip): ClientIp,
+    Body(body): Body<Download>,
+) -> Result<Response> {
     may_back_up(&server, &user)?;
+    confirm(&server, &user, &body.password, body.code.as_deref(), ip).await?;
     server.change(Actor::Account(user.0), Change::DownloadBackup {}).await?;
     let backup = server.store()?.backup().await?;
     let name = format!("attachment; filename=\"openspeak-backup-{}.json\"", backup.created_at);
@@ -398,15 +435,24 @@ async fn backup(State(server): Shared, user: User) -> Result<Response> {
     Ok(response)
 }
 
+#[derive(Deserialize)]
+struct Restore {
+    password: String,
+    code: Option<String>,
+    backup: Backup,
+}
+
 async fn restore(
     State(server): Shared,
     user: User,
+    ClientIp(ip): ClientIp,
     request: axum::extract::Request,
 ) -> Result<Json<Value>> {
     // Before the upload is read, which may be large, and the database is saved for it.
     may_back_up(&server, &user)?;
-    let Body(backup) = Body::<Backup>::from_request(request, &server).await?;
-    let saved_as = server.restore(Actor::Account(user.0), backup).await?;
+    let Body(body) = Body::<Restore>::from_request(request, &server).await?;
+    confirm(&server, &user, &body.password, body.code.as_deref(), ip).await?;
+    let saved_as = server.restore(Actor::Account(user.0), body.backup).await?;
     Ok(Json(json!({ "saved_as": saved_as })))
 }
 
@@ -593,9 +639,7 @@ async fn disable_two_factor(
     ClientIp(ip): ClientIp,
     Body(body): Body<DisableTwoFactor>,
 ) -> Result<StatusCode> {
-    let name = account_name(&server, user.0)?;
-    server.check_account(Entrance::Web, &name, &body.password, ip).await?;
-    server.check_code(user.0, Some(&body.code), ip).await?;
+    confirm(&server, &user, &body.password, Some(&body.code), ip).await?;
     user.change(&server, Change::SetTwoFactor { account_id: user.0, secret: None }).await
 }
 

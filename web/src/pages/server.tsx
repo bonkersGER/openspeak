@@ -5,7 +5,9 @@ import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { ApiError, type Channel, type Me, type Status, call, download, forgetLogin, useData } from "../api";
 import { nested, subtree } from "../channels";
 import { t } from "../i18n";
-import { Badges, Dialog, ErrorNote, Field, Loaded, Page, textOf, useAction, useDialog } from "../ui";
+import {
+  Badges, CodeInput, Dialog, ErrorNote, Field, Loaded, Page, textOf, useAction, useDialog,
+} from "../ui";
 import { BanDialog } from "./accounts";
 import { channelDialogs } from "./channel_dialogs";
 import { ChannelIcon } from "./channel_icon";
@@ -253,7 +255,7 @@ export function Server({ me }: { me: Me }) {
               {may("manage_server") && <ServerPassword />}
               {may("manage_server") && <WebClient />}
               {may("manage_server") && <FloodLimits />}
-              {may("manage_server") && may("manage_permissions") && <Backups />}
+              {may("manage_server") && may("manage_permissions") && <Backups me={me} />}
             </>
           );
         }}
@@ -529,19 +531,41 @@ function FloodLimits() {
   );
 }
 
-/// Everything in the database as one file, and back.
-function Backups() {
+/// Everything in the database as one file, and back. The server wants the password again for
+/// both, and a code if the account has an authenticator app.
+function Backups({ me }: { me: Me }) {
   const { open, show, close } = useDialog();
-  const { busy, error, run } = useAction();
+  const proof = (
+    <>
+      <input type="text" name="username" autoComplete="username" value={me.name} readOnly hidden />
+      <Field label={t("Current password")}>
+        {(a) => <input {...a} name="password" type="password" required autoComplete="current-password" />}
+      </Field>
+      {me.two_factor && <Field label={t("Code from the app")}>{(a) => <CodeInput {...a} />}</Field>}
+    </>
+  );
+  const proven = (form: FormData) => ({
+    password: textOf(form, "password"),
+    code: me.two_factor ? textOf(form, "code") : undefined,
+  });
   const save = () =>
-    run(async () => {
-      const { blob, name } = await download("/backup");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-    });
+    show(
+      <Dialog
+        title={t("Download a backup?")}
+        action={t("Download")}
+        onClose={close}
+        onSubmit={async (form) => {
+          const { blob, name } = await download("POST", "/backup", proven(form));
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+        }}
+      >
+        {proof}
+      </Dialog>,
+    );
   const restore = () =>
     show(
       <Dialog
@@ -557,7 +581,7 @@ function Backups() {
           } catch {
             throw new ApiError("invalid_request", t("This file is no backup of OpenSpeak."));
           }
-          await call("POST", "/restore", backup);
+          await call("POST", "/restore", { ...proven(form), backup });
           dispatchEvent(new Event("restored"));
           forgetLogin();
         }}
@@ -568,6 +592,7 @@ function Backups() {
         <Field label={t("Backup file")}>
           {(a) => <input {...a} type="file" name="file" accept=".json,application/json" required />}
         </Field>
+        {proof}
       </Dialog>,
     );
   return (
@@ -578,10 +603,9 @@ function Backups() {
         {t("The file holds everything secret about this server: the password hashes of all accounts, the keys of their authenticator apps and the key of the certificate. Whoever has it can pretend to be this server. Keep it where only you can read it, and do not send it to anybody.")}
       </p>
       <div className="actions">
-        <button disabled={busy} onClick={() => void save()}>{t("Download backup")}</button>
+        <button onClick={save}>{t("Download backup…")}</button>
         <button className="danger" onClick={restore}>{t("Restore…")}</button>
       </div>
-      <ErrorNote>{error}</ErrorNote>
     </section>
   );
 }

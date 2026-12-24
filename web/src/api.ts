@@ -248,8 +248,12 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 }
 
 /// A file to save, such as a backup, with the name the server suggests.
-export async function download(path: string): Promise<{ blob: Blob; name: string }> {
-  const answer = await request("GET", path);
+export async function download(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ blob: Blob; name: string }> {
+  const answer = await request(method, path, body);
   const name = /filename="([^"]+)"/.exec(answer.headers.get("Content-Disposition") ?? "")?.[1];
   return { blob: await answer.blob(), name: name ?? "openspeak-backup.json" };
 }

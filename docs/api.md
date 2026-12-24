@@ -27,6 +27,9 @@ server restarts. The body of a request has to arrive within 15 seconds, except f
 From other computers, the API only takes `https`. A request over `http` gets status 400 and is not
 sent on, as the password or token in it was already readable for others on the way.
 
+With `--admin-from`, the API only answers this machine and the addresses given there, others get status 403
+and `permission_denied`. `/messages` is open to bots everywhere.
+
 | Request | Body | Permission |
 |---|---|---|
 | `POST /login` | `name`, `password`, `code` (for accounts with an authenticator app) | |
@@ -53,8 +56,8 @@ sent on, as the password or token in it was already readable for others on the w
 | `GET /server` | | Logged in |
 | `PATCH /server` | `name` (1 to 32 characters), `max_users` (1 to 10000), `max_screen_kbps` (500 to 50000), `message_rate` or `channel_rate` (`{"count": 0 to 1000, "seconds": 1 to 3600}`, a count of 0 for no limit), `password` (4 to 128 characters, or empty for none), `web_client` (true or false), one at a time | `manage_server` |
 | `POST /announcements` | `text` | `manage_server` |
-| `GET /backup` | | `manage_server` and `manage_permissions` |
-| `POST /restore` | a backup, as `GET /backup` gives it | `manage_server` and `manage_permissions` |
+| `POST /backup` | `password`, `code` (for accounts with an authenticator app) | `manage_server` and `manage_permissions` |
+| `POST /restore` | `password`, `code`, `backup` as `POST /backup` gives it | `manage_server` and `manage_permissions` |
 | `POST /sessions/{id}/move` | `channel_id` | `move_users` where they are and where they go |
 | `POST /sessions/{id}/kick` | `reason` (optional) | `kick` |
 | `POST /sessions/{id}/ban` | `reason`, `minutes` (both optional) | `ban` |
@@ -156,6 +159,9 @@ sent on, as the password or token in it was already readable for others on the w
   `max_screen_kbps`. An account's own limit comes first, then the highest of its groups, then the
   server's. `GET /accounts` and `GET /groups` show it as `screen_kbps`, null if there is none.
   It applies at once, also to screens being shared, and each client is told its own limit.
+- `/backup` and `/restore` want the password of the account again, and a code that was not used yet if
+  it has an authenticator app: a token alone must not be enough for all secrets. Until 0.1.39, a backup was
+  downloaded with `GET /backup`, and `/restore` took the backup itself as its body.
 - `/backup` answers with a file to save (`Content-Disposition`), with everything the database
   keeps. `/restore` replaces all of it with the backup, after saving the state before next to the
   database, in a file only the server's user can read, and answers `{"saved_as": "openspeak-before-restore-….json"}`. It refuses a backup

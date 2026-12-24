@@ -11,7 +11,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use common::{
-    Client, LOBBY, Signaling, TALK, profile_key, say, start_server_config, start_server_with,
+    Client, LOBBY, Signaling, TALK, assert_private, profile_key, say, start_server_config,
+    start_server_with,
 };
 use openspeak_protocol::{ClientMessage, ErrorCode, PRIORITY_SPEECH, Permission, ServerMessage};
 use openspeak_server::store::{Actor, Change, Store};
@@ -96,6 +97,7 @@ both!(
     announcements_reach_everybody,
     a_backup_moves_to_the_other_database,
     broken_backups_change_nothing,
+    backups_need_the_password_again,
     a_backup_may_take_its_time_to_arrive,
     older_backups_get_the_rules_of_new_permissions,
     refused_logins_leave_nothing_behind,
@@ -266,12 +268,24 @@ impl Api {
         answer["error"]["code"].as_str().unwrap_or_default().to_owned()
     }
 
+    async fn backup(&self) -> Value {
+        self.ok("POST", "/backup", json!({ "password": PASSWORD })).await
+    }
+
+    async fn restore(&self, backup: Value) -> Value {
+        self.ok("POST", "/restore", with_password_and(backup)).await
+    }
+
     async fn rule(&self, subject: Value, channel: Option<u32>, permission: &str, allow: Value) {
         let body = json!({
             "subject": subject, "channel_id": channel, "permission": permission, "allow": allow,
         });
         self.ok("PUT", "/rules", body).await;
     }
+}
+
+fn with_password_and(backup: Value) -> Value {
+    json!({ "password": PASSWORD, "backup": backup })
 }
 
 fn error_code(message: ServerMessage) -> ErrorCode {
@@ -576,13 +590,13 @@ async fn restricted_channels_are_for_some_groups(kind: Kind) {
     assert_eq!(guest.recv_until(moved).await, (member.id, TALK));
 
     // It stays so after a restart and in backups, which older servers must not take.
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     assert_eq!(backup["openspeak_backup"], 2);
     api.ok("PUT", &path, json!({ "access": "open" })).await;
     guest.send(&join(TALK)).await;
     assert_eq!(guest.recv_until(moved).await, (guest_id, TALK));
-    assert_eq!(api.get("/backup").await["openspeak_backup"], 1);
-    api.ok("POST", "/restore", backup).await;
+    assert_eq!(api.backup().await["openspeak_backup"], 1);
+    api.restore(backup).await;
     for server in [server, start_server_with(None, Some(db.open().await)).await] {
         let api = Api::login(server, "Admin").await;
         let talk = &api.get("/channels").await[1];
@@ -750,11 +764,11 @@ async fn passwords_open_channels_until_they_change(kind: Kind) {
     api.rule(me, Some(TALK), "join", Value::Null).await;
 
     // Backups keep it, for this server and the next one.
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     assert_eq!(backup["openspeak_backup"], 2);
     api.ok("PUT", &path, json!({ "access": "open" })).await;
     assert_eq!(api.get("/channels").await[1]["password"], false);
-    api.ok("POST", "/restore", backup).await;
+    api.restore(backup).await;
     for server in [server, start_server_with(None, Some(db.open().await)).await] {
         let mut guest = Signaling::open(server).await;
         let (guest_id, _) = welcome_of(guest.login("guest", None).await);
@@ -1458,20 +1472,20 @@ async fn channels_have_icons(kind: Kind) {
     assert_ne!(second, first);
 
     // The backup takes them along, and the pictures in use are the only ones there.
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     assert_eq!(backup["channels"][0]["icon"], json!(icon(1)));
     assert_eq!(backup["channels"][1]["icon"], json!(icon(2)));
     api.ok("DELETE", &path, Value::Null).await;
     assert_eq!(api.get("/channels").await[1]["icon"], Value::Null);
     let mut damaged = backup.clone();
     damaged["channels"][0]["icon"] = json!("PHN2Zy8+");
-    assert_eq!(api.err("POST", "/restore", damaged).await, "invalid_request");
+    assert_eq!(api.err("POST", "/restore", with_password_and(damaged)).await, "invalid_request");
     let log = api.get("/audit?limit=1").await;
     assert_eq!(log[0]["action"], "set_icon");
     assert_eq!(log[0]["target"], "Talk");
     assert_eq!(log[0]["details"], json!({ "channel_id": TALK, "icon": false }));
 
-    api.ok("POST", "/restore", backup).await;
+    api.restore(backup).await;
     let again = db.open().await;
     assert!(again.icon(&first).await.unwrap().is_some());
     assert!(again.icon(&second).await.unwrap().is_some());
@@ -2310,14 +2324,14 @@ async fn accounts_that_look_the_same_still_get_in(kind: Kind) {
 
     // From before such names counted as the same.
     let names = ["Jörg", "Jo\u{308}rg"];
-    let mut old = api.get("/backup").await;
+    let mut old = api.backup().await;
     for account in old["accounts"].as_array_mut().unwrap() {
         if let Some(who) = ids.iter().position(|id| account["id"] == *id) {
             account["name"] = json!(names[who]);
             account["name_key"] = json!(names[who].to_lowercase());
         }
     }
-    api.ok("POST", "/restore", old).await;
+    api.restore(old).await;
 
     let mut connected = vec![];
     for (name, id) in names.iter().zip(ids) {
@@ -2466,12 +2480,12 @@ async fn groups_have_icons(kind: Kind) {
     api.ok("DELETE", &talk, Value::Null).await;
     assert!(used().await);
 
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     let kept = backup["groups"].as_array().unwrap().iter().find(|g| g["name"] == "Helpers");
     assert_eq!(kept.unwrap()["icon"], json!(icon(1)));
     api.ok("DELETE", &group("Moderator"), Value::Null).await;
     assert!(!used().await, "nobody uses it any more");
-    api.ok("POST", "/restore", backup).await;
+    api.restore(backup).await;
     assert!(used().await);
     let groups = Api::login(server, "Admin").await.get("/groups").await;
     let again = groups.as_array().unwrap().iter().find(|g| g["name"] == "Helpers").unwrap();
@@ -2589,7 +2603,7 @@ async fn being_muted_lasts_until_it_is_lifted(kind: Kind) {
     // Nothing stays behind when the profile goes.
     mute(&api, user.session_id, true).await;
     let path = format!("/accounts/{}", user.account_id.unwrap());
-    let muted = async || api.get("/backup").await["settings"].to_string().contains("silenced.");
+    let muted = async || api.backup().await["settings"].to_string().contains("silenced.");
     assert!(muted().await);
     api.ok("DELETE", &path, Value::Null).await;
     assert!(!muted().await);
@@ -3053,12 +3067,10 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     // A server with a bit of everything.
     let store = old_db.open().await;
     // An SQLite file holds the same, and is only for the server as well.
-    #[cfg(unix)]
     if matches!(kind, Kind::Sqlite) {
-        use std::os::unix::fs::PermissionsExt;
-        let file = std::path::Path::new(&old_db.server).join("test.db");
-        let mode = std::fs::metadata(file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+        for name in ["test.db", "test.db-wal", "test.db-shm"] {
+            assert_private(&std::path::Path::new(&old_db.server).join(name));
+        }
     }
     account(&store, "Admin", Some("Admin")).await;
     account(&store, "Mod", Some("Moderator")).await;
@@ -3077,11 +3089,14 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     api.ok("PUT", "/rules", rule("manage_server", json!(true))).await;
     let host = Api::login(server, "Host").await;
     host.ok("PATCH", "/server", json!({ "max_users": 6 })).await;
-    assert_eq!(host.err("GET", "/backup", Value::Null).await, "permission_denied");
+    assert_eq!(
+        host.err("POST", "/backup", json!({ "password": PASSWORD })).await,
+        "permission_denied"
+    );
     let fake = json!({ "openspeak_backup": 1, "accounts": [] });
-    assert_eq!(host.err("POST", "/restore", fake).await, "permission_denied");
+    assert_eq!(host.err("POST", "/restore", with_password_and(fake)).await, "permission_denied");
     api.ok("PUT", "/rules", rule("manage_permissions", json!(true))).await;
-    assert_eq!(host.get("/backup").await["openspeak_backup"], 1);
+    assert_eq!(host.backup().await["openspeak_backup"], 1);
     // Whoever has the file has all secrets, so that is noted.
     let log = api.get("/audit").await;
     assert_eq!(log[0]["action"], "download_backup");
@@ -3100,7 +3115,10 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     let mod_id = account_id(&api, "Mod").await;
     // Moderators may not.
     let moderator = Api::login(server, "Mod").await;
-    assert_eq!(moderator.err("GET", "/backup", Value::Null).await, "permission_denied");
+    assert_eq!(
+        moderator.err("POST", "/backup", json!({ "password": PASSWORD })).await,
+        "permission_denied"
+    );
     // Nor restore, which is refused before anything is read or saved for it.
     let saved = || {
         std::fs::read_dir(&old_db.server).map_or(0, |files| {
@@ -3114,10 +3132,13 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     };
     let before = saved();
     let fake = json!({ "openspeak_backup": 1, "accounts": [] });
-    assert_eq!(moderator.err("POST", "/restore", fake).await, "permission_denied");
+    assert_eq!(
+        moderator.err("POST", "/restore", with_password_and(fake)).await,
+        "permission_denied"
+    );
     assert_eq!(saved(), before);
     api.ok("POST", "/bans", json!({ "account_id": mod_id, "reason": "test", "minutes": 60 })).await;
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     assert_eq!(backup["openspeak_backup"], 1);
     assert!(backup["settings"]["tls.key"].is_string(), "the certificate goes along");
 
@@ -3130,7 +3151,7 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     let server = start_server_with(None, Some(store)).await;
     let other = Api::login(server, "Other").await;
     let mut connected = Client::connect(server, "Someone").await;
-    let answer = other.ok("POST", "/restore", backup).await;
+    let answer = other.restore(backup).await;
     let saved_as = answer["saved_as"].as_str().unwrap().to_owned();
     assert!(saved_as.starts_with("openspeak-before-restore-"), "{saved_as}");
     // In the folder of an SQLite file, or where the server runs.
@@ -3139,12 +3160,7 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
         Kind::Postgres => std::path::PathBuf::from(&saved_as),
     };
     // It holds password hashes and the key of the certificate.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
-    }
+    assert_private(&kept);
     let before: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
     assert_eq!(before["accounts"][0]["name"], "Other");
     std::fs::remove_file(kept).unwrap();
@@ -3179,10 +3195,10 @@ async fn a_backup_moves_to_the_other_database(kind: Kind) {
     // Clients trust the certificate of the old server, which came along.
     assert_eq!(new_store.tls_identity().await.unwrap().fingerprint(), old_key.fingerprint());
     // A backup from before certificates keeps the one there is.
-    let mut without = api.get("/backup").await;
+    let mut without = api.backup().await;
     let settings = without["settings"].as_object_mut().unwrap();
     settings.retain(|name, _| !name.starts_with("tls."));
-    let answer = api.ok("POST", "/restore", without).await;
+    let answer = api.restore(without).await;
     assert_eq!(new_store.tls_identity().await.unwrap().fingerprint(), old_key.fingerprint());
     let saved_as = answer["saved_as"].as_str().unwrap();
     std::fs::remove_file(match kind.other() {
@@ -3207,7 +3223,7 @@ async fn broken_backups_change_nothing(kind: Kind) {
     account(&store, "Admin", Some("Admin")).await;
     let server = start_server_with(None, Some(store)).await;
     let api = Api::login(server, "Admin").await;
-    let good = api.get("/backup").await;
+    let good = api.backup().await;
 
     let mut nobody_in_charge = good.clone();
     for account in nobody_in_charge["accounts"].as_array_mut().unwrap() {
@@ -3220,10 +3236,57 @@ async fn broken_backups_change_nothing(kind: Kind) {
     let mut damaged = good.clone();
     damaged["rules"][0]["permission"] = json!("fly");
     for backup in [nobody_in_charge, no_channels, future, damaged, json!({ "x": 1 })] {
-        assert_eq!(api.err("POST", "/restore", backup).await, "invalid_request");
+        assert_eq!(api.err("POST", "/restore", with_password_and(backup)).await, "invalid_request");
     }
     // Still there, and still logged in.
-    assert_eq!(api.get("/backup").await["accounts"], good["accounts"]);
+    assert_eq!(api.backup().await["accounts"], good["accounts"]);
+}
+
+/// Whoever finds a browser that is logged in does not get everything the server knows.
+async fn backups_need_the_password_again(kind: Kind) {
+    let Some(db) = Database::create(kind).await else { return };
+    let store = db.open().await;
+    account(&store, "Admin", Some("Admin")).await;
+    account(&store, "Bea", Some("Admin")).await;
+    let server = start_server_with(None, Some(store)).await;
+    let api = Api::login(server, "Admin").await;
+    let backup = api.backup().await;
+    // Neither the way it was before nor with a guess, and nothing is noted as done.
+    let (status, _) = api.call("GET", "/backup", Value::Null).await;
+    assert_eq!(status, 405);
+    assert_eq!(api.err("POST", "/backup", json!({})).await, "invalid_request");
+    assert_eq!(api.err("POST", "/restore", backup.clone()).await, "invalid_request");
+    let wrong = json!({ "password": "wrong horse" });
+    assert_eq!(api.err("POST", "/backup", wrong).await, "authentication_failed");
+    let wrong = json!({ "password": "wrong horse", "backup": backup });
+    assert_eq!(api.err("POST", "/restore", wrong).await, "authentication_failed");
+    let log = api.get("/audit").await;
+    let count = |what: &str| log.as_array().unwrap().iter().filter(|e| e["action"] == what).count();
+    assert_eq!((count("download_backup"), count("restore")), (1, 0));
+
+    // With an authenticator app, also a code from it.
+    let bea = Api::login(server, "Bea").await;
+    let secret = bea.ok("POST", "/me/two-factor", Value::Null).await["secret"].clone();
+    let secret = secret.as_str().unwrap().to_owned();
+    settled_codes().await;
+    let body = json!({ "password": PASSWORD, "secret": secret, "code": app_code_before(&secret) });
+    bea.ok("PUT", "/me/two-factor", body).await;
+    let used = app_code(&secret, 0);
+    let login = json!({ "name": "Bea", "password": PASSWORD, "code": used });
+    let token = bea.ok("POST", "/login", login).await["token"].as_str().unwrap().to_owned();
+    let bea = Api { server, token };
+    let body = |code: Value| json!({ "password": PASSWORD, "code": code });
+    assert_eq!(bea.err("POST", "/backup", body(Value::Null)).await, "two_factor_required");
+    let missing = with_password_and(backup.clone());
+    assert_eq!(bea.err("POST", "/restore", missing).await, "two_factor_required");
+    assert_eq!(bea.err("POST", "/backup", body(json!(used))).await, "authentication_failed");
+    let fresh = json!(app_code(&secret, 1));
+    assert_eq!(bea.ok("POST", "/backup", body(fresh)).await["openspeak_backup"], 1);
+    // None of this has ended the login or changed anything.
+    assert_eq!(bea.get("/me").await["two_factor"], true);
+    api.restore(backup).await;
+    assert_eq!(bea.err("GET", "/me", Value::Null).await, "not_authenticated");
+    db.drop().await;
 }
 
 /// Other requests have 15 seconds for their body. This one can be large, and the line slow.
@@ -3233,7 +3296,7 @@ async fn a_backup_may_take_its_time_to_arrive(kind: Kind) {
     account(&store, "Admin", Some("Admin")).await;
     let server = start_server_with(None, Some(store)).await;
     let api = Api::login(server, "Admin").await;
-    let backup = api.get("/backup").await.to_string();
+    let backup = with_password_and(api.backup().await).to_string();
     let (first, rest) = backup.split_at(backup.len() / 2);
     let head = format!(
         "POST /api/v1/restore HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
@@ -3273,10 +3336,10 @@ async fn older_backups_get_the_rules_of_new_permissions(kind: Kind) {
     };
     let restore = async |backup: Value| {
         let api = Api::login(server, "Admin").await;
-        api.ok("POST", "/restore", backup).await;
-        Api::login(server, "Admin").await.get("/backup").await
+        api.restore(backup).await;
+        Api::login(server, "Admin").await.backup().await
     };
-    let now = Api::login(server, "Admin").await.get("/backup").await;
+    let now = Api::login(server, "Admin").await.backup().await;
     assert!(!rules(&now, "kick").is_empty() && !rules(&now, "share_screen").is_empty());
 
     // From before both permissions.
@@ -3332,7 +3395,7 @@ async fn whoever_says_which_server_they_see_has_to_go_on(kind: Kind) {
     let bound = |name: &str| backup.accounts.iter().find(|a| a.name == name).unwrap().bound_login;
     assert!(bound("Pia") && bound("Zoe") && !bound("Max") && !bound("Admin"));
     let api = Api::login(server, "Admin").await;
-    api.ok("POST", "/restore", serde_json::to_value(&backup).unwrap()).await;
+    api.restore(serde_json::to_value(&backup).unwrap()).await;
     assert_eq!(error_code(login(&None, "Pia").await), ErrorCode::UnsupportedVersion);
     welcome_of(login(&None, "Max").await);
 }
@@ -3600,7 +3663,7 @@ async fn administrators_can_add_a_code_from_an_app(kind: Kind) {
     let login = json!({ "name": "Bea", "password": PASSWORD, "code": used });
     let token = anonymous.ok("POST", "/login", login).await["token"].as_str().unwrap().to_owned();
     let bea = Api { server, token };
-    let backup = api.get("/backup").await;
+    let backup = api.backup().await;
     let saved = backup["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "Bea").unwrap();
     assert!(saved["totp_secret"].is_string(), "{saved}");
     let body = json!({ "password": PASSWORD, "code": used });

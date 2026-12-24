@@ -9,7 +9,9 @@ mod icon;
 mod icon_search;
 mod machine;
 mod metrics;
+pub mod network;
 pub mod password;
+mod private;
 mod refusal;
 mod relay;
 mod server;
@@ -38,7 +40,7 @@ use openspeak_protocol::ErrorCode;
 use subtle::ConstantTimeEq;
 use tokio::net::UdpSocket;
 
-use crate::refusal::refuse;
+use crate::refusal::{Refusal, refuse};
 use crate::server::Server;
 pub use crate::server::{Config, FileRelay, new_bot_key};
 
@@ -83,7 +85,16 @@ pub async fn app(
         .route("/healthz", get(|| async { "ok" }))
         .route("/metrics", get(metrics))
         .route("/ws", get(upgrade))
-        .nest("/api/v1", api::routes())
+        .nest(
+            "/api/v1",
+            api::routes()
+                .layer(middleware::from_fn_with_state(server.clone(), api_for_managers))
+                .merge(api::for_bots()),
+        )
+        .merge(
+            web::management()
+                .layer(middleware::from_fn_with_state(server.clone(), pages_for_managers)),
+        )
         .merge(web::routes())
         .layer(middleware::from_fn(require_encryption));
     if hsts {
@@ -213,6 +224,55 @@ fn proxy_here(server: &Server) -> bool {
     proxies.iter().any(IpAddr::is_loopback) || (proxies.is_empty() && server.tls.is_none())
 }
 
+/// Whether a request comes from this machine itself and not from a proxy on it.
+fn from_here(server: &Server, ip: IpAddr, headers: &HeaderMap) -> bool {
+    // Not every proxy adds one of these headers. Without any we only know that there is no proxy
+    // if the settings say so.
+    let proxied = ["x-forwarded-for", "x-real-ip", "forwarded", "via"];
+    ip.is_loopback()
+        && !proxy_here(server)
+        && !proxied.iter().any(|name| headers.contains_key(*name))
+}
+
+/// Refuses whoever is somewhere the server must not be managed from, before anybody looks at a
+/// password or token.
+fn check_place(server: &Server, ip: IpAddr, headers: &HeaderMap) -> Result<(), Refusal> {
+    let places = &server.admin_from;
+    // Whoever seems to be a proxy can be anybody, as it did not say who it is for. That may also be
+    // one on this machine nobody told us about, even if this machine is on the list.
+    let known = !ip.is_loopback() && !server.trusted_proxies.contains(&ip);
+    let listed = || known && places.iter().any(|place| place.contains(ip));
+    if places.is_empty() || from_here(server, ip, headers) || listed() {
+        return Ok(());
+    }
+    let message = format!(
+        "this server can only be managed from certain addresses, and yours, {ip}, is none of them"
+    );
+    Err(Refusal { code: ErrorCode::PermissionDenied, message: message.into() })
+}
+
+async fn api_for_managers(
+    State(server): State<Arc<Server>>,
+    ClientIp(ip): ClientIp,
+    request: Request,
+    next: Next,
+) -> Result<Response, Refusal> {
+    check_place(&server, ip, request.headers())?;
+    Ok(next.run(request).await)
+}
+
+async fn pages_for_managers(
+    State(server): State<Arc<Server>>,
+    ClientIp(ip): ClientIp,
+    request: Request,
+    next: Next,
+) -> Response {
+    match check_place(&server, ip, request.headers()) {
+        Ok(()) => next.run(request).await,
+        Err(refusal) => (StatusCode::FORBIDDEN, format!("{refusal}\n")).into_response(),
+    }
+}
+
 /// With a token configured, only for whoever sends it; otherwise only from this machine.
 async fn metrics(
     State(server): State<Arc<Server>>,
@@ -225,14 +285,7 @@ async fn metrics(
             .and_then(|h| h.to_str().ok())
             .and_then(|h| h.strip_prefix("Bearer "))
             .is_some_and(|given| bool::from(given.as_bytes().ct_eq(token.as_bytes()))),
-        // Not every proxy adds one of these headers. Without any we only know that there is no
-        // proxy if the settings say so.
-        None => {
-            let proxied = ["x-forwarded-for", "x-real-ip", "forwarded", "via"];
-            ip.is_loopback()
-                && !proxy_here(&server)
-                && !proxied.iter().any(|name| headers.contains_key(*name))
-        }
+        None => from_here(&server, ip, &headers),
     };
     if !allowed {
         return (StatusCode::UNAUTHORIZED, "set --metrics-token and send it as a bearer token\n")

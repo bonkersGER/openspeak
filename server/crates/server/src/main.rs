@@ -7,6 +7,7 @@ use anyhow::{Context, ensure};
 use clap::{Parser, Subcommand};
 use openspeak_server::access::Access;
 use openspeak_server::backups::{self, Daily};
+use openspeak_server::network::Network;
 use openspeak_server::store::{self, Actor, Change, Store};
 use openspeak_server::tls::{Acceptor, Identity, Tls, close_silent};
 use openspeak_server::{Config, FileRelay, app, detect_ip, new_bot_key, password};
@@ -129,6 +130,12 @@ struct Args {
     /// seems to come from the proxy, and all share the limits for logins and new profiles
     #[arg(long, env = "OPENSPEAK_TRUSTED_PROXY", value_delimiter = ',', value_parser = parse_proxy)]
     trusted_proxy: Vec<Option<IpAddr>>,
+    /// Where the server may be managed from, besides this machine itself: IP addresses such as
+    /// 10.0.0.5 or networks such as 10.0.0.0/24, with commas between. Elsewhere, the web interface
+    /// and the HTTP API refuse everybody, also with the right password; joining, also in the
+    /// browser, is not affected. 127.0.0.1 leaves only this machine. Without this, everywhere
+    #[arg(long, env = "OPENSPEAK_ADMIN_FROM", value_delimiter = ',', value_parser = parse_network)]
+    admin_from: Vec<Option<Network>>,
     /// Where a backup is kept every day, which holds all secrets of the server
     /// [default: the folder "backups" next to the SQLite file]
     #[arg(long, env = "OPENSPEAK_BACKUP_FOLDER")]
@@ -209,6 +216,12 @@ fn parse_proxy(text: &str) -> Result<Option<IpAddr>, String> {
     }
     let ip: IpAddr = text.parse().map_err(|_| format!("{text} is no IP address"))?;
     Ok(Some(ip.to_canonical()))
+}
+
+/// Empty means none here, too.
+fn parse_network(text: &str) -> Result<Option<Network>, String> {
+    let text = text.trim();
+    if text.is_empty() { Ok(None) } else { text.parse().map(Some) }
 }
 
 fn parse_ports(text: &str) -> Result<Ports, String> {
@@ -437,6 +450,11 @@ async fn main() -> anyhow::Result<()> {
         !args.refuse_old_logins || !behind_proxy || !args.public_hosts.is_empty(),
         "--refuse-old-logins behind a proxy needs --public-host, the name people connect to"
     );
+    let admin_from: Vec<Network> = args.admin_from.iter().copied().flatten().collect();
+    ensure!(
+        admin_from.is_empty() || !args.no_tls || !trusted_proxies.is_empty(),
+        "--admin-from behind a proxy needs --trusted-proxy, or everybody has the address of the proxy"
+    );
     let afk_channel = Some(args.afk_channel.clone()).filter(|name| !name.is_empty());
     // These are for the database of a server. A new one would only hide that it is elsewhere, unless
     // somebody names the place, to add accounts before the first start.
@@ -529,6 +547,7 @@ async fn main() -> anyhow::Result<()> {
         max_screen_kbps: args.max_screen_kbps,
         store,
         trusted_proxies: trusted_proxies.clone(),
+        admin_from,
         files,
         metrics_token,
         icon_search: !args.no_icon_search,

@@ -32,6 +32,13 @@
 # in place of "ports" and its lines below. Prometheus then no longer finds the server under the name
 # "server", so change that in deploy/prometheus/prometheus.yml as well.
 #
+# To manage the server only from certain computers, name their addresses or networks:
+#
+#   OPENSPEAK_ADMIN_FROM=10.0.0.5,10.0.1.0/24
+#
+# This machine itself comes from the address of Docker's network then, unless "network_mode: host" is
+# set. The page that refuses you says which one it is.
+#
 # The server encrypts with a certificate of its own. To use one of an authority, put cert.pem
 # and key.pem, readable for user 65532, into ./tls and remove the # from the lines below.
 #
@@ -62,6 +69,7 @@ services:
       # OPENSPEAK_PASSWORD_FILE: /run/password
       OPENSPEAK_NAME: ${OPENSPEAK_NAME:-OpenSpeak}
       OPENSPEAK_METRICS_TOKEN: ${OPENSPEAK_METRICS_TOKEN:-}
+      OPENSPEAK_ADMIN_FROM: ${OPENSPEAK_ADMIN_FROM:-}
       # The server encrypts with a certificate it makes for itself. One of an authority instead:
       # OPENSPEAK_TLS_CERT: /tls/cert.pem
       # OPENSPEAK_TLS_KEY: /tls/key.pem

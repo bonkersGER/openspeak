@@ -70,6 +70,8 @@ async fn the_password_can_come_from_a_file() {
         (vec!["--password-file", &missing], "cannot read"),
         (vec!["--password-file", &good, "--password", "other"], "not both"),
         (vec!["--metrics-token-file", &empty], "one line"),
+        (vec!["--admin-from", "10.0.0.5,10.0.0.0/33"], "expected 0 to 32"),
+        (vec!["--admin-from", "10.0.0.5", "--no-tls"], "needs --trusted-proxy"),
     ] {
         let ended = server(listen, &options).output().unwrap();
         let said = String::from_utf8_lossy(&ended.stderr);

@@ -57,6 +57,7 @@ pub async fn start_server_config(
         max_screen_kbps: 1000,
         store,
         trusted_proxies: vec![],
+        admin_from: vec![],
         files: Some(FileRelay {
             advertised: files.local_addr().unwrap(),
             socket: files,
@@ -91,6 +92,24 @@ pub async fn start_server_config(
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     addr
+}
+
+/// Nobody but the user the server runs as can read the file, besides administrators.
+pub fn assert_private(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{}: {mode:o}", path.display());
+    }
+    // An (I) marks what comes from the folder, whatever that lets others do.
+    #[cfg(windows)]
+    {
+        let shown = std::process::Command::new("icacls").arg(path).output().unwrap();
+        let rights = String::from_utf8_lossy(&shown.stdout);
+        assert!(shown.status.success() && !rights.contains("(I)"), "{rights}");
+        assert!((2..=3).contains(&rights.matches(":(F)").count()), "{rights}");
+    }
 }
 
 pub struct Signaling {

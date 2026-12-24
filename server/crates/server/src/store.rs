@@ -26,6 +26,7 @@ use crate::access::{
     Rule, StoredChannel, Subject, Visitor, ip_key,
 };
 use crate::icon;
+use crate::private;
 use crate::refusal::{DENIED, NOT_FOUND, Refusal, refuse};
 use crate::text::{console_name, name_key, plain_spaces, valid_name};
 
@@ -42,6 +43,8 @@ const SQLITE_POLL: Duration = Duration::from_millis(500);
 const WRITE: &str = "BEGIN IMMEDIATE";
 /// How many channels can be inside each other.
 const MAX_DEPTH: usize = 5;
+/// How the files with the state before a restore begin.
+const BEFORE_RESTORE: &str = "openspeak-before-restore-";
 
 /// Where the server keeps what it knows if nothing else is said.
 pub const DEFAULT_URL: &str = "sqlite://openspeak.db";
@@ -486,16 +489,6 @@ impl Changes {
     }
 }
 
-/// Writes a file only the user the server runs as can read: it holds password hashes and
-/// the key of the certificate. On Windows, files have the rights of their folder.
-pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(path)?, bytes)
-}
-
 /// Writes `name`.json into `folder`, private like the others and never over one that is there, as
 /// two may come in the same second. Returns the name it got.
 fn write_new(folder: &std::path::Path, name: &str, bytes: &[u8]) -> std::io::Result<String> {
@@ -507,9 +500,7 @@ fn write_new(folder: &std::path::Path, name: &str, bytes: &[u8]) -> std::io::Res
         };
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        match options.open(folder.join(&name)) {
+        match private::create(&mut options, &folder.join(&name)) {
             Ok(mut file) => {
                 return std::io::Write::write_all(&mut file, bytes)
                     .inspect_err(|_| drop(std::fs::remove_file(folder.join(&name))))
@@ -537,38 +528,17 @@ fn file_of(options: SqliteConnectOptions) -> SqliteConnectOptions {
 }
 
 /// Makes the SQLite file readable only by the user the server runs as, created empty if it is
-/// missing, before SQLite creates it, or its journal files, with the usual rights.
+/// missing, before SQLite creates it with the usual rights.
 fn make_private(database: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if database.as_os_str() == ":memory:" {
-            return;
-        }
-        if !database.exists() {
-            if let Err(e) = write_private(database, &[]) {
-                tracing::warn!("cannot create {}: {e}", database.display());
-            }
-            return;
-        }
-        let mut names = vec![database.to_path_buf()];
-        for end in ["-wal", "-shm"] {
-            let mut name = database.as_os_str().to_owned();
-            name.push(end);
-            names.push(name.into());
-        }
-        for name in names.iter().filter(|n| n.exists()) {
-            let Ok(metadata) = std::fs::metadata(name) else { continue };
-            if metadata.permissions().mode() & 0o077 != 0 {
-                let private = std::fs::Permissions::from_mode(0o600);
-                if let Err(e) = std::fs::set_permissions(name, private) {
-                    tracing::warn!("cannot make {} private: {e}", name.display());
-                }
-            }
-        }
+    // Not a file at all.
+    if database.to_str().is_some_and(|name| name == ":memory:" || name.starts_with("file:")) {
+        return;
     }
-    #[cfg(not(unix))]
-    let _ = database;
+    if database.exists() {
+        private::protect(database);
+    } else if let Err(e) = private::write(database, &[]) {
+        tracing::warn!("cannot create {}: {e}", database.display());
+    }
 }
 
 impl Store {
@@ -590,12 +560,21 @@ impl Store {
             .busy_timeout(Duration::from_secs(10))
             .foreign_keys(true);
         make_private(options.get_filename());
+        // Its journal files, which hold the same.
+        let journals = options.get_filename().file_name().map(|name| {
+            let mut name = name.to_string_lossy().into_owned();
+            name.push('-');
+            name
+        });
         let folder = options
             .get_filename()
             .parent()
             .map(std::path::Path::to_path_buf)
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        if let Some(journals) = &journals {
+            private::protect_all(&folder, journals);
+        }
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .connect_with(options)
@@ -609,6 +588,16 @@ impl Store {
         lite::first_channels(&mut tx, first_channels, afk_channel).await?;
         let server_id = std::sync::Arc::new(RwLock::new(lite::server_id(&mut tx).await?));
         tx.commit().await?;
+        // On Windows, SQLite creates them with the rights of the folder, and in a new database only
+        // with what was written just now. They stay as long as somebody is connected, such as
+        // [`Changes`] while the server runs.
+        if cfg!(windows) {
+            if let Some(journals) = &journals {
+                private::protect_all(&folder, journals);
+            }
+            // From versions that left them the rights of the folder.
+            private::protect_all(&folder, BEFORE_RESTORE);
+        }
         Ok(Self { db: Db::Sqlite(pool), server_id, folder })
     }
 
@@ -780,7 +769,7 @@ impl Store {
         }
         let before = self.backup().await?;
         let text = serde_json::to_vec_pretty(&before).unwrap_or_default();
-        let name = format!("openspeak-before-restore-{}", before.created_at);
+        let name = format!("{BEFORE_RESTORE}{}", before.created_at);
         let name = write_new(&self.folder, &name, &text).map_err(|e| {
             let folder = self.folder.display();
             tracing::error!("cannot keep the state before the restore in {folder}: {e}");

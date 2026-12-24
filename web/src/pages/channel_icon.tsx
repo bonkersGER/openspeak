@@ -21,7 +21,7 @@ const COLOR = "#2a93a0";
 const loadFound = async (found: Found | FoundSymbol) =>
   "svg" in found
     ? new Blob([found.svg], { type: "image/svg+xml" })
-    : (await download(`/icon-search/picture?url=${encodeURIComponent(found.url)}`)).blob;
+    : (await download("GET", `/icon-search/picture?url=${encodeURIComponent(found.url)}`)).blob;
 
 export function IconDialog(props: { of: Named; path: string; onClose: () => void; onSaved: () => void }) {
   const { of, path } = props;

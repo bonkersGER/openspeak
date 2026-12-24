@@ -738,13 +738,22 @@ test("the server page shows who is where, and moderates them", async ({ page }) 
 test("a backup brings everything back as it was", async ({ page }) => {
   await login(page, "Chef");
   await open(page, "Server");
+  // Being logged in is not enough for everything the server knows.
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Download backup…" }).click();
+  await expect(dialog.getByLabel("Code from the app")).toHaveCount(0);
+  await dialog.getByLabel("Current password").fill("wrong horse");
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Wrong account name or password");
+  await dialog.getByLabel("Current password").fill(password);
+  await picture(page, "11-backup");
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download backup" }).click();
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
   const file = await (await download).path();
   expect((await download).suggestedFilename()).toMatch(/^openspeak-backup-.*\.json$/);
+  await expect(dialog).toHaveCount(0);
 
   // A change after the backup, which the restore takes back.
-  const dialog = page.getByRole("dialog");
   await page.getByRole("button", { name: "New channel" }).click();
   await dialog.getByLabel("Name").fill("Later");
   await dialog.getByRole("button", { name: "Create" }).click();
@@ -753,6 +762,7 @@ test("a backup brings everything back as it was", async ({ page }) => {
 
   await page.getByRole("button", { name: "Restore…" }).click();
   await dialog.getByLabel("Backup file").setInputFiles(file);
+  await dialog.getByLabel("Current password").fill(password);
   await picture(page, "11-restore");
   await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByText("The backup has been restored. Log in again.")).toBeVisible();
@@ -767,6 +777,7 @@ test("a backup brings everything back as it was", async ({ page }) => {
   await page.getByRole("button", { name: "Restore…" }).click();
   await dialog.getByLabel("Backup file").setInputFiles({ name: "x.json", mimeType: "application/json",
     buffer: Buffer.from("not json") });
+  await dialog.getByLabel("Current password").fill(password);
   await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(dialog.getByText("This file is no backup of OpenSpeak.")).toBeVisible();
 });
@@ -850,6 +861,16 @@ test("a second administrator logs in with an authenticator app", async ({ page }
   await heading(page, "Test <b>server</b>");
   await open(page, "My account");
   await expect(page.getByText("On: logging in here needs a code")).toBeVisible();
+
+  // So does a backup, and not the same one again.
+  await open(page, "Server");
+  await page.getByRole("button", { name: "Download backup…" }).click();
+  await dialog.getByLabel("Current password").fill(password);
+  await dialog.getByLabel("Code from the app").fill(appCode(key, 1));
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/^openspeak-backup-.*\.json$/);
+  await expect(dialog).toHaveCount(0);
   await page.getByRole("button", { name: "Log out" }).click();
 
   // Lost the phone: another administrator turns it off.

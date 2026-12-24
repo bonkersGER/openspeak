@@ -219,6 +219,16 @@ history. It can be changed in the web interface, too; from then on only that one
   `--public-host voice.example.org`: the server then refuses logins that another server passes on.
   Clients only connect without encryption on the same computer, and clients older
   than 0.1.6 are told to update.
+- **Manage the server from its own machine** where strangers share the network, such as at a LAN party: at
+  `https://127.0.0.1:9870/admin/`, or from another computer through `ssh -L 9870:127.0.0.1:9870 <server>`.
+  Elsewhere, whoever clicks the browser's warning away cannot tell whether somebody in between answers, who
+  would then get the password. `--admin-from 127.0.0.1` refuses the web interface and the
+  [API](docs/api.md) to all other computers, also with the right password.
+  `--admin-from 10.0.0.5,10.0.1.0/24` lets these addresses in as well. That keeps out guests who found out a
+  password, but not somebody in between, who can take on such an address. Joining, also in the browser, and
+  bots work from everywhere as before, and accounts can still log in to OpenSpeak itself and moderate there.
+  In a Docker container without `--network host`, the machine itself has an address of Docker's network. The
+  page that refuses you names it, so that you can add it, unless Docker hides everybody behind it.
 - A shared screen uses up to 12 Mbit/s, enough for 1440p at 60 frames per second, and the
   server sends that to every watcher. The "Server" page of the web interface changes the limit
   while people are connected; `--max-screen-kbps` sets it at the first start, or without a
@@ -294,7 +304,9 @@ permissions work.
 
 The "Server" page downloads a backup: one JSON file with accounts, groups, permissions,
 channels, bans, bots and the audit log, but not who is connected. It holds the password hashes,
-the keys of authenticator apps and the key of the certificate, so keep it where only you can read it. Restoring a file replaces all of that in one step:
+the keys of authenticator apps and the key of the certificate, so keep it where only you can read it.
+Downloading and restoring ask for your password again, and for a code if you use an authenticator app.
+Restoring a file replaces all of that in one step:
 
 - The state before is saved first, as `openspeak-before-restore-<time>.json` next to the
   SQLite file.
@@ -306,6 +318,10 @@ The server also makes one by itself every day, as `openspeak-auto-<date>.json` i
 when the disk breaks: copy them elsewhere now and then, or put them on another one with
 `--backup-folder <folder>`. `--backup-keep <number>` keeps more or fewer, 0 turns them off.
 `openspeak-server backup <file>` writes one at any time, also while the server runs.
+
+Only the user the server runs as can read these files and the database, on Windows also administrators and
+the system. If a server on Windows is to run as another user from now on, stop it and give that user rights to
+the files that are there: `icacls openspeak* /grant <user>:F`, and the same for `backups\*`.
 
 ### A new key for the certificate
 

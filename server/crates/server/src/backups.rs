@@ -6,7 +6,8 @@ use std::time::Duration;
 use anyhow::Context;
 use time::OffsetDateTime;
 
-use crate::store::{Backup, Store, write_private};
+use crate::private;
+use crate::store::{Backup, Store};
 
 /// How often it is looked whether today's backup is there.
 const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -22,6 +23,10 @@ pub struct Daily {
 impl Daily {
     /// Makes a backup now if today has none, and then every day until the program ends.
     pub async fn run(self, store: Store) {
+        // Those of versions that left them the rights of the folder.
+        if cfg!(windows) {
+            private::protect_all(&self.folder, PREFIX);
+        }
         let mut every = tokio::time::interval(CHECK_INTERVAL);
         loop {
             every.tick().await;
@@ -96,7 +101,7 @@ pub fn write(path: &Path, backup: &Backup) -> anyhow::Result<()> {
     let mut unfinished = path.as_os_str().to_owned();
     unfinished.push(".tmp");
     let unfinished = PathBuf::from(unfinished);
-    write_private(&unfinished, &text)
+    private::write(&unfinished, &text)
         .and_then(|()| std::fs::rename(&unfinished, path))
         .inspect_err(|_| drop(std::fs::remove_file(&unfinished)))
         .with_context(|| format!("cannot write {}", path.display()))
