@@ -82,7 +82,7 @@ The order puts technical risk first. Each step should leave something usable.
      also in full screen.
    - Picture in picture: while somebody shares a screen, their webcam on top of it. Whoever
      watches chooses one of two sizes and one of the four corners for it.
-10. **Linux client** (built, to be tried with real devices): an AppImage that updates itself, global keys for
+10. **Linux client** (done, 0.1.43, to be tried with real devices): an AppImage that updates itself, global keys for
     push-to-talk and whispering, away detection on the whole desktop, passwords in the keyring, sharing screens
     with their sound, H.264 on the graphics card. See [linux-plan.md](linux-plan.md) and the checklist in
     [testing-linux.md](testing-linux.md).
