@@ -14,7 +14,7 @@ namespace openspeak::app {
 
 /// Records the sound that goes with a shared screen and hands it to ScreenSound: of a window,
 /// the sound of its program; of a whole screen, everything played except OpenSpeak itself.
-/// Only on Windows 10 2004 and later; elsewhere it fails at once.
+/// Takes Windows 10 2004 or later, or on Linux PulseAudio or PipeWire.
 class SoundCapture : public QObject {
     Q_OBJECT
 

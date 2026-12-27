@@ -2203,17 +2203,19 @@ private Q_SLOTS:
     }
 
     void closedWindowsGiveNoSound() {
-#ifdef Q_OS_WIN
         // Recording the own program would send the voices of the others back to them.
         ScreenSound sound;
         SoundCapture capture{sound};
         QSignalSpy failed{&capture, &SoundCapture::failed};
         ScreenCapture::Source source;
+#ifdef Q_OS_WIN
         source.window = reinterpret_cast<HWND>(std::intptr_t{0x7ffffff0});
+#else
+        source.window = std::uint32_t{0x7ffffff0};
+#endif
         capture.start(source);
         QVERIFY(!capture.running());
         QTRY_COMPARE(failed.size(), 1);
-#endif
     }
 
     void releaseNotesArePlain() {

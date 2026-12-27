@@ -47,6 +47,8 @@ struct Window {
 QList<Window> windows();
 /// The window the user works in, or what `window` belongs to, see ScreenCapture::inFront().
 std::optional<Window> inFront(std::optional<std::uint32_t> window = {});
+/// The process that the window belongs to, if it says so.
+std::optional<int> programOf(std::uint32_t window);
 
 std::unique_ptr<ScreenGrabber> grabWindow(std::uint32_t window);
 /// `place` tells where the screen is, in pixels of the X server. It is asked for every picture, as

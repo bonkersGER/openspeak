@@ -28,6 +28,7 @@ add_library(openspeak_core STATIC
     core/screen_engine.cpp
     core/screen_sound.cpp
     core/session.cpp
+    core/sound_mixer.cpp
     core/time_stretch.cpp
     core/video_codec.cpp
     core/video_frame.cpp
@@ -89,6 +90,7 @@ add_executable(openspeak-tests
     tests/rtp_test.cpp
     tests/server_state_test.cpp
     tests/session_test.cpp
+    tests/sound_mixer_test.cpp
     tests/time_stretch_test.cpp
     tests/video_test.cpp
     tests/voice_processor_test.cpp)

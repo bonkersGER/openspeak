@@ -24,7 +24,7 @@ Läufen kam das nicht vor. Ob er noch baut, zeigt Schritt 0.
 | Abwesend | nur Eingaben im eigenen Fenster ([away.cpp](../client/app/away.cpp)) | ganzer Desktop |
 | Gemerkte Passwörter | gibt es nicht; das Geheimnis des Profils liegt im Klartext in der Einstellungsdatei ([secrets.cpp](../client/app/secrets.cpp)) | Schlüsselbund |
 | Bildschirm teilen | über Qt Multimedia, nie ausprobiert | Prüfung, Auswahl unter Wayland |
-| Ton des Bildschirms | nichts ([sound_capture_other.cpp](../client/app/sound_capture_other.cpp)) | Aufnahme ohne die eigenen Stimmen |
+| Ton des Bildschirms | nichts | Aufnahme ohne die eigenen Stimmen |
 | H.264 | nichts ([h264_codec_other.cpp](../client/core/h264_codec_other.cpp)) | Dekoder und Encoder |
 | Paket, Updates, `openspeak://` | nichts | alles |
 | Absturzberichte | nichts | bewusst zurückgestellt, siehe 5. |
@@ -91,7 +91,9 @@ Danach Kodieren auf der Grafikkarte mit VA-API (AMD, Intel) und NVENC (NVIDIA), 
 
 ### Schritt 7: Ton des Bildschirms
 Über die Schnittstelle von PulseAudio, die auch PipeWire anbietet: Jedes Programm, das etwas abspielt, wird
-einzeln mitgehört und gemischt, nur OpenSpeak selbst nicht. Bei einem Fenster nur dessen Programm.
+einzeln mitgehört und gemischt, nur OpenSpeak selbst nicht. Bei einem Fenster nur dessen Programm. Welches das ist,
+sagt nur X11: Bei einem Fenster unter Wayland gibt es keinen Ton, denn alles mitzuschicken wäre eine böse
+Überraschung. Der Client erklärt das und verweist auf den ganzen Bildschirm.
 
 ### Schritt 8: Updates
 Der Client sucht wie unter Windows nach neuen Versionen, prüft die Prüfsumme und ersetzt die AppImage-Datei beim
@@ -124,7 +126,7 @@ AppImage im Release samt Herkunftsnachweis.
 - [x] Schritt 3: Abwesend
 - [x] Schritt 4: Passwörter und Profil
 - [x] Schritt 5: H.264 ansehen
-- [ ] Schritt 6: Bildschirm teilen
-- [ ] Schritt 7: Ton des Bildschirms
+- [x] Schritt 6: Bildschirm teilen (VA-API und NVENC ungeprüft, siehe Risiken)
+- [x] Schritt 7: Ton des Bildschirms
 - [ ] Schritt 8: Updates
 - [ ] Schritt 9: Feinschliff und Veröffentlichung

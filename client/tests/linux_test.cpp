@@ -7,9 +7,11 @@
 #include <QDBusContext>
 #include <QDBusMetaType>
 #include <QDBusUnixFileDescriptor>
+#include <QDir>
 #include <QLabel>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QtTest>
 
 #include <atomic>
@@ -22,6 +24,8 @@
 
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
+#include <pulse/simple.h>
+#include <signal.h>
 #include <spa/buffer/meta.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>
@@ -41,6 +45,7 @@
 #include "app/secrets.hpp"
 #include "app/secrets_linux.hpp"
 #include "app/settings_dialog.hpp"
+#include "app/sound_capture_linux.hpp"
 #include "ext-idle-notify-v1-server-protocol.h"
 
 // After the headers of Qt, whose names its macros would break.
@@ -638,6 +643,174 @@ public Q_SLOTS:
     }
 };
 
+/// PulseAudio, or PipeWire in its place, with a device that nobody hears and a microphone.
+class SoundServer {
+public:
+    explicit SoundServer(bool pipeWire)
+        : home_{"HOME", folder_.path().toLocal8Bit()}, config_{"XDG_CONFIG_HOME", folder_.path().toLocal8Bit()},
+          state_{"XDG_STATE_HOME", folder_.path().toLocal8Bit()}, runtime_{"XDG_RUNTIME_DIR", folder_.path().toLocal8Bit()},
+          address_{"PULSE_SERVER", "unix:" + folder_.filePath(QStringLiteral("pulse/native")).toLocal8Bit()} {
+        QDir{folder_.path()}.mkdir(QStringLiteral("pulse"));
+        if (pipeWire) {
+            start(QStringLiteral("pipewire"), {});
+            // The others give up when they cannot reach that one.
+            [[maybe_unused]] const bool there =
+                QTest::qWaitFor([this] { return QFile::exists(folder_.filePath(QStringLiteral("pipewire-0"))); });
+            // Bluetooth takes a whole system with systemd, and without that it ends.
+            QFile usual{QStringLiteral("/usr/share/wireplumber/wireplumber.conf")}, ours{folder_.filePath(QStringLiteral("ours.conf"))};
+            if (usual.open(QFile::ReadOnly) && ours.open(QFile::WriteOnly))
+                for (const auto& line : usual.readAll().split('\n'))
+                    if (!line.contains("bluetooth.lua"))
+                        ours.write(line + '\n');
+            ours.close();
+            start(QStringLiteral("wireplumber"), {QStringLiteral("-c"), ours.fileName()});
+            start(QStringLiteral("pipewire-pulse"), {});
+        } else {
+            start(QStringLiteral("pulseaudio"),
+                  {QStringLiteral("-n"), QStringLiteral("--daemonize=no"), QStringLiteral("--exit-idle-time=-1"),
+                   QStringLiteral("--use-pid-file=no"), QStringLiteral("--log-level=error"), QStringLiteral("-L"),
+                   QStringLiteral("module-native-protocol-unix auth-anonymous=1 socket=") +
+                       folder_.filePath(QStringLiteral("pulse/native")),
+                   QStringLiteral("-L"), QStringLiteral("module-stream-restore")});
+        }
+    }
+    ~SoundServer() { stop(); }
+
+    bool installed() const {
+        return std::ranges::all_of(parts_, [](const auto& p) { return p->waitForStarted(); });
+    }
+    /// Whether it plays sound now.
+    bool ready() {
+        if (devices_)
+            return true;
+        if (ask({QStringLiteral("info")}).isEmpty())
+            return false;
+        devices_ = !ask({QStringLiteral("load-module"), QStringLiteral("module-null-sink"), QStringLiteral("sink_name=device"),
+                         QStringLiteral("rate=48000"), QStringLiteral("channels=2")})
+                        .isEmpty();
+        if (parts_.size() > 1)
+            ask({QStringLiteral("load-module"), QStringLiteral("module-null-sink"),
+                 QStringLiteral("media.class=Audio/Source/Virtual"), QStringLiteral("sink_name=microphone")});
+        else
+            ask({QStringLiteral("load-module"), QStringLiteral("module-null-source"),
+                 QStringLiteral("source_name=microphone")});
+        ask({QStringLiteral("set-default-sink"), QStringLiteral("device")});
+        ask({QStringLiteral("set-default-source"), QStringLiteral("microphone")});
+        return devices_;
+    }
+    static int recordings() {
+        const auto list = ask({QStringLiteral("list"), QStringLiteral("short"), QStringLiteral("source-outputs")});
+        return static_cast<int>(list.count('\n'));
+    }
+    /// Whatever plays goes on to another device.
+    static void moveAll() {
+        ask({QStringLiteral("load-module"), QStringLiteral("module-null-sink"), QStringLiteral("sink_name=other"),
+             QStringLiteral("rate=48000"), QStringLiteral("channels=2")});
+        const auto list = ask({QStringLiteral("list"), QStringLiteral("short"), QStringLiteral("sink-inputs")});
+        for (const auto& line : list.split('\n'))
+            if (!line.isEmpty())
+                ask({QStringLiteral("move-sink-input"), QString::fromLatin1(line.split('\t').front()), QStringLiteral("other")});
+    }
+    void stop() {
+        for (const auto& part : parts_) {
+            part->kill();
+            part->waitForFinished();
+        }
+    }
+
+private:
+    void start(const QString& program, const QStringList& arguments) {
+        parts_.push_back(std::make_unique<QProcess>());
+        parts_.back()->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        parts_.back()->start(program, arguments);
+    }
+    static QByteArray ask(const QStringList& what) {
+        QProcess control;
+        control.start(QStringLiteral("pactl"), what);
+        return control.waitForFinished(5000) && control.exitCode() == 0 ? control.readAllStandardOutput() : QByteArray{};
+    }
+
+    QTemporaryDir folder_;
+    Variable home_, config_, state_, runtime_, address_;
+    std::vector<std::unique_ptr<QProcess>> parts_;
+    bool devices_ = false;
+};
+
+/// A program whose sound is one and the same value all the time, and which plays it from another process, as
+/// browsers do.
+class Player {
+public:
+    explicit Player(float level) {
+        if (!sound_.open())
+            return;
+        const std::vector<float> second(96000, level);
+        for (int i = 0; i < 30; ++i)
+            sound_.write(reinterpret_cast<const char*>(second.data()), static_cast<qint64>(second.size() * sizeof(float)));
+        sound_.close();
+        shell_.start(QStringLiteral("sh"),
+                     {QStringLiteral("-c"),
+                      QStringLiteral("pacat --playback --raw --format=float32le --rate=48000 --channels=2 --latency-msec=30 "
+                                     "< \"$0\" & echo $!; wait"),
+                      sound_.fileName()});
+        shell_.waitForReadyRead();
+        player_ = shell_.readLine().trimmed().toInt();
+    }
+    ~Player() {
+        stop();
+        shell_.waitForFinished();
+    }
+    void stop() {
+        if (player_ > 1)
+            ::kill(std::exchange(player_, 0), SIGKILL);
+    }
+    pid_t program() const { return static_cast<pid_t>(shell_.processId()); }
+
+private:
+    QTemporaryFile sound_;
+    QProcess shell_;
+    pid_t player_ = 0;
+};
+
+/// What OpenSpeak itself plays.
+class OwnSound {
+public:
+    explicit OwnSound(float level)
+        : thread_{[level](const std::stop_token& stop) {
+              constexpr pa_sample_spec format{PA_SAMPLE_FLOAT32NE, 48000, 2};
+              auto* out = pa_simple_new(nullptr, "OpenSpeak", PA_STREAM_PLAYBACK, nullptr, "voices", &format, nullptr,
+                                        nullptr, nullptr);
+              const std::vector<float> piece(960, level);
+              while (out && !stop.stop_requested())
+                  pa_simple_write(out, piece.data(), piece.size() * sizeof(float), nullptr);
+              if (out)
+                  pa_simple_free(out);
+          }} {}
+
+private:
+    std::jthread thread_;
+};
+
+/// What arrives of all that.
+class Listener {
+public:
+    explicit Listener(std::optional<pid_t> program = {})
+        : sounds_{program,
+                  [this](std::span<const float> samples) {
+                      last_ = samples.back();
+                      samples_ += static_cast<int>(samples.size());
+                  },
+                  [this](bool begun) { ended_ = begun ? 1 : 0; }} {}
+
+    bool hears(float level) const { return std::abs(last_ - level) < 0.01f; }
+    int samples() const { return samples_; }
+    int ended() const { return ended_; }  ///< -1 until then.
+
+private:
+    std::atomic<float> last_{0};
+    std::atomic<int> samples_{0}, ended_{-1};
+    ProgramSounds sounds_;
+};
+
 /// Windows on the X server that the tests run with, made without Qt as that has no screen here.
 class Desktop {
 public:
@@ -809,6 +982,9 @@ private Q_SLOTS:
         const auto panel = desktop.open("Panel", {0, 0, 100, 10}, 0);
         desktop.open("", {0, 0, 10, 10}, 0);
         const auto quiet = desktop.open("Quiet", {0, 0, 10, 10}, 0);
+        desktop.set(main, "_NET_WM_PID", XA_CARDINAL, {4711});
+        QCOMPARE(x11::programOf(static_cast<std::uint32_t>(main)), std::optional{4711});
+        QCOMPARE(x11::programOf(static_cast<std::uint32_t>(dialog)), std::nullopt);
         desktop.set(dialog, "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DIALOG");
         desktop.set(dialog, "WM_TRANSIENT_FOR", XA_WINDOW, {static_cast<long>(main)});
         desktop.set(panel, "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK");
@@ -829,6 +1005,54 @@ private Q_SLOTS:
         for (const auto* name : {"_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"})
             XDeleteProperty(desktop.display, desktop.root(), desktop.atom(name));
         XSync(desktop.display, False);
+    }
+
+    void programsAreHeard_data() {
+        QTest::addColumn<bool>("pipeWire");
+        QTest::newRow("PulseAudio") << false;
+        QTest::newRow("PipeWire") << true;
+    }
+    void programsAreHeard() {
+        QFETCH(const bool, pipeWire);
+        SoundServer server{pipeWire};
+        if (!server.installed()) {
+            QVERIFY2(!qEnvironmentVariableIsSet("CI"), "nobody would notice that this is never tested");
+            QSKIP("no such server");
+        }
+        QTRY_VERIFY(server.ready());
+        const OwnSound own{0.5f};
+        auto music = std::make_unique<Player>(0.25f);
+        {
+            Player game{0.125f};
+            const Listener all, one{game.program()};
+            QTRY_VERIFY(all.hears(0.375f));
+            QTRY_VERIFY(one.hears(0.125f));
+            QTRY_COMPARE(SoundServer::recordings(), 3);
+            const int soFar = one.samples();
+            SoundServer::moveAll();
+            QTRY_VERIFY(one.samples() > soFar + 48000);
+            QTRY_VERIFY(all.hears(0.375f) && one.hears(0.125f));
+            QTRY_COMPARE(SoundServer::recordings(), 3);
+            // Neither one that ends nor one that begins disturbs the others.
+            game.stop();
+            QTRY_VERIFY(all.hears(0.25f));
+            QTRY_COMPARE(SoundServer::recordings(), 1);
+            const int before = one.samples();
+            Player next{-0.5f};
+            QTRY_VERIFY(all.hears(-0.25f));
+            next.stop();
+            music.reset();
+            // Now there is nothing, and above all not the microphone.
+            QTRY_COMPARE(SoundServer::recordings(), 0);
+            QTest::qWait(300);
+            QCOMPARE(SoundServer::recordings(), 0);
+            QCOMPARE(one.samples(), before);
+            QCOMPARE(all.ended(), -1);
+            server.stop();
+            QTRY_COMPARE(all.ended(), 1);
+        }
+        const Listener late;
+        QTRY_COMPARE(late.ended(), 0);
     }
 
     void desktopShowsItsScreen_data() {

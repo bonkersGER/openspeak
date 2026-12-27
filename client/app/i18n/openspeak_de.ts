@@ -2478,8 +2478,16 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Diese Windows-Version kann den Ton von Programmen nicht aufnehmen. Dafür braucht es Windows 10 Version 2004 oder neuer.</translation>
     </message>
     <message>
+        <source>Your desktop does not tell which program the window belongs to. The sound comes along when you share a whole screen.</source>
+        <translation>Dein Desktop verrät nicht, zu welchem Programm das Fenster gehört. Mit Ton geht es, wenn du einen ganzen Bildschirm teilst.</translation>
+    </message>
+    <message>
         <source>There is no sound to record for this window.</source>
         <translation>Für dieses Fenster gibt es keinen Ton, der sich aufnehmen lässt.</translation>
+    </message>
+    <message>
+        <source>No sound server answers. It takes PipeWire or PulseAudio.</source>
+        <translation>Kein Tondienst antwortet. Es braucht PipeWire oder PulseAudio.</translation>
     </message>
     <message>
         <source>Recording the sound did not start.</source>
@@ -2488,10 +2496,6 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Recording the sound has ended. Share again to go on with sound.</source>
         <translation>Die Aufnahme des Tons ist abgebrochen. Teile noch einmal, damit der Ton wieder dabei ist.</translation>
-    </message>
-    <message>
-        <source>Sharing sound works only on Windows so far.</source>
-        <translation>Ton teilen geht bisher nur unter Windows.</translation>
     </message>
 </context>
 <context>

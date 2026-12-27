@@ -453,6 +453,17 @@ QList<x11::Window> x11::windows() {
     return result;
 }
 
+std::optional<int> x11::programOf(std::uint32_t window) {
+    try {
+        const auto process = Server{}.numbers(window, "_NET_WM_PID");
+        if (!process.empty() && process.front() > 1)
+            return static_cast<int>(process.front());
+    } catch (const std::runtime_error& e) {
+        log::warning(std::string{"screens: "} + e.what());
+    }
+    return std::nullopt;
+}
+
 std::optional<x11::Window> x11::inFront(std::optional<std::uint32_t> window) {
     try {
         const Server server;
