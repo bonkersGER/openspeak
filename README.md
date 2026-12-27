@@ -401,13 +401,14 @@ a release with the installer; its notes are the version's part of [CHANGELOG.md]
 which the client shows under "What is new?". The installer is not signed yet, so Windows warns about an unknown
 publisher; with a certificate, `OPENSPEAK_SIGN` signs it, see the script.
 
-**Client on Linux** (tested on Ubuntu 24.04; global push-to-talk does not work there yet). The
-first run downloads Qt and builds all other dependencies, too:
+**Client on Linux** (Debian 12 or newer, Ubuntu 24.04 or newer). The first run downloads Qt and builds
+all other dependencies, too:
 
 ```sh
 sudo apt install build-essential cmake nasm ninja-build pkg-config git curl zip unzip python3-venv \
-    libgl-dev libegl-dev libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
-    libpulse0 libdrm2 libxext6 libxrandr2
+    libgl-dev libegl-dev libx11-dev libxi-dev libxkbcommon-dev libxtst-dev \
+    libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 libpulse0 libdrm2 libxext6 libxrandr2 \
+    xvfb xauth
 scripts/build-client.sh
 ```
 

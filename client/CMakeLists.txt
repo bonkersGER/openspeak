@@ -21,7 +21,6 @@ add_library(openspeak_core STATIC
     core/file_transfer.cpp
     core/h264_tuning.cpp
     core/jitter_buffer.cpp
-    core/key_watcher.cpp
     core/log.cpp
     core/profile.cpp
     core/rtp.cpp
@@ -37,14 +36,16 @@ add_library(openspeak_core STATIC
 if(WIN32)
     # H.264 through Media Foundation, which drives the encoders of graphics cards.
     target_sources(openspeak_core PRIVATE core/gpu_frame_windows.cpp core/h264_codec_windows.cpp
-                   core/shared_frame_windows.cpp)
+                   core/key_watcher_windows.cpp core/shared_frame_windows.cpp)
     target_link_libraries(openspeak_core PRIVATE d3d11 d3dcompiler dxgi dxguid mfplat mfuuid ole32)
     # Windows "N" editions come without Media Foundation; OpenSpeak must start there all the same
     # and encode in VP9, so its DLL is loaded only when it is used, and only if it is there.
     target_link_libraries(openspeak_core INTERFACE delayimp)
     target_link_options(openspeak_core INTERFACE "/DELAYLOAD:mfplat.dll")
 else()
-    target_sources(openspeak_core PRIVATE core/h264_codec_other.cpp)
+    find_package(X11 REQUIRED COMPONENTS Xi)
+    target_sources(openspeak_core PRIVATE core/h264_codec_other.cpp core/key_watcher_x11.cpp)
+    target_link_libraries(openspeak_core PRIVATE X11::X11 X11::Xi)
 endif()
 target_include_directories(openspeak_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(openspeak_core SYSTEM PRIVATE ${MINIAUDIO_INCLUDE_DIR})
@@ -78,6 +79,10 @@ add_executable(openspeak-tests
 target_link_libraries(openspeak-tests PRIVATE openspeak_core doctest::doctest Opus::opus)
 if(WIN32)
     target_link_libraries(openspeak-tests PRIVATE d3d11)
+else()
+    find_package(X11 REQUIRED COMPONENTS Xtst)
+    target_sources(openspeak-tests PRIVATE tests/key_watcher_test.cpp)
+    target_link_libraries(openspeak-tests PRIVATE X11::X11 X11::Xtst)
 endif()
 add_test(NAME unit COMMAND openspeak-tests)
 

@@ -27,5 +27,9 @@ python3 "$root/scripts/get-qt.py" linux
 cd "$root/client"
 cmake --preset linux ${OPENSPEAK_TRIPLET:+"-DVCPKG_TARGET_TRIPLET=$OPENSPEAK_TRIPLET"}
 cmake --build --preset linux
-# The tests need neither a screen nor a sound card.
-QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} ctest --preset linux
+# The tests need neither a screen nor a sound card. An X server without a screen lets them press keys.
+screen=()
+if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
+    screen=(xvfb-run --auto-servernum)
+fi
+QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} "${screen[@]}" ctest --preset linux

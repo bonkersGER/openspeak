@@ -51,11 +51,15 @@ bool KeyButton::event(QEvent* event) {
         const auto* key = static_cast<QKeyEvent*>(event);
         if (key->isAutoRepeat())
             return true;
+#ifdef Q_OS_WIN
+        const auto code = key->nativeVirtualKey();
+#else
+        const auto code = key->nativeScanCode();
+#endif
         if (key->key() == Qt::Key_Escape)
             stop();
-        else if (key->nativeVirtualKey() != 0)
-            choose(static_cast<int>(key->nativeVirtualKey()),
-                   QKeySequence{key->key()}.toString(QKeySequence::NativeText));
+        else if (code != 0)
+            choose(static_cast<int>(code), QKeySequence{key->key()}.toString(QKeySequence::NativeText));
         return true;
     }
     case QEvent::KeyRelease:

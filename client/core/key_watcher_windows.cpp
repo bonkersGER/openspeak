@@ -1,8 +1,6 @@
 #include "core/key_watcher.hpp"
 
-#ifdef _WIN32
 #include <windows.h>
-#endif
 
 #include <charconv>
 #include <chrono>
@@ -10,8 +8,6 @@
 #include <utility>
 
 namespace openspeak {
-
-#ifdef _WIN32
 
 struct KeyWatcher::Impl {
     std::jthread thread;
@@ -50,16 +46,6 @@ KeyWatcher::KeyWatcher(int code, std::function<void(bool)> changed)
             changed(false);
     }};
 }
-
-#else
-
-struct KeyWatcher::Impl {};
-
-bool KeyWatcher::supported() { return false; }
-std::optional<int> KeyWatcher::codeOf(std::string) { return std::nullopt; }
-KeyWatcher::KeyWatcher(int, std::function<void(bool)>) {}
-
-#endif
 
 KeyWatcher::~KeyWatcher() = default;
 
