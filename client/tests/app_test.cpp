@@ -2646,18 +2646,37 @@ private Q_SLOTS:
             return qAbs(color.red() - background.red()) < 12 && qAbs(color.green() - background.green()) < 12 &&
                    qAbs(color.blue() - background.blue()) < 12;
         };
-        // How far the pictures came, if they did not arrive.
+        // What both knew and when, and how far the pictures came, if they did not arrive.
+        QElapsedTimer since;
+        since.start();
+        QStringList history;
+        const auto follow = [&](const char* who, Window& w) {
+            const auto note = [&, who, id = a.connection().self()->sessionId] {
+                const auto& users = w.connection().server().users;
+                const auto anna = users.find(id);
+                const auto now = QStringLiteral("%1: %2, watching %3").arg(QString::fromLatin1(who),
+                    anna != users.end() && anna->second.sharing ? QStringLiteral("shared") : QStringLiteral("not shared"))
+                    .arg(w.connection().watching().size());
+                if (history.isEmpty() || !history.last().endsWith(now))
+                    history.append(QStringLiteral("%1 ms %2").arg(since.elapsed()).arg(now));
+            };
+            connect(&w.connection(), &Connection::serverChanged, &w, note);
+            connect(&w.connection(), &Connection::watchingChanged, &w, note);
+        };
+        follow("Anna", a);
+        follow("Ben", b);
         const auto progress = [&] {
             const auto sent = a.connection().screen().stats(), seen = b.connection().screen().stats();
             const auto picture = b.screenWindow().picture();
             return QStringLiteral("shared %1, wanted %2, %3 sent (%4 bytes, %5 kbit/s); watched %6, window %7, "
-                                  "%8 bytes received, %9 pictures, %10 requests; shows %11 × %12 %13")
+                                  "%8 bytes received, %9 pictures, %10 requests; shows %11 × %12 %13; now %14 ms; ")
                 .arg(a.connection().sharing()).arg(a.connection().screen().wanted())
                 .arg(sent.framesSent).arg(sent.bytesSent).arg(sent.targetKbps)
                 .arg(b.connection().watching().size()).arg(b.screenWindow().isVisible())
                 .arg(seen.bytesReceived).arg(seen.framesSeen).arg(seen.requests)
                 .arg(picture.width()).arg(picture.height())
-                .arg(picture.isNull() ? QString{} : picture.pixelColor(20, 20).name());
+                .arg(picture.isNull() ? QString{} : picture.pixelColor(20, 20).name())
+                .arg(since.elapsed()) + history.join(QStringLiteral("; "));
         };
         const auto watch = [&b] {
             QMenu menu;
@@ -2737,6 +2756,7 @@ private Q_SLOTS:
         QTRY_VERIFY(a.connection().watchers().empty() && !a.connection().screen().wanted());
 
         // Sharing something else right away, which must not be taken for the end.
+        history.append(QStringLiteral("%1 ms stopped and started").arg(since.elapsed()));
         a.connection().stopSharing();
         QVERIFY(bar->isHidden());
         a.connection().startSharing({});
@@ -2744,6 +2764,7 @@ private Q_SLOTS:
         QVERIFY(a.connection().sharing() && a.connection().self()->sharing);
         QTRY_COMPARE(b.menu(QStringLiteral("Anna")).first(),
                      QCoreApplication::translate("openspeak::app::ServerPage", "Watch screen"));
+        history.append(QStringLiteral("%1 ms chosen").arg(since.elapsed()));
         watch();
         QVERIFY(b.screenWindow().picture().isNull());
         paint({250, 210, 190});
@@ -3853,22 +3874,23 @@ private Q_SLOTS:
         sharer.setH264Watchers(h264 && ScreenEngine::canShowH264());
         sharer.share({});
         sharer.setWatched(true);
-        const auto center = [&] {
+        // Not in the middle, where the pointer may be.
+        const auto background = [&] {
             const std::lock_guard lock{mutex};
             if (seen.empty())
                 return QColor{};
             QImage image{seen.width, seen.height, QImage::Format_RGB32};
             toBgra(seen, image.bits(), static_cast<std::size_t>(image.bytesPerLine()));
-            return image.pixelColor(image.width() / 2, image.height() / 2);
+            return image.pixelColor(image.width() / 4, image.height() / 4);
         };
         const auto alike = [](const QColor& a, const QColor& b) {
             return a.isValid() && qAbs(a.red() - b.red()) < 15 && qAbs(a.green() - b.green()) < 15 &&
                    qAbs(a.blue() - b.blue()) < 15;
         };
         capture.start(*source, 15);
-        QTRY_VERIFY2_WITH_TIMEOUT(alike(center(), QColor{0x20, 0x60, 0xa0}), qPrintable(center().name()), 15000);
+        QTRY_VERIFY2_WITH_TIMEOUT(alike(background(), QColor{0x20, 0x60, 0xa0}), qPrintable(background().name()), 15000);
         other.write("next");
-        QTRY_VERIFY2_WITH_TIMEOUT(alike(center(), QColor{0xc0, 0x80, 0x20}), qPrintable(center().name()), 15000);
+        QTRY_VERIFY2_WITH_TIMEOUT(alike(background(), QColor{0xc0, 0x80, 0x20}), qPrintable(background().name()), 15000);
         const auto size = [&] {
             const std::lock_guard lock{mutex};
             return QSize{seen.width, seen.height};

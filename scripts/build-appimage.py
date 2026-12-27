@@ -51,7 +51,7 @@ FALLBACK = {"libva-drm.so.2", "libva.so.2"}
 BUNDLED = {
     "libXext.so.6", "libXi.so.6", "libXrandr.so.2", "libXrender.so.1", "libbrotlicommon.so.1",
     "libbrotlidec.so.1", "libbz2.so.1", "libwayland-cursor.so.0",
-    "libxcb-cursor.so.0", "libxcb-glx.so.0", "libxcb-icccm.so.4", "libxcb-image.so.0", "libxcb-keysyms.so.1",
+    "libxcb-composite.so.0", "libxcb-cursor.so.0", "libxcb-glx.so.0", "libxcb-icccm.so.4", "libxcb-image.so.0", "libxcb-keysyms.so.1",
     "libxcb-randr.so.0", "libxcb-render-util.so.0", "libxcb-render.so.0", "libxcb-shape.so.0",
     "libxcb-shm.so.0", "libxcb-sync.so.1", "libxcb-util.so.1", "libxcb-xfixes.so.0", "libxcb-xkb.so.1",
     "libxkbcommon-x11.so.0", "libxkbcommon.so.0",

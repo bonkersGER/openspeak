@@ -925,6 +925,10 @@
         <translation>Das Teilen war schon beendet, deshalb wurde nichts geändert.</translation>
     </message>
     <message>
+        <source>Your screen cannot be shared: %1</source>
+        <translation>Dein Bildschirm kann nicht geteilt werden: %1</translation>
+    </message>
+    <message>
         <source>You are sharing this window now</source>
         <translation>Du teilst jetzt dieses Fenster</translation>
     </message>
@@ -1123,6 +1127,30 @@
     <message>
         <source>what you have chosen is not there any more</source>
         <translation>Was du ausgewählt hast, ist nicht mehr da</translation>
+    </message>
+    <message>
+        <source>Screen or window (your desktop asks which)</source>
+        <translation>Bildschirm oder Fenster (der Desktop fragt, was)</translation>
+    </message>
+    <message>
+        <source>Another screen or window (your desktop asks which)</source>
+        <translation>Anderer Bildschirm oder anderes Fenster (der Desktop fragt, was)</translation>
+    </message>
+    <message>
+        <source>Window chosen on the desktop</source>
+        <translation>Auf dem Desktop gewähltes Fenster</translation>
+    </message>
+    <message>
+        <source>Screen chosen on the desktop</source>
+        <translation>Auf dem Desktop gewählter Bildschirm</translation>
+    </message>
+    <message>
+        <source>the desktop does not show its screens</source>
+        <translation>Der Desktop gibt seine Bildschirme nicht frei</translation>
+    </message>
+    <message>
+        <source>the desktop does not show it any more</source>
+        <translation>Der Desktop gibt ihn nicht mehr frei</translation>
     </message>
 </context>
 <context>
@@ -2393,6 +2421,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Of a window, the sound of its program. Of a whole screen, everything your computer plays except OpenSpeak.</source>
         <translation>Bei einem Fenster der Ton seines Programms. Bei einem ganzen Bildschirm alles, was dein Computer abspielt, außer OpenSpeak.</translation>
+    </message>
+    <message>
+        <source>Your desktop does not let programs show the screen. On Linux with Wayland, that takes PipeWire and the portal for your desktop (xdg-desktop-portal).</source>
+        <translation>Dein Desktop lässt Programme den Bildschirm nicht zeigen. Unter Linux mit Wayland braucht es dafür PipeWire und das Portal für deinen Desktop (xdg-desktop-portal).</translation>
     </message>
     <message>
         <source>Everybody in your channel can watch, including whoever joins it later. Sharing ends when you change the channel.</source>

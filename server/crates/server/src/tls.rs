@@ -345,6 +345,9 @@ impl<S: Send + 'static> Accept<TcpStream, S> for Acceptor {
     type Future = Pin<Box<dyn Future<Output = io::Result<(Self::Stream, Self::Service)>> + Send>>;
 
     fn accept(&self, stream: TcpStream, service: S) -> Self::Future {
+        // Messages are small, and somebody waits for each: otherwise one is held back until the client
+        // has confirmed the one before, which may take a fifth of a second.
+        let _ = stream.set_nodelay(true);
         let config = self.tls.as_ref().map(|tls| tls.config.get_inner());
         let open = stream.peer_addr().map(|peer| self.open(peer.ip(), MAX_OPEN));
         Box::pin(async move {

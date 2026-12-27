@@ -4,7 +4,9 @@
 
 namespace openspeak::app {
 
-QList<ScreenCapture::Source> ScreenCapture::sources() {
+QList<ScreenCapture::Source> ScreenCapture::sources(const std::optional<Source>& shared) {
+    if (const auto only = ofDesktop(shared))
+        return *only;
     QList<Source> result;
     const auto screens = QGuiApplication::screens();
     for (auto* screen : screens) {

@@ -122,6 +122,7 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
         if (!connection_.sharing()) {
             capture_.stop();
             soundCapture_.stop();
+            shared_ = {};  // The desktop may show that we see it as long as we keep this.
         }
     });
     connect(&soundCapture_, &SoundCapture::failed, this, [this](const QString& reason) {
@@ -362,7 +363,7 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
     });
     connect(serverPage_, &ServerPage::attentionWanted, this, [this](const QString& title, const QString& text) {
         // Whoever watches our whole screen would read it, too.
-        const bool seen = connection_.sharing() && shared_.screen;
+        const bool seen = connection_.sharing() && !ScreenCapture::isWindow(shared_);
         if (settings_.notify == Settings::Notify::Off || seen || (isActiveWindow() && !isMinimized()))
             return;
         if (settings_.notify == Settings::Notify::Message)
@@ -614,16 +615,25 @@ void MainWindow::connectToServer() {
 
 void MainWindow::askWhatToShare() {
     const bool changing = connection_.sharing();
-    ShareDialog dialog{ScreenCapture::sources(), connection_.server().maxScreenKbps, this,
-                       changing ? std::optional{shared_} : std::nullopt};
+    const auto current = changing ? std::optional{shared_} : std::nullopt;
+    ShareDialog dialog{ScreenCapture::sources(current), connection_.server().maxScreenKbps, this, current};
     if (dialog.exec() != QDialog::Accepted)
         return;
-    // Not to begin anew: it may have ended because we are in another channel now.
-    if (changing && !connection_.sharing()) {
-        serverPage_->log(tr("Sharing had already ended, so nothing was changed."));
-        return;
-    }
-    share(dialog.source(), dialog.quality(), dialog.sound());
+    const auto begin = [this, changing, quality = dialog.quality(), sound = dialog.sound()](const auto& source) {
+        // Not to begin anew: it may have ended because we are in another channel now.
+        if (changing && !connection_.sharing())
+            serverPage_->log(tr("Sharing had already ended, so nothing was changed."));
+        else
+            share(source, quality, sound);
+    };
+    if (!ScreenCapture::hasToAsk(dialog.source()))
+        return begin(dialog.source());
+    ScreenCapture::ask(this, [this, begin](const std::optional<ScreenCapture::Source>& source, const QString& reason) {
+        if (source)
+            begin(*source);
+        else if (!reason.isEmpty())
+            serverPage_->log(tr("Your screen cannot be shared: %1").arg(reason));
+    });
 }
 
 void MainWindow::share(const ScreenCapture::Source& source, const ScreenEngine::Quality& quality, bool sound) {
@@ -640,9 +650,11 @@ void MainWindow::share(const ScreenCapture::Source& source, const ScreenEngine::
     // The connection may have ended meanwhile, or not allow it.
     if (connection_.sharing()) {
         capture_.start(source, quality.fps);
-        serverPage_->setSharedSource(source.name, !source.screen);
+        serverPage_->setSharedSource(source.name, ScreenCapture::isWindow(source));
         if (sound)
             soundCapture_.start(source);
+    } else {
+        shared_ = {};
     }
 }
 

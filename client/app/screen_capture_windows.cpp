@@ -368,6 +368,11 @@ std::optional<ScreenCapture::Source> ScreenCapture::inFront(const std::any& give
     return Source{title.isEmpty() ? program : title, {}, window};
 }
 
+std::optional<QList<ScreenCapture::Source>> ScreenCapture::ofDesktop(const std::optional<Source>&) { return std::nullopt; }
+bool ScreenCapture::hasToAsk(const Source&) { return false; }
+void ScreenCapture::ask(QObject*, std::function<void(const std::optional<Source>&, const QString&)>) {}
+bool ScreenCapture::isWindow(const Source& source) { return !source.screen; }
+
 bool ScreenCapture::same(const Source& a, const Source& b) {
     if (a.screen || b.screen)
         return a.screen == b.screen;

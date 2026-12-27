@@ -53,8 +53,15 @@ else()
     target_sources(openspeak_ui PRIVATE app/desktop_keys_linux.cpp app/desktop_keys_linux.hpp
                    app/last_input_linux.cpp app/last_input_linux.hpp app/menu_entry_linux.cpp
                    app/portal_linux.cpp app/portal_linux.hpp
-                   app/screen_capture_qt.cpp app/secrets_linux.cpp app/secrets_linux.hpp app/sound_capture_other.cpp)
-    target_link_libraries(openspeak_ui PRIVATE OpenSSL::Crypto Qt6::DBus X11::X11 X11::Xext PkgConfig::WAYLAND)
+                   app/screen_capture_linux.cpp app/screen_cast_linux.cpp app/screen_cast_linux.hpp
+                   app/screen_cast_pipewire.cpp app/screen_grabber_linux.hpp app/screen_grabber_x11.cpp
+                   app/secrets_linux.cpp app/secrets_linux.hpp app/sound_capture_other.cpp)
+    pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-shm xcb-xfixes)
+    # Only its headers: the library is looked for while running. See screen_cast_pipewire.cpp.
+    pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
+    target_include_directories(openspeak_ui SYSTEM PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
+    target_link_libraries(openspeak_ui PRIVATE OpenSSL::Crypto Qt6::DBus X11::X11 X11::Xext PkgConfig::WAYLAND
+        PkgConfig::XCB ${CMAKE_DL_LIBS})
 
     # What the compositor and we say to each other, made from its description.
     enable_language(C)
@@ -78,7 +85,7 @@ else()
 endif()
 # Known, but not compiled: wherever the texts for translation are collected, those of the other systems stay.
 file(GLOB of_systems RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS
-    app/*_windows.cpp app/*_linux.cpp app/*_qt.cpp app/*_other.cpp)
+    app/*_windows.cpp app/*_linux.cpp app/*_x11.cpp app/*_pipewire.cpp app/*_other.cpp)
 get_target_property(compiled openspeak_ui SOURCES)
 list(REMOVE_ITEM of_systems ${compiled})
 set_source_files_properties(${of_systems} PROPERTIES HEADER_FILE_ONLY ON SKIP_AUTOMOC ON)
@@ -114,13 +121,19 @@ add_test(NAME app COMMAND openspeak-app-tests)
 set_tests_properties(app PROPERTIES SKIP_RETURN_CODE 77)
 
 if(NOT WIN32)
+    pkg_check_modules(PIPEWIRE_SERVICE REQUIRED IMPORTED_TARGET libpipewire-0.3)
     pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
     find_package(X11 REQUIRED COMPONENTS Xtst)
     qt_add_executable(openspeak-linux-tests tests/linux_test.cpp)
-    target_link_libraries(openspeak-linux-tests PRIVATE openspeak_ui openspeak_wayland PkgConfig::WAYLAND_SERVER
+    target_link_libraries(openspeak-linux-tests PRIVATE openspeak_ui openspeak_wayland
+        PkgConfig::PIPEWIRE_SERVICE PkgConfig::WAYLAND_SERVER
         Qt6::DBus Qt6::Test X11::X11 X11::Xtst)
     find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
     add_test(NAME linux COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:openspeak-linux-tests>)
+    # Real pictures of windows, from the X server that all tests run with. On Windows, that takes a desktop.
+    add_test(NAME capture COMMAND openspeak-app-tests windowsAreCaptured closedWindowsAreNoticed)
+    set_tests_properties(capture PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+        "QT_QPA_PLATFORM=xcb;OPENSPEAK_CAPTURE=1;OPENSPEAK_TEST_NAME=OpenSpeakTest-capture")
 endif()
 
 # Embedded into the executables: resources of static libraries need extra care.

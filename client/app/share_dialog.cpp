@@ -99,8 +99,11 @@ ShareDialog::ShareDialog(const QList<ScreenCapture::Source>& sources, int server
     limit->setWordWrap(true);
     limit->setEnabled(false);
 
-    auto* hint = new QLabel{tr("Everybody in your channel can watch, including whoever joins it later. "
-                               "Sharing ends when you change the channel.")};
+    auto* hint = new QLabel{sources_.isEmpty()
+                                ? tr("Your desktop does not let programs show the screen. On Linux with Wayland, "
+                                     "that takes PipeWire and the portal for your desktop (xdg-desktop-portal).")
+                                : tr("Everybody in your channel can watch, including whoever joins it later. "
+                                     "Sharing ends when you change the channel.")};
     hint->setWordWrap(true);
     auto* buttons = new QDialogButtonBox;
     auto* confirm = buttons->addButton(current ? tr("Change") : tr("Share"), QDialogButtonBox::AcceptRole);

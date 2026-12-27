@@ -23,7 +23,7 @@ Läufen kam das nicht vor. Ob er noch baut, zeigt Schritt 0.
 | Globale Tasten | nichts ([key_watcher.cpp](../client/core/key_watcher.cpp)), die Einstellung ist ausgeblendet | X11 und Wayland |
 | Abwesend | nur Eingaben im eigenen Fenster ([away.cpp](../client/app/away.cpp)) | ganzer Desktop |
 | Gemerkte Passwörter | gibt es nicht; das Geheimnis des Profils liegt im Klartext in der Einstellungsdatei ([secrets.cpp](../client/app/secrets.cpp)) | Schlüsselbund |
-| Bildschirm teilen | über Qt Multimedia ([screen_capture_qt.cpp](../client/app/screen_capture_qt.cpp)), nie ausprobiert | Prüfung, Auswahl unter Wayland |
+| Bildschirm teilen | über Qt Multimedia, nie ausprobiert | Prüfung, Auswahl unter Wayland |
 | Ton des Bildschirms | nichts ([sound_capture_other.cpp](../client/app/sound_capture_other.cpp)) | Aufnahme ohne die eigenen Stimmen |
 | H.264 | nichts ([h264_codec_other.cpp](../client/core/h264_codec_other.cpp)) | Dekoder und Encoder |
 | Paket, Updates, `openspeak://` | nichts | alles |
