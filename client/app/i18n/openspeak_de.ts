@@ -67,6 +67,10 @@
         <source>This is no OpenSpeak profile, or the password is wrong.</source>
         <translation>Das ist kein OpenSpeak-Profil, oder das Passwort ist falsch.</translation>
     </message>
+    <message>
+        <source>Shall your menu of programs have OpenSpeak? Then links to servers work as well, and with Wayland also keys while another program is in front. You can change it in the settings.</source>
+        <translation>Soll OpenSpeak ins Anwendungsmenü? Dann funktionieren auch Links zu Servern und unter Wayland Tasten, während ein anderes Programm im Vordergrund ist. In den Einstellungen kannst du das ändern.</translation>
+    </message>
 </context>
 <context>
     <name>openspeak::app::Audio</name>
@@ -2076,6 +2080,14 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Fenster schließen</translation>
     </message>
     <message>
+        <source>Show OpenSpeak in the menu of programs</source>
+        <translation>OpenSpeak im Anwendungsmenü zeigen</translation>
+    </message>
+    <message>
+        <source>Links to servers need it, and with Wayland also keys while another program is in front, from the next start on.</source>
+        <translation>Links zu Servern brauchen das, und unter Wayland auch Tasten, während ein anderes Programm im Vordergrund ist, ab dem nächsten Start.</translation>
+    </message>
+    <message>
         <source> min</source>
         <translation> Min.</translation>
     </message>
@@ -2302,6 +2314,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Your desktop follows these keys. You can change them in its settings.</source>
         <translation>Deine Desktop-Umgebung achtet auf diese Tasten. Ändern kannst du sie in deren Einstellungen.</translation>
+    </message>
+    <message>
+        <source>Your desktop only gives keys to programs in its menu. You can add OpenSpeak on the page “%1”; it counts from the next start on.</source>
+        <translation>Deine Desktop-Umgebung gibt nur Programmen aus dem Anwendungsmenü Tasten. Auf der Seite „%1“ kannst du OpenSpeak dort eintragen, das gilt ab dem nächsten Start.</translation>
     </message>
     <message>
         <source>Your desktop follows these keys, and asks you for them in a window of its own.</source>

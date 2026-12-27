@@ -124,6 +124,7 @@ private:
     QComboBox* notify_;
     QComboBox* closing_;
     QCheckBox* connectAtStart_;
+    QCheckBox* menuEntry_ = nullptr;  ///< Only where we can make one.
     QCheckBox* remoteControl_;
     QSpinBox* awayMinutes_;
     QSpinBox* uploads_;

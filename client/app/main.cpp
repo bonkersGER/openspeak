@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QFile>
 #include <QIcon>
 #include <QImageReader>
 #include <QLibraryInfo>
@@ -18,11 +19,14 @@
 #include <windows.h>
 // After windows.h, which it needs.
 #include <shellapi.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "app/first_picture.hpp"
 #include "app/log_file.hpp"
 #include "app/main_window.hpp"
+#include "app/menu_entry.hpp"
 
 namespace {
 
@@ -157,6 +161,19 @@ void receiveLinks(QLocalServer& server, openspeak::app::MainWindow& window) {
     });
 }
 
+/// AppRun may have told us where some libraries are. Programs that we start must not look there.
+void giveBackLibraryPath() {
+    constexpr auto kept = "OPENSPEAK_LIBRARY_PATH", name = "LD_LIBRARY_PATH";
+    if (!qEnvironmentVariableIsSet(kept))
+        return;
+    const auto before = qgetenv(kept).sliced(4);  // After "was:".
+    if (before.isEmpty())
+        qunsetenv(name);
+    else
+        qputenv(name, before);
+    qunsetenv(kept);
+}
+
 }  // namespace
 
 /// Windows 11 makes the timers of a program coarse while its window is covered or minimized. Then
@@ -173,6 +190,7 @@ void keepTimersExact() {
 
 int main(int argc, char** argv) {
     keepTimersExact();
+    giveBackLibraryPath();
     QApplication::setOrganizationName(QStringLiteral("OpenSpeak"));
     QApplication::setApplicationName(QStringLiteral("OpenSpeak"));
     // The name of our .desktop file, by which desktops know whose windows, keys and permissions these are.
@@ -206,6 +224,16 @@ int main(int argc, char** argv) {
     if (qtTexts.load(QLocale{}, QStringLiteral("qt"), QStringLiteral("_"),
                      QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
         QApplication::installTranslator(&qtTexts);
+
+#ifndef Q_OS_WIN
+    openspeak::app::menu::refresh();
+    if (openspeak::app::menu::offerOnce()) {
+        // The desktop has looked for the entry already. Whoever has one gets more from it, see DesktopKeys.
+        const auto start = qEnvironmentVariable("APPDIR") + QStringLiteral("/AppRun");
+        execv(QFile::encodeName(start).constData(), argv);
+        openspeak::log::warning("could not start again");
+    }
+#endif
 
     openspeak::app::showWindowsOncePainted(app);
     // The window decides: it may be closed while the program goes on, and other windows may

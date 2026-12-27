@@ -24,6 +24,7 @@
 #include "app/audio.hpp"
 #include "app/desktop_keys_linux.hpp"
 #include "app/last_input_linux.hpp"
+#include "app/menu_entry.hpp"
 #include "app/profile_store.hpp"
 #include "app/secrets.hpp"
 #include "app/secrets_linux.hpp"
@@ -520,6 +521,66 @@ private Q_SLOTS:
         QVERIFY(whisper);
         QVERIFY(!whisper->isEnabled());
         QCOMPARE(whisper->text(), QStringLiteral("whisper"));
+    }
+
+    void menuGetsAnEntry() {
+        QApplication::setDesktopFileName(QStringLiteral("io.github.bonkersger.OpenSpeak"));
+        const auto name = QStringLiteral("applications/io.github.bonkersger.OpenSpeak.desktop");
+        QTemporaryDir folder;
+        const auto file = [&folder](const QString& path) { return folder.filePath(path); };
+        const auto put = [](const QString& path, const QByteArray& content) {
+            QVERIFY(QDir{}.mkpath(QFileInfo{path}.path()));
+            QFile out{path};
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write(content);
+        };
+        const auto read = [](const QString& path) {
+            QFile in{path};
+            return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray{};
+        };
+        put(file(QStringLiteral("app/usr/share/") + name),
+            "[Desktop Entry]\nName=OpenSpeak\nExec=openspeak %u\nMimeType=x-scheme-handler/openspeak;\n");
+        put(file(QStringLiteral("app/usr/share/icons/hicolor/scalable/apps/io.github.bonkersger.OpenSpeak.svg")), "<svg/>");
+        const auto image = file(QStringLiteral("My $ 100% OpenSpeak.AppImage"));
+        put(image, "x");
+        const Variable data{"XDG_DATA_HOME", file(QStringLiteral("home")).toUtf8()},
+            system{"XDG_DATA_DIRS", file(QStringLiteral("system")).toUtf8()};
+        const auto entry = file(QStringLiteral("home/")) + name;
+        QVERIFY2(!menu::possible(), "it is not an AppImage");
+
+        const Variable folderOf{"APPDIR", file(QStringLiteral("app")).toUtf8()};
+        {
+            const Variable appImage{"APPIMAGE", image.toUtf8()};
+            QVERIFY(menu::possible());
+            QVERIFY(!menu::exists());
+            menu::refresh();
+            QVERIFY2(!QFile::exists(entry), "nobody was asked");
+            QVERIFY(menu::add());
+            QVERIFY(menu::exists());
+            const auto text = read(entry);
+            QVERIFY2(text.contains("My \\\\$ 100%% OpenSpeak.AppImage\" %u\n"), text);
+            QVERIFY2(text.contains("TryExec=" + image.toUtf8() + '\n'), text);
+            QVERIFY(text.contains("MimeType=x-scheme-handler/openspeak;"));
+            QVERIFY(QFile::exists(file(QStringLiteral("home/icons/hicolor/scalable/apps/io.github.bonkersger.OpenSpeak.svg"))));
+        }
+
+        const auto other = file(QStringLiteral("OpenSpeak-2.AppImage"));
+        put(other, "x");
+        const Variable appImage{"APPIMAGE", other.toUtf8()};
+        menu::refresh();
+        QVERIFY2(!read(entry).contains("OpenSpeak-2"), "the first one is still there");
+        QVERIFY(QFile::remove(image));
+        menu::refresh();
+        QVERIFY(read(entry).contains("OpenSpeak-2"));
+        QVERIFY(!read(entry).contains("100%%"));
+
+        menu::remove();
+        QVERIFY(!QFile::exists(entry));
+        // Somebody else takes care of it: a package, or the user by hand.
+        put(entry, "[Desktop Entry]\nExec=/opt/mine\n");
+        QVERIFY(!menu::possible());
+        menu::remove();
+        QVERIFY(QFile::exists(entry));
     }
 
     void sealedTextsOpenWithTheirKeyOnly() {

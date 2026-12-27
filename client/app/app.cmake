@@ -21,6 +21,7 @@ add_library(openspeak_ui STATIC
     app/profile_store.cpp app/profile_store.hpp
     app/main_window.cpp app/main_window.hpp
     app/meeting_window.cpp app/meeting_window.hpp
+    app/menu_entry.hpp
     app/menu_parts.cpp app/menu_parts.hpp
     app/message_input.cpp app/message_input.hpp
     app/picture.cpp app/picture.hpp
@@ -42,7 +43,7 @@ target_link_libraries(openspeak_ui PUBLIC openspeak_core Qt6::Network Qt6::Svg Q
     PRIVATE LibDataChannel::LibDataChannel Qt6::GuiPrivate Qt6::Multimedia)  # GuiPrivate: QRhi
 if(WIN32)
     target_sources(openspeak_ui PRIVATE app/desktop_keys_windows.cpp app/last_input_windows.cpp
-                   app/screen_capture_windows.cpp app/secrets_windows.cpp app/sound_capture_windows.cpp)
+                   app/menu_entry_windows.cpp app/screen_capture_windows.cpp app/secrets_windows.cpp app/sound_capture_windows.cpp)
     target_link_libraries(openspeak_ui PRIVATE crypt32 d3d11 dbghelp dwmapi mmdevapi windowsapp winmm wintrust)
 else()
     find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
@@ -50,7 +51,8 @@ else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
     target_sources(openspeak_ui PRIVATE app/desktop_keys_linux.cpp app/desktop_keys_linux.hpp
-                   app/last_input_linux.cpp app/last_input_linux.hpp app/portal_linux.cpp app/portal_linux.hpp
+                   app/last_input_linux.cpp app/last_input_linux.hpp app/menu_entry_linux.cpp
+                   app/portal_linux.cpp app/portal_linux.hpp
                    app/screen_capture_qt.cpp app/secrets_linux.cpp app/secrets_linux.hpp app/sound_capture_other.cpp)
     target_link_libraries(openspeak_ui PRIVATE OpenSSL::Crypto Qt6::DBus X11::X11 X11::Xext PkgConfig::WAYLAND)
 

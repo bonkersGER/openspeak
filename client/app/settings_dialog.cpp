@@ -23,6 +23,7 @@
 #include "app/camera_capture.hpp"
 #include "app/level_meter.hpp"
 #include "app/log_file.hpp"
+#include "app/menu_entry.hpp"
 #include "app/updates.hpp"
 #include "core/key_watcher.hpp"
 
@@ -249,7 +250,6 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
         for (auto* button : {key_, whisperKey_, priorityKey_, muteKey_, deafenKey_})
             connect(button, &KeyButton::desktopWanted, &audio_, &Audio::chooseKeys);
         connect(&audio_, &Audio::desktopKeysChanged, this, &SettingsDialog::showDesktopKeys);
-        showDesktopKeys();
     }
     auto* noKeys = new QGroupBox{keys->title()};
     auto* noKeysText = new QLabel{tr("This desktop tells no program about keys while another one is in front. It works "
@@ -380,6 +380,20 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     auto* startForm = new QFormLayout{startAndEnd};
     startForm->addRow(tr("Closing the window"), closing_);
     startForm->addRow(connectAtStart_);
+    if (menu::possible()) {
+        menuEntry_ = new QCheckBox{tr("Show OpenSpeak in the menu of programs")};
+        menuEntry_->setObjectName("menuEntry");
+        menuEntry_->setToolTip(tr("Links to servers need it, and with Wayland also keys while another program is in "
+                                  "front, from the next start on."));
+        menuEntry_->setChecked(menu::exists());
+        connect(menuEntry_, &QCheckBox::toggled, this, [this](bool wanted) {
+            if (!wanted)
+                menu::remove();
+            else if (!menu::add())
+                menuEntry_->setChecked(false);
+        });
+        startForm->addRow(menuEntry_);
+    }
 
     awayMinutes_ = new QSpinBox;
     awayMinutes_->setRange(0, 240);
@@ -559,6 +573,8 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     tabs->addTab(page({keys, noKeys, remote, sounds, notifications}), tr("Keys and sounds"));
     tabs->addTab(page({view, startAndEnd, away, files, screens}), tr("Window"));
     tabs->addTab(page({profile, updates}), tr("Profile and updates"));
+    if (desktopKeys_)
+        showDesktopKeys();
     auto* layout = new QVBoxLayout{this};
     layout->addWidget(tabs, 1);
     layout->addLayout(bottom);
@@ -705,8 +721,14 @@ void SettingsDialog::showDesktopKeys() {
         button->showDesktopKey(desktop->trigger(action));
         button->setEnabled(!fixed);
     }
-    desktopKeys_->setText(fixed ? tr("Your desktop follows these keys. You can change them in its settings.")
-                                : tr("Your desktop follows these keys, and asks you for them in a window of its own."));
+    if (fixed)
+        desktopKeys_->setText(tr("Your desktop follows these keys. You can change them in its settings."));
+    else if (menu::possible() && !menu::exists())
+        desktopKeys_->setText(tr("Your desktop only gives keys to programs in its menu. You can add OpenSpeak on the page "
+                                 "“%1”; it counts from the next start on.")
+                                  .arg(pages_->tabText(static_cast<int>(Page::Window))));
+    else
+        desktopKeys_->setText(tr("Your desktop follows these keys, and asks you for them in a window of its own."));
 }
 
 void SettingsDialog::updateMode() {

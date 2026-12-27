@@ -17,6 +17,9 @@ QT_QPA_PLATFORM=offscreen "$image" --appimage-extract-and-run --version | tee "$
 grep -qF -- "-$(cut -d' ' -f2 "$temp/version")-" <<<"$(basename "$image")" || { echo 'of another version than its name' >&2; exit 1; }
 
 (cd "$temp" && "$image" --appimage-extract >/dev/null)
+# As if the question for the menu of programs had been answered, which comes before the window.
+mkdir -p "$HOME/.config/OpenSpeak"
+printf '[menu]\nasked=true\n' >"$HOME/.config/OpenSpeak/OpenSpeak.conf"
 
 # Waits until a command succeeds.
 within() {
