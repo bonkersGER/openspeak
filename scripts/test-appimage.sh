@@ -105,7 +105,7 @@ outdated() {
     within 60 offered || fail 'it does not find the update' "$temp/update.log" "$temp/web.log" "$log"
     sleep 1
 }
-updated() { cmp -s "$old" "$new"; }
+updated() { [ "$(sha256sum <"$old")" = "$(sha256sum <"$new")" ]; }
 
 outdated
 before=$(starts)

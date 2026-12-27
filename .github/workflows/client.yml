@@ -221,7 +221,7 @@ jobs:
               dnf install --quiet --assumeyes --setopt=install_weak_deps=False
               xorg-x11-server-Xvfb weston xwininfo libglvnd-glx libglvnd-egl mesa-dri-drivers mesa-libGL
               mesa-libEGL libdrm fontconfig freetype dbus-libs glib2 pulseaudio-libs krb5-libs
-              libwayland-client libX11-xcb openssl-libs dejavu-sans-fonts fuse3 xdotool python3 diffutils
+              libwayland-client libX11-xcb openssl-libs dejavu-sans-fonts fuse3 xdotool python3
           - image: archlinux:latest
             install: >-
               pacman --sync --refresh --sysupgrade --noconfirm --quiet
