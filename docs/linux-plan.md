@@ -76,7 +76,9 @@ Dienst. Wo nichts davon da ist, bleibt es beim eigenen Fenster.
 ### Schritt 4: Passwörter und Profil
 Ein zufälliger Schlüssel liegt im Schlüsselbund (Secret Service: GNOME Keyring, KWallet, KeePassXC),
 verschlüsselt wird damit wie bisher in den Einstellungen. Ohne Schlüsselbund merkt sich OpenSpeak wie
-heute keine Passwörter. Ein Profil im Klartext wird beim nächsten Speichern verschlüsselt, bleibt aber lesbar.
+heute keine Passwörter. Das Profil bleibt dagegen unverschlüsselt in der Einstellungsdatei, die nur ihr
+Besitzer lesen darf, wie ein Schlüssel für SSH: Wer den Desktop wechselt, hat dort einen anderen
+Schlüsselbund und wäre sonst für alle Server ein Fremder.
 
 ### Schritt 5: H.264 ansehen
 Dekoder mit dem FFmpeg 9.0.2, das Qt ohnehin mitbringt: erst auf dem Prozessor, dann über VA-API und NVDEC.

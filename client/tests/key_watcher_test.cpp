@@ -126,7 +126,7 @@ TEST_CASE("mouse buttons are noticed as well") {
 }
 
 TEST_CASE("only keys that exist have a number") {
-    CHECK_FALSE(KeyWatcher::codeOf("F"));
+    CHECK_FALSE(KeyWatcher::codeOf("F0"));
     CHECK_FALSE(KeyWatcher::codeOf("F99"));
     CHECK_FALSE(KeyWatcher::codeOf("Fx"));
     CHECK_FALSE(KeyWatcher::codeOf(""));

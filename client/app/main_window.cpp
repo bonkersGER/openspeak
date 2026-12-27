@@ -237,6 +237,12 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
         if (connected())
             connection_.setDeafened(!connection_.deafened());
     });
+    connect(&audio_, &Audio::desktopKeysChanged, this, [this] {
+        showKeys();
+        // From now on it does not ask the user again.
+        if (audio_.desktopKeys()->running() && !std::exchange(settings_.desktopKeys, true))
+            settings_.save();
+    });
     connect(&remote_, &RemoteControl::permissionWanted, this, &MainWindow::askAboutRemote);
     connect(&connection_, &Connection::stateChanged, this, &MainWindow::tellRemote);
     connect(&connection_, &Connection::serverChanged, this, &MainWindow::tellRemote);
@@ -1052,6 +1058,7 @@ void MainWindow::applyDialog(Settings chosen) {
     chosen.nickname = settings_.nickname;
     chosen.skippedVersion = settings_.skippedVersion;
     chosen.lastUpdateCheck = settings_.lastUpdateCheck;
+    chosen.desktopKeys = settings_.desktopKeys;
     chosen.screensTogether = settings_.screensTogether;
     chosen.pipCorner = settings_.pipCorner;
     chosen.pipLarge = settings_.pipLarge;
@@ -1080,9 +1087,7 @@ void MainWindow::applySettings(const Settings& settings) {
     for (const auto& window : screenWindows_)
         window->setGpu(settings_.screenHardware);
     cameraCapture_.setTurn(settings_.cameraDegrees, settings_.cameraMirror);
-    serverPage_->setWhisperKey(KeyWatcher::supported() ? settings_.whisperName : QString{});
-    serverPage_->setPriorityKey(KeyWatcher::supported() && settings_.priorityCode != 0 ? settings_.priorityName
-                                                                                        : QString{});
+    showKeys();
     serverPage_->setButtonTexts(settings_.buttonTexts);
     // Tests check by hand.
     const bool checkUpdates = useDevices_ && settings_.checkUpdates && updatesSupported() && !updatesForbidden();
@@ -1090,13 +1095,21 @@ void MainWindow::applySettings(const Settings& settings) {
         updateTimer_.stop();
     else if (!updateTimer_.isActive())
         updateTimer_.start();
+}
+
+void MainWindow::showKeys() {
+    serverPage_->setWhisperKey(audio_.keyName(KeyAction::Whisper));
+    serverPage_->setPriorityKey(audio_.keyName(KeyAction::Priority));
     switch (settings_.gate.mode) {
     case TransmitMode::VoiceActivation:
         serverPage_->setTransmitHint(tr("Transmits when you speak"));
         break;
-    case TransmitMode::PushToTalk:
-        serverPage_->setTransmitHint(tr("Hold %1 to talk").arg(settings_.pushToTalkName));
+    case TransmitMode::PushToTalk: {
+        const auto key = audio_.keyName(KeyAction::Talk);
+        serverPage_->setTransmitHint(key.isEmpty() ? tr("Choose a key to talk in the settings")
+                                                   : tr("Hold %1 to talk").arg(key));
         break;
+    }
     case TransmitMode::Continuous:
         serverPage_->setTransmitHint(tr("Always transmits"));
         break;

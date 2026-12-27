@@ -31,9 +31,13 @@ public:
     QString name() const { return name_; }
     /// No key any more.
     void clear();
+    /// The desktop knows which key it is, and lets the user choose. Empty if there is none.
+    void showDesktopKey(const QString& name);
 
 Q_SIGNALS:
     void keyChosen();
+    /// Instead of choosing here, see showDesktopKey().
+    void desktopWanted();
 
 protected:
     bool event(QEvent* event) override;
@@ -45,6 +49,7 @@ private:
     int code_;
     QString name_;
     bool listening_ = false;
+    bool desktop_ = false;
 };
 
 /// Changes take effect at once, so that they can be judged by ear.
@@ -76,6 +81,7 @@ Q_SIGNALS:
 private:
     void collect();
     void updateMode();
+    void showDesktopKeys();
     void toggleTest();
     /// Follows the microphone test, many times a second.
     void updateTest();
@@ -100,6 +106,7 @@ private:
     KeyButton* priorityKey_;
     KeyButton* muteKey_;
     KeyButton* deafenKey_;
+    QLabel* desktopKeys_ = nullptr;  ///< Only where the desktop follows the keys.
     QSlider* soundVolume_;
     QCheckBox* soundConnection_;
     QCheckBox* soundPeople_;

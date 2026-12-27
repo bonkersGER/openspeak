@@ -45,7 +45,7 @@ std::optional<Profile> loadProfile() {
     const auto sealed = sealedSecret();
     if (sealed.isEmpty())
         return std::nullopt;
-    const auto secret = unprotect(sealed);
+    const auto secret = unprotectProfile(sealed);
     if (secret.size() != 32) {
         log::warning("the saved profile cannot be read, for example as it comes from another Windows user");
         return std::nullopt;
@@ -57,15 +57,16 @@ std::optional<Profile> loadProfile() {
 }
 
 bool saveProfile(const Profile& profile) {
+    keepSettingsPrivate();
     QSettings store;
     // One that cannot be read may still be readable for somebody else, or later.
-    if (const auto before = sealedSecret(); !before.isEmpty() && unprotect(before).size() != 32)
+    if (const auto before = sealedSecret(); !before.isEmpty() && unprotectProfile(before).size() != 32)
         store.setValue(QStringLiteral("profile/unreadable-") +
                            QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss")),
                        before.toBase64());
     const QByteArray secret{reinterpret_cast<const char*>(profile.secret.data()),
                             static_cast<qsizetype>(profile.secret.size())};
-    const auto sealed = protect(secret);
+    const auto sealed = protectProfile(secret);
     if (sealed.isEmpty()) {
         log::error("the profile cannot be encrypted, so it is not saved");
         return false;

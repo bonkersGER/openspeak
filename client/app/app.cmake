@@ -12,6 +12,7 @@ add_library(openspeak_ui STATIC
     app/connection.cpp app/connection.hpp
     app/connection_stats.cpp app/connection_stats.hpp
     app/connection_status.cpp app/connection_status.hpp
+    app/desktop_keys.hpp
     app/first_picture.cpp app/first_picture.hpp
     app/flow_layout.cpp app/flow_layout.hpp
     app/icons.cpp app/icons.hpp
@@ -27,7 +28,7 @@ add_library(openspeak_ui STATIC
     app/screen_capture.cpp app/screen_capture.hpp
     app/sound_capture.hpp
     app/screen_window.cpp app/screen_window.hpp
-    app/secrets.cpp app/secrets.hpp
+    app/secrets.hpp
     app/server_page.cpp app/server_page.hpp
     app/settings.cpp app/settings.hpp
     app/settings_dialog.cpp app/settings_dialog.hpp
@@ -40,11 +41,46 @@ add_library(openspeak_ui STATIC
 target_link_libraries(openspeak_ui PUBLIC openspeak_core Qt6::Network Qt6::Svg Qt6::Widgets
     PRIVATE LibDataChannel::LibDataChannel Qt6::GuiPrivate Qt6::Multimedia)  # GuiPrivate: QRhi
 if(WIN32)
-    target_sources(openspeak_ui PRIVATE app/screen_capture_windows.cpp app/sound_capture_windows.cpp)
+    target_sources(openspeak_ui PRIVATE app/desktop_keys_windows.cpp app/last_input_windows.cpp
+                   app/screen_capture_windows.cpp app/secrets_windows.cpp app/sound_capture_windows.cpp)
     target_link_libraries(openspeak_ui PRIVATE crypt32 d3d11 dbghelp dwmapi mmdevapi windowsapp winmm wintrust)
 else()
-    target_sources(openspeak_ui PRIVATE app/screen_capture_qt.cpp app/sound_capture_other.cpp)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
+    find_package(X11 REQUIRED COMPONENTS Xext)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+    target_sources(openspeak_ui PRIVATE app/desktop_keys_linux.cpp app/desktop_keys_linux.hpp
+                   app/last_input_linux.cpp app/last_input_linux.hpp app/portal_linux.cpp app/portal_linux.hpp
+                   app/screen_capture_qt.cpp app/secrets_linux.cpp app/secrets_linux.hpp app/sound_capture_other.cpp)
+    target_link_libraries(openspeak_ui PRIVATE OpenSSL::Crypto Qt6::DBus X11::X11 X11::Xext PkgConfig::WAYLAND)
+
+    # What the compositor and we say to each other, made from its description.
+    enable_language(C)
+    pkg_get_variable(protocols wayland-protocols pkgdatadir)
+    pkg_get_variable(scanner wayland-scanner wayland_scanner)
+    set(idle ${protocols}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
+    set(generated ${CMAKE_CURRENT_BINARY_DIR}/wayland)
+    file(MAKE_DIRECTORY ${generated})
+    foreach(kind client-header server-header private-code)
+        string(REPLACE "-header" "-protocol.h" file ext-idle-notify-v1-${kind})
+        string(REPLACE "private-code" "protocol.c" file ${file})
+        add_custom_command(OUTPUT ${generated}/${file} DEPENDS ${idle}
+            COMMAND ${scanner} ${kind} ${idle} ${generated}/${file} VERBATIM)
+        list(APPEND wayland_files ${generated}/${file})
+    endforeach()
+    add_library(openspeak_wayland STATIC ${wayland_files})
+    target_include_directories(openspeak_wayland PUBLIC ${generated})
+    set_target_properties(openspeak_wayland PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(openspeak_wayland PUBLIC PkgConfig::WAYLAND)
+    target_link_libraries(openspeak_ui PRIVATE openspeak_wayland)
 endif()
+# Known, but not compiled: wherever the texts for translation are collected, those of the other systems stay.
+file(GLOB of_systems RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS
+    app/*_windows.cpp app/*_linux.cpp app/*_qt.cpp app/*_other.cpp)
+get_target_property(compiled openspeak_ui SOURCES)
+list(REMOVE_ITEM of_systems ${compiled})
+set_source_files_properties(${of_systems} PROPERTIES HEADER_FILE_ONLY ON SKIP_AUTOMOC ON)
+target_sources(openspeak_ui PRIVATE ${of_systems})
 # Qt would otherwise turn ordinary words like "slots" into macros. The version is set in
 # CMakeLists.txt only, and also reaches the file properties and the installer.
 target_compile_definitions(openspeak_ui PUBLIC QT_NO_KEYWORDS
@@ -58,6 +94,15 @@ if(WIN32)
     target_sources(openspeak PRIVATE app/openspeak.rc)
 endif()
 target_link_libraries(openspeak PRIVATE openspeak_ui)
+if(NOT WIN32)
+    # Where Linux looks for programs. See scripts/build-appimage.py for the libraries.
+    set(app_id io.github.bonkersger.OpenSpeak)
+    set_target_properties(openspeak PROPERTIES INSTALL_RPATH $ORIGIN/../lib)
+    install(TARGETS openspeak RUNTIME DESTINATION bin)
+    install(FILES linux/${app_id}.desktop DESTINATION share/applications)
+    install(FILES linux/${app_id}.metainfo.xml DESTINATION share/metainfo)
+    install(FILES app/icons/openspeak.svg DESTINATION share/icons/hicolor/scalable/apps RENAME ${app_id}.svg)
+endif()
 
 qt_add_executable(openspeak-app-tests tests/app_test.cpp)
 target_link_libraries(openspeak-app-tests PRIVATE openspeak_ui Qt6::Test)
@@ -65,6 +110,16 @@ target_compile_definitions(openspeak-app-tests PRIVATE
     OPENSPEAK_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME app COMMAND openspeak-app-tests)
 set_tests_properties(app PROPERTIES SKIP_RETURN_CODE 77)
+
+if(NOT WIN32)
+    pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+    find_package(X11 REQUIRED COMPONENTS Xtst)
+    qt_add_executable(openspeak-linux-tests tests/linux_test.cpp)
+    target_link_libraries(openspeak-linux-tests PRIVATE openspeak_ui openspeak_wayland PkgConfig::WAYLAND_SERVER
+        Qt6::DBus Qt6::Test X11::X11 X11::Xtst)
+    find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
+    add_test(NAME linux COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:openspeak-linux-tests>)
+endif()
 
 # Embedded into the executables: resources of static libraries need extra care.
 file(GLOB icons RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS app/icons/*.svg)

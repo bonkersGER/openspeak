@@ -33,6 +33,10 @@ KeyButton::KeyButton(int code, const QString& name, QWidget* parent)
     setText(name_.isEmpty() ? tr("Choose…") : name_);
     setAutoDefault(false);
     connect(this, &QPushButton::clicked, this, [this] {
+        if (desktop_) {
+            Q_EMIT desktopWanted();
+            return;
+        }
         listening_ = true;
         setText(tr("Press a key or mouse button…"));
         grabKeyboard();
@@ -100,6 +104,11 @@ void KeyButton::clear() {
     name_.clear();
     stop();
     Q_EMIT keyChosen();
+}
+
+void KeyButton::showDesktopKey(const QString& name) {
+    desktop_ = true;
+    setText(name.isEmpty() ? tr("Choose…") : name);
 }
 
 void KeyButton::stop() {
@@ -171,10 +180,14 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     mode_->addItem(tr("When I speak"), static_cast<int>(TransmitMode::VoiceActivation));
     mode_->addItem(tr("While I hold a key"), static_cast<int>(TransmitMode::PushToTalk));
     mode_->addItem(tr("Always"), static_cast<int>(TransmitMode::Continuous));
-    if (!KeyWatcher::supported())
+    if (!audio_.keysSupported())
         mode_->removeItem(1);
     mode_->setCurrentIndex(std::max(0, mode_->findData(static_cast<int>(settings.gate.mode))));
-    connect(mode_, &QComboBox::activated, this, &SettingsDialog::collect);
+    connect(mode_, &QComboBox::activated, this, [this] {
+        collect();
+        if (settings_.gate.mode == TransmitMode::PushToTalk)
+            audio_.askForKeys();
+    });
     meter_ = new LevelMeter;
     threshold_ = slider(LevelMeter::kMinDb, LevelMeter::kMaxDb, static_cast<int>(settings.gate.thresholdDb));
     thresholdLabel_ = new QLabel{tr("Sensitivity")};
@@ -182,6 +195,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     threshold_->setAccessibleName(thresholdLabel_->text());
     keyLabel_ = new QLabel{tr("Key")};
     key_ = new KeyButton{settings.pushToTalkCode, settings.pushToTalkName};
+    key_->setObjectName("talkKey");
     connect(key_, &KeyButton::keyChosen, this, &SettingsDialog::collect);
     auto* transmit = new QGroupBox{tr("Transmit my voice")};
     auto* transmitForm = new QFormLayout{transmit};
@@ -199,6 +213,8 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
         none->setToolTip(tr("No key"));
         none->setAccessibleName(tr("No key"));
         connect(none, &QToolButton::clicked, button, &KeyButton::clear);
+        if (audio_.desktopKeys())
+            none->hide();  // The desktop has its own way for that.
         auto* row = new QHBoxLayout;
         row->addWidget(button, 1);
         row->addWidget(none);
@@ -221,11 +237,28 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     keysForm->addRow(tr("Speak with priority"), keyRow(priorityKey_, "priorityKey"));
     keysForm->addRow(tr("Microphone off and on"), keyRow(muteKey_, "muteKey"));
     keysForm->addRow(tr("Sound off and on"), keyRow(deafenKey_, "deafenKey"));
+#ifdef Q_OS_WIN
     keys->setToolTip(tr("They do nothing while a program with administrator rights is in front, as Windows keeps "
                         "keys from others then."));
+#endif
+    if (audio_.desktopKeys()) {
+        desktopKeys_ = new QLabel;
+        desktopKeys_->setObjectName("desktopKeys");
+        desktopKeys_->setWordWrap(true);
+        keysForm->addRow(desktopKeys_);
+        for (auto* button : {key_, whisperKey_, priorityKey_, muteKey_, deafenKey_})
+            connect(button, &KeyButton::desktopWanted, &audio_, &Audio::chooseKeys);
+        connect(&audio_, &Audio::desktopKeysChanged, this, &SettingsDialog::showDesktopKeys);
+        showDesktopKeys();
+    }
+    auto* noKeys = new QGroupBox{keys->title()};
+    auto* noKeysText = new QLabel{tr("This desktop tells no program about keys while another one is in front. It works "
+                                     "with newer desktops, and with those that use X11.")};
+    noKeysText->setWordWrap(true);
+    auto* noKeysLayout = new QVBoxLayout{noKeys};
+    noKeysLayout->addWidget(noKeysText);
     // Only ever hidden here: made visible without a parent, it would flash up as a window of its own.
-    if (!KeyWatcher::supported())
-        keys->hide();
+    (audio_.keysSupported() ? noKeys : keys)->hide();
 
     remoteControl_ = check(tr("Let a Stream Deck control OpenSpeak"), settings.remoteControl.value_or(false));
     remoteControl_->setObjectName("remoteControl");
@@ -523,7 +556,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     pages_ = tabs;
     // In the order of Page.
     tabs->addTab(page({devices, transmit, processing, hearing}), tr("Voice"));
-    tabs->addTab(page({keys, remote, sounds, notifications}), tr("Keys and sounds"));
+    tabs->addTab(page({keys, noKeys, remote, sounds, notifications}), tr("Keys and sounds"));
     tabs->addTab(page({view, startAndEnd, away, files, screens}), tr("Window"));
     tabs->addTab(page({profile, updates}), tr("Profile and updates"));
     auto* layout = new QVBoxLayout{this};
@@ -658,6 +691,22 @@ void SettingsDialog::showLastCheck(const QDateTime& when) {
     lastCheck_->setText(when.isValid() ? tr("Last successful check: %1")
                                              .arg(QLocale{}.toString(when.toLocalTime(), QLocale::ShortFormat))
                                        : tr("No check has been successful yet."));
+}
+
+void SettingsDialog::showDesktopKeys() {
+    const auto* desktop = audio_.desktopKeys();
+    const std::pair<KeyButton*, KeyAction> buttons[]{{key_, KeyAction::Talk},
+                                                     {whisperKey_, KeyAction::Whisper},
+                                                     {priorityKey_, KeyAction::Priority},
+                                                     {muteKey_, KeyAction::Mute},
+                                                     {deafenKey_, KeyAction::Deafen}};
+    const bool fixed = desktop->running() && !desktop->configurable();
+    for (const auto& [button, action] : buttons) {
+        button->showDesktopKey(desktop->trigger(action));
+        button->setEnabled(!fixed);
+    }
+    desktopKeys_->setText(fixed ? tr("Your desktop follows these keys. You can change them in its settings.")
+                                : tr("Your desktop follows these keys, and asks you for them in a window of its own."));
 }
 
 void SettingsDialog::updateMode() {

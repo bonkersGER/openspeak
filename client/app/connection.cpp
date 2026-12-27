@@ -51,6 +51,9 @@ const char* nameOf(CloseReason reason) {
     return "?";
 }
 
+/// Not through wide characters: outside of Windows, only names in English would survive that.
+std::filesystem::path toPath(const QString& path) { return path.toStdU16String(); }
+
 }  // namespace
 
 /// Carries events from the network threads to the user interface. Events of a
@@ -699,7 +702,7 @@ void Connection::offerFile(const QString& path, std::optional<std::uint32_t> to,
     if (!session_ || !me || !info.isReadable())
         return refused(NotOffered::Unusable);
     OwnFile file{info.absoluteFilePath(), info.fileName(), 0, {}, info.isDir()};
-    const std::filesystem::path local{file.path.toStdWString()};
+    const auto local = toPath(file.path);
     if (!file.folder) {
         if (info.isFile())
             file.items = {{{}, local, static_cast<std::uint64_t>(info.size())}};
@@ -990,7 +993,7 @@ void Connection::begin(std::uint64_t id, FilePeer peer) {
         const bool folder = t->folder;
         files.place = [part, folder, placed = QSet<QString>{}](const std::string& path) mutable -> std::filesystem::path {
             if (!folder)
-                return path.empty() ? std::filesystem::path{part.toStdWString()} : std::filesystem::path{};
+                return path.empty() ? toPath(part) : std::filesystem::path{};
             QString inside;
             for (const auto& name : QString::fromStdString(path).split(u'/')) {
                 if (name.isEmpty())
@@ -1002,7 +1005,7 @@ void Connection::begin(std::uint64_t id, FilePeer peer) {
                 return {};
             else
                 placed.insert(same);
-            return inside.isEmpty() ? std::filesystem::path{} : std::filesystem::path{(part + inside).toStdWString()};
+            return inside.isEmpty() ? std::filesystem::path{} : toPath(part + inside);
         };
     }
     try {
@@ -1076,7 +1079,7 @@ void Connection::onTransferEnded(std::uint64_t id, const std::string& error) {
         } else {
             // In one step, so that the file there before is only gone once the new one is there.
             std::error_code failed;
-            std::filesystem::rename(t->part.toStdWString(), t->path.toStdWString(), failed);
+            std::filesystem::rename(toPath(t->part), toPath(t->path), failed);
             saved = !failed;
         }
         if (!saved) {

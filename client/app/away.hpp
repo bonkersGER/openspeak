@@ -16,7 +16,7 @@ class AwayDetector : public QObject {
 public:
     using Clock = std::chrono::steady_clock;
     /// When keyboard or mouse were last used anywhere on the computer. Where that is unknown, as
-    /// on Linux so far, only what happens in this program counts.
+    /// on some desktops for Linux, only what happens in this program counts.
     using LastInput = std::function<Clock::time_point()>;
 
     explicit AwayDetector(QObject* parent = nullptr);

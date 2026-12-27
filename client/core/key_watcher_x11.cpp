@@ -189,7 +189,9 @@ std::optional<int> KeyWatcher::codeOf(std::string name) {
     const DisplayPtr display{XOpenDisplay(nullptr)};
     if (!display)
         return std::nullopt;
-    const auto code = XKeysymToKeycode(display.get(), XStringToKeysym(name.c_str()));
+    const auto symbol = XStringToKeysym(name.c_str());
+    // Asked for no symbol, it names a key without one.
+    const auto code = symbol == NoSymbol ? KeyCode{0} : XKeysymToKeycode(display.get(), symbol);
     return code == 0 ? std::nullopt : std::optional<int>{code};
 }
 

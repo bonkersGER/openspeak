@@ -192,6 +192,7 @@ Settings Settings::load() {
     s.connectAtStart = flag("server/connectAtStart", false);
     if (store.contains(QStringLiteral("remote/allowed")))
         s.remoteControl = flag("remote/allowed", false);
+    s.desktopKeys = flag("keys/desktop", false);
     s.muteCode = number("keys/muteCode", 0, 0, 0xffff);
     s.muteName = text("keys/muteName");
     s.deafenCode = number("keys/deafenCode", 0, 0, 0xffff);
@@ -279,6 +280,7 @@ void Settings::save() const {
     set("server/connectAtStart", connectAtStart);
     if (remoteControl)
         set("remote/allowed", *remoteControl);
+    set("keys/desktop", desktopKeys);
     set("keys/muteCode", muteCode);
     set("keys/muteName", muteName);
     set("keys/deafenCode", deafenCode);

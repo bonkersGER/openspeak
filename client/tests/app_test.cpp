@@ -751,7 +751,7 @@ private Q_SLOTS:
             QTRY_VERIFY(w.settings().servers.first().channel == talk);
         }
         if (!canProtect())
-            QSKIP("passwords are kept on Windows only");
+            QSKIP("there is no keyring to keep passwords with");
         const auto saved = Settings::load().servers.first();
         QCOMPARE(saved.nickname, QStringLiteral("anna"));
         QVERIFY(!saved.password.isEmpty());
@@ -1708,6 +1708,7 @@ private Q_SLOTS:
 
         // Not on a screen that others watch.
         a.connection().startSharing({});
+        a.setShared({QStringLiteral("Screen"), QGuiApplication::primaryScreen(), {}});
         QVERIFY(a.connection().sharing());
         b.connection().writeTo(anna, QStringLiteral("while sharing"));
         QTRY_VERIFY(chatText(a.get<QTabWidget>("conversations")->widget(1)->findChild<QTextBrowser*>()).contains(
@@ -3216,6 +3217,10 @@ private Q_SLOTS:
             QSKIP("no desktop to draw on");
         window.setPicture(1, colored(QColor{230, 60, 40}));
         window.setPicture(2, colored(QColor{30, 120, 200}));
+#ifndef Q_OS_WIN
+        if (!window.drawsWithGpu())
+            QSKIP("no graphics interface for drawing here");
+#endif
         QVERIFY(window.drawsWithGpu());
         const auto alike = [](QRgb a, QColor b) {
             return std::abs(qRed(a) - b.red()) <= 6 && std::abs(qGreen(a) - b.green()) <= 6 &&
@@ -3315,6 +3320,12 @@ private Q_SLOTS:
 
     void buttonsHaveRoom() {
         QFETCH(bool, texts);
+        // Room for all texts. Many fonts for Linux are wider than those of Windows.
+#ifdef Q_OS_WIN
+        constexpr int kWide = 1000;
+#else
+        constexpr int kWide = 1400;
+#endif
         Window a;
         a.login(port_, QStringLiteral("Anna"));
         QTRY_VERIFY_WITH_TIMEOUT(a.connection().voiceReady(), 10000);
@@ -3368,7 +3379,7 @@ private Q_SLOTS:
         };
         for (const auto theme : kThemes)
             for (const int percent : {100, 150})
-                for (const int width : {460, 380, 440, 500, 640, 760, 800, 1000}) {
+                for (const int width : {460, 380, 440, 500, 640, 760, 800, kWide}) {
                     applyTheme(theme, font, percent);
                     a.get<QPushButton>("priority")->show();  // Not everybody has it.
                     const auto where = QStringLiteral("%1-%2-%3").arg(static_cast<int>(theme)).arg(percent).arg(width);
@@ -3384,7 +3395,7 @@ private Q_SLOTS:
                     const auto* microphone = a.get<QPushButton>("microphone");
                     if (!texts)
                         QVERIFY(microphone->text().isEmpty());
-                    else if (width == 1000 && percent == 100)
+                    else if (width == kWide && percent == 100)
                         QVERIFY(!microphone->text().isEmpty());
                     // Only once, as the server ends the connection of whoever changes something too often.
                     const bool once = theme == Theme::System && percent == 100;
@@ -5004,6 +5015,10 @@ private Q_SLOTS:
         auto* hints = QGuiApplication::styleHints();
         const auto before = hints->colorScheme();
         hints->setColorScheme(Qt::ColorScheme::Dark);
+#ifndef Q_OS_WIN
+        if (hints->colorScheme() != Qt::ColorScheme::Dark)
+            QSKIP("no desktop that has other colors");
+#endif
         QTRY_VERIFY(window() < 80);
         QVERIFY(speakingColor().lightness() > 128);
         hints->setColorScheme(Qt::ColorScheme::Light);
@@ -5086,9 +5101,9 @@ private Q_SLOTS:
 
     void encoderFollowsTheSettings() {
         // Windows' own H.264 encoder stands in for a graphics card.
-        _putenv_s("OPENSPEAK_H264_SOFTWARE", "1");
+        qputenv("OPENSPEAK_H264_SOFTWARE", "1");
         struct Reset {
-            ~Reset() { _putenv_s("OPENSPEAK_H264_SOFTWARE", ""); }
+            ~Reset() { qunsetenv("OPENSPEAK_H264_SOFTWARE"); }
         } reset;
         if (!ScreenEngine::canShowH264())
             QSKIP("no H.264 here");
@@ -5493,6 +5508,7 @@ private Q_SLOTS:
             QFile f{folder.filePath(QStringLiteral("crash-%1.dmp").arg(n))};
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("x");
+            f.flush();  // Written later, it would get the time of then.
             QVERIFY(f.setFileTime(now.addSecs(-secondsAgo), QFileDevice::FileModificationTime));
         };
         for (int n = 0; n < 7; ++n)

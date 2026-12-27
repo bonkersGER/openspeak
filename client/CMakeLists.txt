@@ -108,6 +108,9 @@ option(OPENSPEAK_APP "Build the graphical client (needs Qt 6.8 or newer)" ON)
 if(OPENSPEAK_APP)
     include(app/app.cmake)
     list(APPEND targets openspeak_ui openspeak openspeak-app-tests)
+    if(NOT WIN32)
+        list(APPEND targets openspeak-linux-tests)
+    endif()
 endif()
 
 # Below, both systems get what makes a memory error harder to use for somebody who sends broken
@@ -136,7 +139,12 @@ foreach(target IN LISTS targets)
         endif()
         target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        # Designated initializers leave out members on purpose.
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
+        # Finds overlapping texts in ordinary std::string operations, where there are none (GCC bug 105329).
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+            target_compile_options(${target} PRIVATE -Wno-restrict)
+        endif()
         if(OPENSPEAK_SANITIZE)
             target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
             target_link_options(${target} PRIVATE -fsanitize=address,undefined)

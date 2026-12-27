@@ -406,9 +406,10 @@ all other dependencies, too:
 
 ```sh
 sudo apt install build-essential cmake nasm ninja-build pkg-config git curl zip unzip python3-venv \
-    libgl-dev libegl-dev libx11-dev libxi-dev libxkbcommon-dev libxtst-dev \
-    libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 libpulse0 libdrm2 libxext6 libxrandr2 \
-    xvfb xauth
+    libgl-dev libegl-dev libwayland-dev libx11-dev libxext-dev libxi-dev libxkbcommon-dev \
+    libxtst-dev wayland-protocols \
+    libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 libpulse0 libdrm2 libva2 libva-drm2 libxext6 \
+    libxrandr2 dbus xvfb xauth
 scripts/build-client.sh
 ```
 

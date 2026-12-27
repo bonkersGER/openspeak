@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/desktop_keys.hpp"
 #include "app/settings.hpp"
 #include "core/audio_device.hpp"
 #include "core/audio_engine.hpp"
@@ -52,6 +53,17 @@ public:
     void setPriorityButton(bool held);
     void setPriorityAllowed(bool allowed);
 
+    /// The keys that the desktop follows for us, or null where they are chosen in our settings.
+    const DesktopKeys* desktopKeys() const { return desktopKeys_.get(); }
+    /// Whether keys work while another program is in front.
+    bool keysSupported() const { return desktopKeys_ || KeyWatcher::supported(); }
+    /// What the key for this is called, or empty if there is none.
+    QString keyName(KeyAction action) const;
+    /// Asks the desktop for keys if it has not given us any, which may show a window.
+    void askForKeys();
+    /// The same, and lets the user change those there are.
+    void chooseKeys();
+
     /// Keeps the devices open for as long as it exists.
     class Use {
     public:
@@ -69,6 +81,8 @@ Q_SIGNALS:
     /// The keys for turning the microphone or all sound off and on were pressed.
     void muteKeyPressed();
     void deafenKeyPressed();
+    /// The desktop has given us other keys, or none.
+    void desktopKeysChanged();
 
 private:
     struct Direction {
@@ -92,6 +106,10 @@ private:
     void tryAgain(Direction& direction);
     void updateRetry();
     void watchKeys();
+    /// Whether anything is to be done with a key at the moment.
+    bool wanted(KeyAction action) const;
+    /// A key was pressed or let go. From any thread.
+    void useKey(KeyAction action, bool down);
     void closeDevices();
 
     /// A key that is only watched while it is needed.
@@ -124,6 +142,8 @@ private:
     Key priorityKey_;
     Key muteKey_;
     Key deafenKey_;
+    std::unique_ptr<DesktopKeys> desktopKeys_;
+    bool askedDesktop_ = false;  // Since the devices were last needed.
     bool open_ = false;  // The devices, which may still be while sounds end.
     QTimer close_;
 };

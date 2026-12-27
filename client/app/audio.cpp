@@ -33,6 +33,14 @@ Audio::Audio(bool useDevices, QObject* parent) : QObject{parent}, engine_{{}} {
             return {};
         }
     };
+    if (!KeyWatcher::supported() && DesktopKeys::supported()) {
+        desktopKeys_ = std::make_unique<DesktopKeys>();
+        connect(desktopKeys_.get(), &DesktopKeys::changed, this, [this](KeyAction action, bool down) {
+            if (!down || wanted(action))
+                useKey(action, down);
+        });
+        connect(desktopKeys_.get(), &DesktopKeys::triggersChanged, this, &Audio::desktopKeysChanged);
+    }
     if (!useDevices)
         return;
     try {
@@ -127,29 +135,92 @@ void Audio::Key::watch(int newCode, std::function<void(bool)> changed) {
         watcher.emplace(newCode, std::move(changed));
 }
 
-void Audio::watchKeys() {
-    const bool talk = users_ > 0 && settings_.gate.mode == TransmitMode::PushToTalk;
-    talkKey_.watch(talk ? settings_.pushToTalkCode : 0,
-                   [this](bool down) { engine_.setPushToTalk(down); });
-    whisperKey_.watch(users_ > 0 ? settings_.whisperCode : 0, [this](bool down) {
+bool Audio::wanted(KeyAction action) const {
+    return users_ > 0 && (action != KeyAction::Talk || settings_.gate.mode == TransmitMode::PushToTalk);
+}
+
+void Audio::useKey(KeyAction action, bool down) {
+    switch (action) {
+    case KeyAction::Talk:
+        engine_.setPushToTalk(down);
+        break;
+    case KeyAction::Whisper: {
         const std::lock_guard lock{keysMutex_};
         whisperKeyDown_ = down;
         engine_.setWhispering(whisperButton_ || whisperKeyDown_);
-    });
-    priorityKey_.watch(users_ > 0 ? settings_.priorityCode : 0, [this](bool down) {
+        break;
+    }
+    case KeyAction::Priority: {
         const std::lock_guard lock{keysMutex_};
         priorityKeyDown_ = down;
         updatePriority();
-    });
-    // They report on a thread of their own, and only pressing counts.
-    muteKey_.watch(users_ > 0 ? settings_.muteCode : 0, [this](bool down) {
+        break;
+    }
+    // Only pressing counts.
+    case KeyAction::Mute:
         if (down)
             QMetaObject::invokeMethod(this, &Audio::muteKeyPressed, Qt::QueuedConnection);
-    });
-    deafenKey_.watch(users_ > 0 ? settings_.deafenCode : 0, [this](bool down) {
+        break;
+    case KeyAction::Deafen:
         if (down)
             QMetaObject::invokeMethod(this, &Audio::deafenKeyPressed, Qt::QueuedConnection);
-    });
+        break;
+    }
+}
+
+void Audio::watchKeys() {
+    if (desktopKeys_) {
+        if (users_ > 0 && settings_.desktopKeys && !std::exchange(askedDesktop_, true))
+            desktopKeys_->start();
+        // It goes on following them, also those that are not wanted any more.
+        for (const auto action : {KeyAction::Talk, KeyAction::Whisper, KeyAction::Priority})
+            if (!wanted(action))
+                useKey(action, false);
+        return;
+    }
+    const auto watch = [this](Key& key, KeyAction action, int code) {
+        key.watch(wanted(action) ? code : 0, [this, action](bool down) { useKey(action, down); });
+    };
+    watch(talkKey_, KeyAction::Talk, settings_.pushToTalkCode);
+    watch(whisperKey_, KeyAction::Whisper, settings_.whisperCode);
+    watch(priorityKey_, KeyAction::Priority, settings_.priorityCode);
+    watch(muteKey_, KeyAction::Mute, settings_.muteCode);
+    watch(deafenKey_, KeyAction::Deafen, settings_.deafenCode);
+}
+
+QString Audio::keyName(KeyAction action) const {
+    if (desktopKeys_)
+        return desktopKeys_->trigger(action);
+    if (!KeyWatcher::supported())
+        return {};
+    const auto name = [](int code, const QString& text) { return code == 0 ? QString{} : text; };
+    switch (action) {
+    case KeyAction::Talk:
+        return name(settings_.pushToTalkCode, settings_.pushToTalkName);
+    case KeyAction::Whisper:
+        return name(settings_.whisperCode, settings_.whisperName);
+    case KeyAction::Priority:
+        return name(settings_.priorityCode, settings_.priorityName);
+    case KeyAction::Mute:
+        return name(settings_.muteCode, settings_.muteName);
+    case KeyAction::Deafen:
+        return name(settings_.deafenCode, settings_.deafenName);
+    }
+    return {};
+}
+
+void Audio::askForKeys() {
+    if (!desktopKeys_)
+        return;
+    askedDesktop_ = true;
+    desktopKeys_->start();
+}
+
+void Audio::chooseKeys() {
+    if (desktopKeys_ && desktopKeys_->running())
+        desktopKeys_->configure();
+    else
+        askForKeys();
 }
 
 void Audio::closeDevices() {
@@ -163,6 +234,7 @@ void Audio::closeDevices() {
 void Audio::setUsers(int users) {
     const int before = std::exchange(users_, users);
     if (before == 0 && users > 0) {
+        askedDesktop_ = false;
         close_.stop();
         if (!std::exchange(open_, true)) {
             speaker_.retry = microphone_.retry = {};

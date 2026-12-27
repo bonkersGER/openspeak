@@ -65,6 +65,8 @@ void RemoteControl::listenWhenFree(const QString& name, std::chrono::millisecond
         return;
     }
     taken_ = mutex;
+#else
+    (void)retry;
 #endif
     listen(name);
 }

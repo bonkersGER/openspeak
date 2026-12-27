@@ -97,6 +97,8 @@ public:
     RemoteControl& remoteControl() { return remote_; }
     /// What tells which window is in front; tests replace it.
     void setWindowInFront(std::function<std::optional<ScreenCapture::Source>()> inFront) { inFront_ = std::move(inFront); }
+    /// As if this were shared, for tests that show nobody a real screen.
+    void setShared(ScreenCapture::Source source) { shared_ = std::move(source); }
 
 Q_SIGNALS:
     /// The program shall end: the window was closed for good, or an installer replaces it.
@@ -111,6 +113,8 @@ private:
     void installUpdate();
     /// From the settings dialog, which only knows what the rest was when it was opened.
     void applyDialog(Settings chosen);
+    /// Tells everywhere which keys there are.
+    void showKeys();
     /// The bar above everything else that tells about a new version.
     enum class UpdateStep { Hidden, Offered, Downloading, Ready, Failed };
     void showUpdate(UpdateStep step, const QString& reason = {});

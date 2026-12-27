@@ -732,6 +732,29 @@
     </message>
 </context>
 <context>
+    <name>openspeak::app::DesktopKeys</name>
+    <message>
+        <source>Talk while held</source>
+        <translation>Sprechen, solange gehalten</translation>
+    </message>
+    <message>
+        <source>Whisper while held</source>
+        <translation>Flüstern, solange gehalten</translation>
+    </message>
+    <message>
+        <source>Speak with priority while held</source>
+        <translation>Mit Vorrang sprechen, solange gehalten</translation>
+    </message>
+    <message>
+        <source>Microphone off and on</source>
+        <translation>Mikrofon aus und ein</translation>
+    </message>
+    <message>
+        <source>Sound off and on</source>
+        <translation>Ton aus und ein</translation>
+    </message>
+</context>
+<context>
     <name>openspeak::app::KeyButton</name>
     <message>
         <source>Choose…</source>
@@ -964,6 +987,10 @@
     <message>
         <source>Transmits when you speak</source>
         <translation>Sendet, wenn du sprichst</translation>
+    </message>
+    <message>
+        <source>Choose a key to talk in the settings</source>
+        <translation>Wähle in den Einstellungen eine Taste zum Sprechen</translation>
     </message>
     <message>
         <source>Hold %1 to talk</source>
@@ -1861,6 +1888,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Ton aus und ein</translation>
     </message>
     <message>
+        <source>This desktop tells no program about keys while another one is in front. It works with newer desktops, and with those that use X11.</source>
+        <translation>Diese Desktop-Umgebung meldet Programmen keine Tasten, solange ein anderes im Vordergrund ist. Mit neueren Desktops und mit X11 geht es.</translation>
+    </message>
+    <message>
         <source>Let a Stream Deck control OpenSpeak</source>
         <translation>Steuerung durch ein Stream Deck erlauben</translation>
     </message>
@@ -2269,6 +2300,14 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Wie das System</translation>
     </message>
     <message>
+        <source>Your desktop follows these keys. You can change them in its settings.</source>
+        <translation>Deine Desktop-Umgebung achtet auf diese Tasten. Ändern kannst du sie in deren Einstellungen.</translation>
+    </message>
+    <message>
+        <source>Your desktop follows these keys, and asks you for them in a window of its own.</source>
+        <translation>Deine Desktop-Umgebung achtet auf diese Tasten und fragt dich in einem eigenen Fenster danach.</translation>
+    </message>
+    <message>
         <source>While you are connected, your fingerprint on that server is shown here. Admins find you by it.</source>
         <translation>Solange du verbunden bist, steht hier dein Fingerabdruck auf diesem Server. Daran finden dich Admins.</translation>
     </message>
@@ -2401,6 +2440,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Recording the sound has ended. Share again to go on with sound.</source>
         <translation>Die Aufnahme des Tons ist abgebrochen. Teile noch einmal, damit der Ton wieder dabei ist.</translation>
+    </message>
+    <message>
+        <source>Sharing sound works only on Windows so far.</source>
+        <translation>Ton teilen geht bisher nur unter Windows.</translation>
     </message>
 </context>
 <context>

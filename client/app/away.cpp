@@ -5,27 +5,9 @@
 
 #include <algorithm>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "app/last_input.hpp"
 
 namespace openspeak::app {
-namespace {
-
-AwayDetector::Clock::time_point systemLastInput() {
-#ifdef _WIN32
-    LASTINPUTINFO info{};
-    info.cbSize = sizeof(info);
-    if (GetLastInputInfo(&info)) {
-        // Both count milliseconds since the start and wrap around together.
-        const std::chrono::milliseconds idle{static_cast<DWORD>(GetTickCount() - info.dwTime)};
-        return AwayDetector::Clock::now() - idle;
-    }
-#endif
-    return AwayDetector::Clock::time_point::min();
-}
-
-}  // namespace
 
 AwayDetector::AwayDetector(QObject* parent) : AwayDetector{systemLastInput, Clock::now, parent} {
     QCoreApplication::instance()->installEventFilter(this);

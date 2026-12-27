@@ -108,6 +108,9 @@ struct Settings {
     bool connectAtStart = false;  ///< To the server used last.
     /// Whether a Stream Deck may press our buttons, see RemoteControl; nothing until asked.
     std::optional<bool> remoteControl;
+    /// The desktop has given us keys before, see DesktopKeys. Only then is it asked without the user
+    /// having wanted a key just now.
+    bool desktopKeys = false;
 
     /// Short sounds for what happens, at this share of the output volume; 0 for none.
     int soundPercent = 50;

@@ -175,6 +175,8 @@ int main(int argc, char** argv) {
     keepTimersExact();
     QApplication::setOrganizationName(QStringLiteral("OpenSpeak"));
     QApplication::setApplicationName(QStringLiteral("OpenSpeak"));
+    // The name of our .desktop file, by which desktops know whose windows, keys and permissions these are.
+    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.bonkersger.OpenSpeak"));
     applyScale();
     // Whoever makes a link decides about more than one argument. Qt must not see any: some make it
     // load parts of the program from other folders.
