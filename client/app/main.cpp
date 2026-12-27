@@ -6,7 +6,9 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QSettings>
+#include <QSocketNotifier>
 #include <QSslSocket>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QTranslator>
 
@@ -20,13 +22,18 @@
 // After windows.h, which it needs.
 #include <shellapi.h>
 #else
+#include <fcntl.h>
+#include <linux/close_range.h>
 #include <unistd.h>
+
+#include <csignal>
 #endif
 
 #include "app/first_picture.hpp"
 #include "app/log_file.hpp"
 #include "app/main_window.hpp"
 #include "app/menu_entry.hpp"
+#include "app/updates.hpp"
 
 namespace {
 
@@ -89,18 +96,23 @@ int crashOnPurpose(const QString& how) {
 }
 
 /// The size of everything in the window, chosen in the settings. Qt takes it only before it starts,
-/// and only if nobody set it from outside.
-void applyScale() {
+/// and only if nobody set it from outside. True if it did something.
+bool applyScale() {
     if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
-        return;
+        return false;
     const int percent = QSettings{}.value(QStringLiteral("view/scalePercent"), 100).toInt();
-    if (percent != 100 && percent >= 50 && percent <= 300)
-        qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0));
+    return percent != 100 && percent >= 50 && percent <= 300 &&
+           qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0));
 }
 
-/// Where a running OpenSpeak takes links that Windows opens in a new one, for this user.
+/// Where a running OpenSpeak takes links that the system opens in a new one, for this user.
 QString linkServerName() {
-    return QStringLiteral("OpenSpeak-links-") + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+#ifdef Q_OS_WIN
+    return QStringLiteral("OpenSpeak-links-") + qEnvironmentVariable("USERNAME");
+#else
+    // In a folder that nobody else gets into.
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/OpenSpeak-links");
+#endif
 }
 
 /// Hands the link to an OpenSpeak that runs already. True if one took it.
@@ -136,7 +148,16 @@ bool wakeRunning() {
 /// Takes links from programs started later, see passToRunning.
 void receiveLinks(QLocalServer& server, openspeak::app::MainWindow& window) {
     server.setSocketOptions(QLocalServer::UserAccessOption);
-    if (!server.listen(linkServerName())) {
+    const auto name = linkServerName();
+    bool listening = server.listen(name);
+#ifndef Q_OS_WIN
+    // One that crashed has left its socket behind, and nobody answers there.
+    if (QLocalSocket other; !listening && server.serverError() == QAbstractSocket::AddressInUseError) {
+        other.connectToServer(name);
+        listening = !other.waitForConnected(1000) && QLocalServer::removeServer(name) && server.listen(name);
+    }
+#endif
+    if (!listening) {
         // Another OpenSpeak of this user takes them already.
         openspeak::log::info("not taking links: " + server.errorString().toStdString());
         return;
@@ -174,6 +195,40 @@ void giveBackLibraryPath() {
     qunsetenv(kept);
 }
 
+#ifndef Q_OS_WIN
+int endings[2] = {-1, -1};
+
+/// Whoever logs out or uses "kill" ends the program as if its window had been closed for good: the
+/// server hears of it, and an update that waits for the end gets installed.
+void endOnSignals(openspeak::app::MainWindow& window) {
+    if (pipe2(endings, O_CLOEXEC | O_NONBLOCK) != 0)
+        return;
+    auto* notifier = new QSocketNotifier{endings[0], QSocketNotifier::Read, &window};
+    QObject::connect(notifier, &QSocketNotifier::activated, &window, [notifier, &window] {
+        notifier->setEnabled(false);
+        openspeak::log::info("asked to end by a signal");
+        window.quit();
+    });
+    struct sigaction action {};
+    action.sa_handler = [](int) { [[maybe_unused]] const auto written = write(endings[1], "", 1); };
+    // Asked for a second time, it ends in any case.
+    action.sa_flags = static_cast<int>(SA_RESETHAND) | SA_RESTART;
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+        sigaction(signal, &action, nullptr);
+}
+
+/// Goes on as the program in the AppImage, which has been replaced. Comes back only if that does
+/// not work.
+void startReplaced() {
+    auto file = QFile::encodeName(openspeak::app::ownAppImage());
+    char* arguments[] = {file.data(), nullptr};
+    // The old AppImage stays mounted as long as anybody has this open, which nobody needs any more.
+    close_range(3, ~0U, CLOSE_RANGE_CLOEXEC);
+    execv(file.constData(), arguments);
+    openspeak::log::warning("could not start again");
+}
+#endif
+
 }  // namespace
 
 /// Windows 11 makes the timers of a program coarse while its window is covered or minimized. Then
@@ -195,7 +250,7 @@ int main(int argc, char** argv) {
     QApplication::setApplicationName(QStringLiteral("OpenSpeak"));
     // The name of our .desktop file, by which desktops know whose windows, keys and permissions these are.
     QGuiApplication::setDesktopFileName(QStringLiteral("io.github.bonkersger.OpenSpeak"));
-    applyScale();
+    [[maybe_unused]] const bool scaled = applyScale();
     // Whoever makes a link decides about more than one argument. Qt must not see any: some make it
     // load parts of the program from other folders.
     const auto given = givenArguments(argc, argv);
@@ -240,13 +295,15 @@ int main(int argc, char** argv) {
     // still be open when it ends.
     QApplication::setQuitOnLastWindowClosed(false);
     // Not on the stack, which goes into crash reports: it knows the secret of the profile.
-    const auto window = std::make_unique<openspeak::app::MainWindow>();
+    auto window = std::make_unique<openspeak::app::MainWindow>();
     QObject::connect(window.get(), &openspeak::app::MainWindow::quitRequested, &app, &QApplication::quit,
                      Qt::QueuedConnection);
     window->show();
     QLocalServer links;
     receiveLinks(links, *window);
-#ifdef Q_OS_WIN
+#ifndef Q_OS_WIN
+    endOnSignals(*window);
+#else
     window->remoteControl().listenWhenFree(QStringLiteral("OpenSpeak-control-") + qEnvironmentVariable("USERNAME"));
 #endif
     if (!link.isEmpty())
@@ -257,5 +314,14 @@ int main(int argc, char** argv) {
     window->askAboutCrashes(openspeak::app::newCrashReports(openspeak::app::logFolder()));
     const int result = QApplication::exec();
     openspeak::log::info("OpenSpeak ended");
+#ifndef Q_OS_WIN
+    if (window->restartWanted()) {
+        links.close();
+        window.reset();  // Leaves the server, the devices and the screen first.
+        if (scaled)
+            qunsetenv("QT_SCALE_FACTOR");  // It may have changed since.
+        startReplaced();
+    }
+#endif
     return result;
 }

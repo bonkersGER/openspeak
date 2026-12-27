@@ -1025,6 +1025,10 @@
         <translation>der Installer konnte nicht gestartet werden</translation>
     </message>
     <message>
+        <source>the file of OpenSpeak cannot be replaced</source>
+        <translation>die Datei von OpenSpeak lässt sich nicht ersetzen</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>

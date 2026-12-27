@@ -76,11 +76,16 @@ public:
     /// Asks whether there is a newer version. Only a check that was `asked` for offers a version
     /// that was skipped.
     void checkForUpdates(bool asked);
-    /// What starts a downloaded installer; tests replace it. True if it started. With `restart`,
-    /// it also ends the program, and the installer starts it again afterwards.
+    /// What starts a downloaded installer, or replaces the AppImage; tests replace it. True if that
+    /// worked. With `restart`, it also ends the program, which starts again afterwards.
     void setInstaller(std::function<bool(const QString& path, bool restart)> install) { install_ = std::move(install); }
     /// When the program ends: installs an update that is waiting for that.
     void installOnQuit();
+    /// Whether whoever started the program shall start it again once it has ended, as another
+    /// version. On Windows, the installer does.
+    bool restartWanted() const { return restartWanted_; }
+    /// Ends the program, even if closing the window does not.
+    void quit();
     /// After a crash: offers to open the folder with the `reports`, if there are any.
     void askAboutCrashes(const QStringList& reports);
     /// Who we are on servers. Tests give every window one of its own.
@@ -119,7 +124,6 @@ private:
     enum class UpdateStep { Hidden, Offered, Downloading, Ready, Failed };
     void showUpdate(UpdateStep step, const QString& reason = {});
 
-    void quit();
     void connectToServer();
     /// Asks once whether to trust a certificate the server made for itself.
     void askToTrust(const ServerAddress& server, const QString& fingerprint);
@@ -190,6 +194,7 @@ private:
     QString installer_;    ///< Downloaded and checked.
     bool installNow_ = false;    ///< Installs as soon as the download is done.
     bool installOnQuit_ = false;
+    bool restartWanted_ = false;
     bool sessionEnding_ = false;  ///< Windows shuts down, or ends this program for an installer.
     std::function<bool(const QString&, bool)> install_;
     QWidget* updateBar_;

@@ -5,7 +5,7 @@ bringt ihn auf den Stand des Windows-Clients und wird Schritt für Schritt abgea
 
 ## 1. Ziel
 
-Eine Datei `OpenSpeak-x.y.z-x86_64.AppImage` pro Version, neben dem Installer für Windows. Sie läuft ohne
+Eine Datei `OpenSpeak-x86_64.AppImage` pro Version, neben dem Installer für Windows. Sie läuft ohne
 Installation auf jeder verbreiteten Distribution ab glibc 2.36: Debian 12, Ubuntu 24.04, Mint 22, Fedora,
 Arch, SteamOS. X11 und Wayland zählen beide, denn die meisten neuen Systeme starten mit Wayland.
 
@@ -97,7 +97,8 @@ sagt nur X11: Bei einem Fenster unter Wayland gibt es keinen Ton, denn alles mit
 
 ### Schritt 8: Updates
 Der Client sucht wie unter Windows nach neuen Versionen, prüft die Prüfsumme und ersetzt die AppImage-Datei beim
-Beenden. Liegt sie in einem Ordner, in den er nicht schreiben darf, zeigt er die Downloadseite.
+Beenden. Liegt sie in einem Ordner, in den er nicht schreiben darf, zeigt er die Downloadseite. Die Datei
+heißt deshalb in jeder Version gleich: Ihr Name bleibt beim Ersetzen, und Verknüpfungen darauf auch.
 
 ### Schritt 9: Feinschliff und Veröffentlichung
 Desktops ohne Infobereich (GNOME) und deren Benachrichtigungen, README, Roadmap, Checkliste und Changelog,
@@ -128,5 +129,5 @@ AppImage im Release samt Herkunftsnachweis.
 - [x] Schritt 5: H.264 ansehen
 - [x] Schritt 6: Bildschirm teilen (VA-API und NVENC ungeprüft, siehe Risiken)
 - [x] Schritt 7: Ton des Bildschirms
-- [ ] Schritt 8: Updates
+- [x] Schritt 8: Updates
 - [ ] Schritt 9: Feinschliff und Veröffentlichung

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Packs the Linux client into one file that runs on any current distribution:
-client/build/appimage/OpenSpeak-x.y.z-x86_64.AppImage
+client/build/appimage/OpenSpeak-x86_64.AppImage
 
 Build the client with scripts/build-client.sh first, on Debian 12: what is built with a newer C library
 does not start with an older one. Needs patchelf, binutils and squashfs-tools.
@@ -203,8 +203,10 @@ def runtime() -> bytes:
 def main() -> None:
     if not (BUILD / "Release" / "openspeak").exists():
         sys.exit("the client is missing, run scripts/build-client.sh first")
+    packed = version()
     out = BUILD / "appimage"
-    result = out / f"OpenSpeak-{version()}-x86_64.AppImage"
+    # Not with the version, as it keeps its name when it updates itself.
+    result = out / "OpenSpeak-x86_64.AppImage"
     shutil.rmtree(out, ignore_errors=True)
     app = out / "AppDir"
     usr = app / "usr"
@@ -245,7 +247,7 @@ def main() -> None:
     result.write_bytes(runtime() + image.read_bytes())
     result.chmod(0o755)
     image.unlink()
-    print(f"{result} ({result.stat().st_size / 1e6:.0f} MB)")
+    print(f"{result}: OpenSpeak {packed}, {result.stat().st_size / 1e6:.0f} MB")
 
 
 if __name__ == "__main__":

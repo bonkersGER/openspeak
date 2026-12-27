@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -11,6 +12,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVersionNumber>
@@ -34,7 +36,12 @@ constexpr qsizetype kMaxNotes = 20000;
 constexpr int kTimeoutMs = 30000;
 
 QDir downloads() {
+#ifdef Q_OS_WIN
     return QDir{QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/OpenSpeak")};
+#else
+    // The one for temporary files belongs to all users there, and is often in memory.
+    return QDir{QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/updates")};
+#endif
 }
 
 std::optional<QVersionNumber> versionOf(QString text) {
@@ -90,11 +97,10 @@ std::optional<Release> parseRelease(const QByteArray& json) {
     if (page.scheme() == QLatin1StringView{"https"})
         release.page = page;
     release.notes = object.value(QLatin1StringView{"body"}).toString().left(kMaxNotes).trimmed();
-    static const QRegularExpression installer{QStringLiteral(R"(^OpenSpeak-Setup-[0-9.]+\.exe$)")};
     static const QRegularExpression digest{QStringLiteral(R"(^sha256:([0-9a-fA-F]{64})$)")};
     for (const auto& value : object.value(QLatin1StringView{"assets"}).toArray()) {
         const auto asset = value.toObject();
-        if (!installer.match(asset.value(QLatin1StringView{"name"}).toString()).hasMatch())
+        if (asset.value(QLatin1StringView{"name"}).toString() != installerName(release.version))
             continue;
         const auto hash = digest.match(asset.value(QLatin1StringView{"digest"}).toString());
         const QUrl url{asset.value(QLatin1StringView{"browser_download_url"}).toString()};
@@ -119,17 +125,62 @@ QString plainNotes(QString markdown) {
 
 void removeOldInstallers() {
     auto folder = downloads();
-    for (const auto& name : folder.entryList({QStringLiteral("OpenSpeak-Setup-*.exe"), QStringLiteral("OpenSpeak-Setup-*.exe.part")},
-                                             QDir::Files))
+    const auto any = installerName(QStringLiteral("*"));
+    for (const auto& name : folder.entryList({any, any + QStringLiteral(".part")}, QDir::Files))
         folder.remove(name);
+}
+
+QString installerName(const QString& version) {
+#ifdef Q_OS_WIN
+    return QStringLiteral("OpenSpeak-Setup-%1.exe").arg(version);
+#else
+    // Without the version: the file keeps its name when it becomes another one.
+    Q_UNUSED(version);
+    return QStringLiteral("OpenSpeak-x86_64.AppImage");
+#endif
+}
+
+QString ownAppImage() {
+#ifndef Q_OS_WIN
+    const auto image = qEnvironmentVariable("APPIMAGE"), folder = qEnvironmentVariable("APPDIR");
+    // Programs that another AppImage starts see these as well. Theirs is not ours to replace.
+    if (!image.isEmpty() && !folder.isEmpty() &&
+        QCoreApplication::applicationFilePath().startsWith(QDir{folder}.canonicalPath() + u'/'))
+        return QFileInfo{image}.canonicalFilePath();
+#endif
+    return {};
 }
 
 bool updatesSupported() {
 #ifdef Q_OS_WIN
     return true;
 #else
-    return false;  // Packages of the system will do that.
+    return !ownAppImage().isEmpty();
 #endif
+}
+
+bool updatesInstallable() {
+#ifdef Q_OS_WIN
+    return true;
+#else
+    const QFileInfo file{ownAppImage()};
+    return file.isWritable() && QFileInfo{file.path()}.isWritable();
+#endif
+}
+
+bool replaceProgram(const QString& from, const QByteArray& sha256, const QString& target) {
+    QFile source{from};
+    QSaveFile file{target};  // Has the permissions of the one that is there.
+    if (!QFileInfo::exists(target) || !source.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly))
+        return false;
+    QCryptographicHash hash{QCryptographicHash::Sha256};
+    while (!source.atEnd()) {
+        const auto data = source.read(1024 * 1024);
+        if (data.isEmpty() || file.write(data) != data.size())
+            return false;
+        hash.addData(data);
+    }
+    return hash.result() == sha256 && file.commit();
 }
 
 bool updatesForbidden() {
@@ -253,7 +304,7 @@ void Updates::download(const Release& release) {
         return;
     }
     release_ = release;
-    file_ = std::make_unique<QFile>(folder.filePath(QStringLiteral("OpenSpeak-Setup-%1.exe.part").arg(release.version)));
+    file_ = std::make_unique<QFile>(folder.filePath(installerName(release.version) + QStringLiteral(".part")));
     if (!file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         file_.reset();
         Q_EMIT downloadFailed(tr("there is no room for it on this computer"));

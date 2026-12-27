@@ -332,6 +332,14 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
         showUpdate(UpdateStep::Hidden);
     });
     install_ = [this](const QString& path, bool restart) {
+        if (const auto image = ownAppImage(); !image.isEmpty()) {
+            if (!replaceProgram(path, offered_->sha256, image))
+                return false;
+            restartWanted_ = restart;
+            if (restart)
+                quit();
+            return true;
+        }
         // The installer remembers whether it was for everybody and asks for the rights it needs,
         // and closes what is still running. Started on quitting, it shows nothing.
         QStringList arguments{restart ? QStringLiteral("/SILENT") : QStringLiteral("/VERYSILENT"),
@@ -1133,7 +1141,10 @@ void MainWindow::checkForUpdates(bool asked) {
         updates_.check(asked);
 }
 
-void MainWindow::offerUpdate(const Release& release, bool asked) {
+void MainWindow::offerUpdate(const Release& found, bool asked) {
+    auto release = found;
+    if (!updatesInstallable())
+        release.installer.clear();  // The page has it.
     if (!asked && release.version == settings_.skippedVersion)
         return;
     // What is already on its way stays.
@@ -1172,7 +1183,8 @@ void MainWindow::installOnQuit() {
         return;
     }
     log::info("installing OpenSpeak " + offered_->version.toStdString() + " on quitting");
-    install_(installer_, false);
+    if (!install_(installer_, false))
+        log::error("that did not work");
 }
 
 void MainWindow::installUpdate() {
@@ -1197,7 +1209,8 @@ void MainWindow::installUpdate() {
     }
     log::info("starting the installer of OpenSpeak " + offered_->version.toStdString());
     if (!install_(installer_, true)) {
-        showUpdate(UpdateStep::Failed, tr("the installer could not be started"));
+        showUpdate(UpdateStep::Failed, ownAppImage().isEmpty() ? tr("the installer could not be started")
+                                                               : tr("the file of OpenSpeak cannot be replaced"));
         return;
     }
     // It ends this program, which must not start another one on the way out.

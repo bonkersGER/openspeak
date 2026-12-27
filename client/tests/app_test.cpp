@@ -82,6 +82,8 @@
 #include "core/gpu_frame_windows.hpp"
 // A macro of the Windows headers, a name here.
 #undef small
+#else
+#include <unistd.h>
 #endif
 
 #include "app/level_meter.hpp"
@@ -245,8 +247,9 @@ struct FakeWeb : QTcpServer {
     }
     /// A release with an installer, whose checksum is `announced` or the real one.
     void publish(const QString& version, const QByteArray& installer, const QByteArray& announced = {}) {
-        const auto name = QStringLiteral("OpenSpeak-Setup-%1.exe").arg(version);
-        files[QStringLiteral("/") + name] = {200, installer};
+        const auto name = installerName(version);
+        const auto path = pathOf(version);
+        files[path] = {200, installer};
         const auto hash =
             announced.isEmpty() ? QCryptographicHash::hash(installer, QCryptographicHash::Sha256) : announced;
         const auto release = QString::fromUtf8(json(
@@ -256,9 +259,35 @@ struct FakeWeb : QTcpServer {
         files[QStringLiteral("/latest")] = {
             200, release.arg(version, name)
                      .arg(installer.size())
-                     .arg(url(QStringLiteral("/") + name), QString::fromLatin1(hash.toHex()))
+                     .arg(url(path), QString::fromLatin1(hash.toHex()))
                      .toUtf8()};
     }
+    static QString pathOf(const QString& version) { return u'/' + version + u'/' + installerName(version); }
+};
+
+/// This program as if it had been started from an AppImage, which only counts on Linux.
+struct AsAppImage {
+    AsAppImage() {
+        QFile file{path};
+        if (!folder.isValid() || !file.open(QIODevice::WriteOnly) || file.write("old") != 3 ||
+            !file.setPermissions(file.permissions() | QFile::ExeOwner))
+            qFatal("no room for a program");
+        qputenv("APPIMAGE", QFile::encodeName(path));
+        qputenv("APPDIR", QFile::encodeName(QCoreApplication::applicationDirPath()));
+    }
+    ~AsAppImage() {
+        qunsetenv("APPIMAGE");
+        qunsetenv("APPDIR");
+    }
+    AsAppImage(const AsAppImage&) = delete;
+    AsAppImage& operator=(const AsAppImage&) = delete;
+    QByteArray content() const {
+        QFile file{path};
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    }
+
+    QTemporaryDir folder;
+    QString path = folder.filePath(QStringLiteral("My OpenSpeak.AppImage"));
 };
 
 /// Reaches what the clipboard would.
@@ -2042,26 +2071,27 @@ private Q_SLOTS:
         QVERIFY(!isNewer(QStringLiteral("0.2.0-beta"), QStringLiteral("0.1.0")));
         QVERIFY(!isNewer(QStringLiteral("x"), QStringLiteral("0.1.0")));
 
-        const auto release = [](const QByteArray& text) { return parseRelease(text); };
+        const auto name = installerName(QStringLiteral("0.2.0"));
+        const auto release = [&](QByteArray text) { return parseRelease(text.replace("FILE", name.toLatin1())); };
         const auto full = release(json(
             "{'tag_name': 'v0.2.0', 'html_url': 'https://github.com/x/y/releases/tag/v0.2.0', "
-            "'body': '\\n- Neu\\n', 'assets': [{'name': 'notes.txt'}, {'name': 'OpenSpeak-Setup-0.2.0.exe', 'size': 100, "
-            "'browser_download_url': 'https://github.com/x/y/releases/download/v0.2.0/OpenSpeak-Setup-0.2.0.exe', "
+            "'body': '\\n- Neu\\n', 'assets': [{'name': 'notes.txt'}, {'name': 'FILE', 'size': 100, "
+            "'browser_download_url': 'https://github.com/x/y/releases/download/v0.2.0/FILE', "
             "'digest': 'sha256:a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'}]}"));
         QVERIFY(full);
         QCOMPARE(full->version, QStringLiteral("0.2.0"));
         QCOMPARE(full->size, 100);
         QCOMPARE(full->notes, QStringLiteral("- Neu"));
         QCOMPARE(full->sha256.toHex(), QByteArray{"a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"});
-        QVERIFY(full->installer.toString().endsWith(QStringLiteral("OpenSpeak-Setup-0.2.0.exe")));
+        QVERIFY(full->installer.toString().endsWith(name));
         // Without a checksum, or from an unencrypted address elsewhere, only the page is offered.
         const auto unchecked = release(json(
             "{'tag_name': 'v0.2.0', 'html_url': 'https://example.org', 'assets': [{'name': "
-            "'OpenSpeak-Setup-0.2.0.exe', 'size': 100, 'browser_download_url': 'https://example.org/a.exe'}]}"));
+            "'FILE', 'size': 100, 'browser_download_url': 'https://example.org/a'}]}"));
         QVERIFY(unchecked && unchecked->installer.isEmpty() && !unchecked->page.isEmpty());
         const auto plain = release(json(
-            "{'tag_name': 'v0.2.0', 'assets': [{'name': 'OpenSpeak-Setup-0.2.0.exe', 'size': 100, "
-            "'browser_download_url': 'http://example.org/a.exe', "
+            "{'tag_name': 'v0.2.0', 'assets': [{'name': 'FILE', 'size': 100, "
+            "'browser_download_url': 'http://example.org/a', "
             "'digest': 'sha256:a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'}]}"));
         QVERIFY(plain && plain->installer.isEmpty());
         QVERIFY(!release(json("{'tag_name': 'v0.2.0', 'prerelease': true}")));
@@ -2230,8 +2260,11 @@ private Q_SLOTS:
     }
 
     void updatesAreOffered() {
-        if (!updatesSupported())
-            QSKIP("only the Windows client updates itself");
+#ifndef Q_OS_WIN
+        QVERIFY2(!updatesSupported(), "the system does that for packages");
+#endif
+        const AsAppImage image;
+        QVERIFY(updatesSupported());
         FakeWeb web;
         QByteArray installer(300 * 1024, 'x');
         qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
@@ -2259,7 +2292,9 @@ private Q_SLOTS:
         // All fit into the narrow window, on as many lines as that takes.
         for (const auto* button : bar->findChildren<QPushButton*>()) {
             QTRY_VERIFY2(button->width() >= button->sizeHint().width(), qPrintable(button->text()));
-            QVERIFY2(bar->rect().contains({button->mapTo(bar, QPoint{}), button->size()}), qPrintable(button->text()));
+            // The bar takes a moment longer to have room for all lines.
+            QTRY_VERIFY2(bar->rect().contains({button->mapTo(bar, QPoint{}), button->size()}),
+                         qPrintable(button->text()));
         }
         picture(w, QStringLiteral("27-update"));
 
@@ -2299,7 +2334,7 @@ private Q_SLOTS:
         w.get<QPushButton>("updateNow")->click();
         QTRY_VERIFY(!started.isEmpty());
         QVERIFY(restart);
-        QVERIFY(started.endsWith(QStringLiteral("OpenSpeak-Setup-9.0.0.exe")));
+        QCOMPARE(QFileInfo{started}.fileName(), installerName(QStringLiteral("9.0.0")));
         QFile file{started};
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(file.readAll() == installer);
@@ -2313,7 +2348,7 @@ private Q_SLOTS:
         QVERIFY(w.get<QLabel>("updateText")->text().contains(QStringLiteral("when you quit")));
         QVERIFY(!w.get<QPushButton>("updateOnQuit")->isVisible());
         w.installOnQuit();
-        QVERIFY(started.endsWith(QStringLiteral("OpenSpeak-Setup-9.0.0.exe")));
+        QCOMPARE(QFileInfo{started}.fileName(), installerName(QStringLiteral("9.0.0")));
         QVERIFY(!restart);
 
         // Installed at once after all, only one installer runs, not another one on quitting.
@@ -2341,10 +2376,12 @@ private Q_SLOTS:
         QTRY_COMPARE(installers, 2);
 
         // An installer that cannot be started stays offered.
-        w.setInstaller([&](const QString& path, bool) {
+        w.setInstaller([&]([[maybe_unused]] const QString& path, bool) {
+#ifdef Q_OS_WIN
             // Nobody can replace it at this moment.
             QFile locked{path};
             [&] { QVERIFY(!locked.open(QIODevice::ReadWrite)); }();
+#endif
             return false;
         });
         w.get<QPushButton>("updateNow")->click();
@@ -2365,9 +2402,81 @@ private Q_SLOTS:
         QCOMPARE(installers, 2);
     }
 
+    void appImagesAreReplaced() {
+#ifdef Q_OS_WIN
+        QSKIP("only on Linux");
+#else
+        const AsAppImage image;
+        const QByteArray content(3 * 1024 * 1024 + 5, 'n');
+        FakeWeb web;
+        web.publish(QStringLiteral("9.0.0"), content);
+        qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
+        {
+            // At once, and whoever started the program starts it again.
+            Window w;
+            QSignalSpy quit{&w, &MainWindow::quitRequested};
+            w.checkForUpdates(false);
+            QTRY_VERIFY(w.get<QWidget>("updateBar")->isVisible());
+            QCOMPARE(image.content(), QByteArray{"old"});
+            QVERIFY(!w.restartWanted());
+            w.get<QPushButton>("updateNow")->click();
+            QCOMPARE(quit.size(), 1);
+            QVERIFY(w.restartWanted());
+            QVERIFY(image.content() == content);
+            QVERIFY(QFileInfo{image.path}.isExecutable());
+            // Nothing is left next to it.
+            QCOMPARE(QDir{image.folder.path()}.entryList(QDir::Files | QDir::Hidden).size(), 1);
+        }
+        web.publish(QStringLiteral("9.0.1"), "even newer");
+        {
+            // Or when the program ends, for the next time.
+            Window w;
+            w.checkForUpdates(false);
+            QTRY_VERIFY(w.get<QPushButton>("updateOnQuit")->isVisible());
+            w.get<QPushButton>("updateOnQuit")->click();
+            QVERIFY(image.content() == content);
+            w.installOnQuit();
+            QCOMPARE(image.content(), QByteArray{"even newer"});
+            QVERIFY(!w.restartWanted());
+        }
+        {
+            // Moved while the program runs, there is nothing to replace.
+            Window w;
+            w.checkForUpdates(false);
+            QTRY_VERIFY(w.get<QWidget>("updateBar")->isVisible());
+            const auto target = ownAppImage();
+            QVERIFY(QFile::rename(image.path, image.path + QStringLiteral(".old")));
+            QVERIFY(!replaceProgram(image.path + QStringLiteral(".old"), {}, target));
+            QVERIFY(!QFile::exists(image.path));
+            QVERIFY(QFile::rename(image.path + QStringLiteral(".old"), image.path));
+        }
+        // Not with anything but what was announced.
+        QVERIFY(!replaceProgram(image.path, QByteArray(32, 'x'), image.path));
+        QCOMPARE(image.content(), QByteArray{"even newer"});
+        {
+            // Where only others may write, the browser has to do.
+            QVERIFY(QFile::setPermissions(image.folder.path(), QFile::ReadOwner | QFile::ExeOwner));
+            const auto writable = updatesInstallable();
+            Window w;
+            w.checkForUpdates(false);
+            QTRY_VERIFY(w.get<QWidget>("updateBar")->isVisible());
+            QCOMPARE(w.get<QPushButton>("updateNow")->text(),
+                     writable ? QStringLiteral("Install now") : QStringLiteral("Download"));
+            QVERIFY(QFile::setPermissions(image.folder.path(),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            // An administrator may write anywhere.
+            QCOMPARE(writable, geteuid() == 0);
+        }
+        qunsetenv("OPENSPEAK_UPDATE_URL");
+        // Programs that another AppImage has started are not in it.
+        const QTemporaryDir elsewhere;
+        qputenv("APPDIR", QFile::encodeName(elsewhere.path()));
+        QVERIFY(!updatesSupported());
+#endif
+    }
+
     void serversAskForUpdates() {
-        if (!updatesSupported())
-            QSKIP("only the Windows client updates itself");
+        const AsAppImage image;
         FakeWeb web;
         web.publish(QStringLiteral("9.0.0"), QByteArray(1024, 'x'));
         qputenv("OPENSPEAK_UPDATE_URL", web.url(QStringLiteral("/latest")).toUtf8());
@@ -2393,6 +2502,7 @@ private Q_SLOTS:
     }
 
     void changedInstallersAreRefused() {
+        removeOldInstallers();  // Of other tests.
         FakeWeb web;
         Updates updates{web.url(QStringLiteral("/latest")), QStringLiteral("0.1.0")};
         QSignalSpy available{&updates, &Updates::available};
@@ -2424,12 +2534,17 @@ private Q_SLOTS:
         updates.download(release);
         QTRY_COMPARE(downloadFailed.size(), 1);
         QCOMPARE(downloaded.size(), 0);
+#ifdef Q_OS_WIN
         const QDir folder{QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/OpenSpeak")};
-        QVERIFY(!folder.exists(QStringLiteral("OpenSpeak-Setup-0.2.0.exe")));
-        QVERIFY(!folder.exists(QStringLiteral("OpenSpeak-Setup-0.2.0.exe.part")));
+#else
+        const QDir folder{QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/updates")};
+#endif
+        QVERIFY(folder.exists());
+        QVERIFY(!folder.exists(installerName(QStringLiteral("0.2.0"))));
+        QVERIFY(!folder.exists(installerName(QStringLiteral("0.2.0")) + QStringLiteral(".part")));
 
         // Bigger than announced stops early.
-        web.files[QStringLiteral("/OpenSpeak-Setup-0.2.0.exe")] = {200, real + real};
+        web.files[FakeWeb::pathOf(QStringLiteral("0.2.0"))] = {200, real + real};
         updates.download(release);
         QTRY_COMPARE(downloadFailed.size(), 2);
 
@@ -2437,18 +2552,18 @@ private Q_SLOTS:
         web.publish(QStringLiteral("0.3.0"), real);
         updates.check(true);
         QTRY_COMPARE(available.size(), 2);
-        web.files[QStringLiteral("/OpenSpeak-Setup-0.2.0.exe")] = {200, real};
+        web.files[FakeWeb::pathOf(QStringLiteral("0.2.0"))] = {200, real};
         updates.download(release);
         QVERIFY(updates.downloading());
         updates.download(available.last().first().value<Release>());
         QTRY_COMPARE(downloaded.size(), 1);
         QTest::qWait(200);
         QCOMPARE(downloaded.size(), 1);
-        QVERIFY(downloaded.first().first().toString().endsWith(QStringLiteral("OpenSpeak-Setup-0.3.0.exe")));
+        QCOMPARE(QFileInfo{downloaded.first().first().toString()}.fileName(), installerName(QStringLiteral("0.3.0")));
         QCOMPARE(downloadFailed.size(), 2);
 
         // What is left from earlier updates goes.
-        QFile old{folder.filePath(QStringLiteral("OpenSpeak-Setup-0.0.9.exe"))};
+        QFile old{folder.filePath(installerName(QStringLiteral("0.0.9")))};
         QVERIFY(old.open(QIODevice::WriteOnly));
         old.close();
         removeOldInstallers();

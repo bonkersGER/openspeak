@@ -21,7 +21,7 @@ struct Release {
     QString version;     ///< "1.2.3"
     QUrl page;           ///< What is new, for the browser.
     QString notes;       ///< What is new, in Markdown. May be empty.
-    QUrl installer;      ///< Empty if there is none that can be checked.
+    QUrl installer;      ///< Or the AppImage. Empty if there is none that can be checked.
     QByteArray sha256;   ///< Of the installer.
     qint64 size = 0;     ///< Of the installer.
 };
@@ -33,14 +33,24 @@ std::optional<Release> parseRelease(const QByteArray& json);
 /// The notes of a release as plain text. Read as Markdown, they could bring pictures from other
 /// computers and links that say something else than where they lead.
 QString plainNotes(QString markdown);
-/// Whether updates can be installed by the program itself, which needs the installer for Windows.
+/// What the file for this system is called where releases are published.
+QString installerName(const QString& version);
+/// Whether the program looks for updates: on Windows, and as an AppImage. Packages come with the
+/// updates of the system.
 bool updatesSupported();
+/// Whether it can also install them. An AppImage may lie where this user cannot replace it.
+bool updatesInstallable();
+/// The AppImage that this program was started from, or empty.
+QString ownAppImage();
+/// Puts the file `from` in the place of the program `target`, all at once and only if it has this
+/// checksum. A program that runs goes on with what it was. False if that did not work.
+bool replaceProgram(const QString& from, const QByteArray& sha256, const QString& target);
 /// Whether the check was turned off for this computer, with /NOUPDATECHECK at installation.
 bool updatesForbidden();
 /// Removes installers of earlier updates, which have done their job. Those still in use stay.
 void removeOldInstallers();
 /// Keeps the installer as it is until the result is gone: nobody can change or replace it
-/// meanwhile. Nothing if it is not the one with this checksum any more.
+/// meanwhile, on Windows. Nothing if it is not the one with this checksum any more.
 std::shared_ptr<void> lockInstaller(const QString& path, const QByteArray& sha256);
 /// The publisher a file is signed by, or nothing if it is not validly signed. Windows only.
 QString signerOf(const QString& path);
