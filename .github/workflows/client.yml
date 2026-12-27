@@ -2,7 +2,7 @@
 name: Client
 on:
   push:
-    branches: [main, linux-client]
+    branches: [main]
     tags: ["v*"]
     paths:
       - client/**
