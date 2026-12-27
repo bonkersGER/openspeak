@@ -115,16 +115,24 @@ QString linkServerName() {
 #endif
 }
 
+/// What a running OpenSpeak needs to come to the front in our place: the user has just clicked
+/// something that started this one.
+void passFocus([[maybe_unused]] QLocalSocket& socket) {
+#ifdef Q_OS_WIN
+    AllowSetForegroundWindow(ASFW_ANY);
+#else
+    if (const auto token = qgetenv("XDG_ACTIVATION_TOKEN"); !token.isEmpty() && !token.contains('\n'))
+        socket.write("token " + token + '\n');
+#endif
+}
+
 /// Hands the link to an OpenSpeak that runs already. True if one took it.
 bool passToRunning(const QString& link) {
     QLocalSocket socket;
     socket.connectToServer(linkServerName());
     if (!socket.waitForConnected(1000))
         return false;
-#ifdef Q_OS_WIN
-    // Lets the one that runs come to the front; Windows only allows that to the program in front.
-    AllowSetForegroundWindow(ASFW_ANY);
-#endif
+    passFocus(socket);
     socket.write(link.toUtf8() + '\n');
     const bool sent = socket.waitForBytesWritten(2000);
     socket.disconnectFromServer();
@@ -138,9 +146,7 @@ bool wakeRunning() {
     socket.connectToServer(linkServerName());
     if (!socket.waitForConnected(1000))
         return false;
-#ifdef Q_OS_WIN
-    AllowSetForegroundWindow(ASFW_ANY);
-#endif
+    passFocus(socket);
     socket.write("show\n");
     return socket.waitForBytesWritten(2000) && socket.waitForReadyRead(2000) && socket.readAll().startsWith("shown");
 }
@@ -166,17 +172,19 @@ void receiveLinks(QLocalServer& server, openspeak::app::MainWindow& window) {
         while (auto* socket = server.nextPendingConnection()) {
             QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
             QObject::connect(socket, &QLocalSocket::readyRead, &window, [socket, &window] {
-                if (!socket->canReadLine())
-                    return;
-                const auto link = QString::fromUtf8(socket->readLine(4096)).trimmed();
-                if (link == QStringLiteral("show")) {
-                    const bool closed = !window.isVisible();
-                    if (closed)
-                        window.bringToFront();
-                    socket->write(closed ? "shown\n" : "open already\n");
-                    return;
+                while (socket->canReadLine()) {
+                    const auto line = QString::fromUtf8(socket->readLine(4096)).trimmed();
+                    if (line.startsWith(QStringLiteral("token "))) {
+                        qputenv("XDG_ACTIVATION_TOKEN", line.sliced(6).toUtf8());  // Qt looks for it there.
+                    } else if (line == QStringLiteral("show")) {
+                        const bool closed = !window.isVisible();
+                        if (closed)
+                            window.bringToFront();
+                        socket->write(closed ? "shown\n" : "open already\n");
+                    } else {
+                        window.openLink(line);
+                    }
                 }
-                window.openLink(link);
             });
         }
     });
@@ -260,7 +268,7 @@ int main(int argc, char** argv) {
     QApplication::setWindowIcon(QIcon{QStringLiteral(":/icons/openspeak.svg")});
     if (given == QStringList{QStringLiteral("--version")})
         return printVersion();
-    // Windows starts "openspeak.exe <link>" for a link like openspeak://voice.example.org. If
+    // The system starts "openspeak <link>" for a link like openspeak://voice.example.org. If
     // OpenSpeak runs already, that one joins; before logging, whose file a new start replaces.
     QString link;
     if (given.size() == 1 && given[0].startsWith(QStringLiteral("openspeak:"), Qt::CaseInsensitive))

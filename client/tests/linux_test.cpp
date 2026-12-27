@@ -38,6 +38,7 @@
 #include "app/desktop_keys_linux.hpp"
 #include "app/last_input_linux.hpp"
 #include "app/menu_entry.hpp"
+#include "app/notifications_linux.hpp"
 #include "app/profile_store.hpp"
 #include "app/screen_capture.hpp"
 #include "app/screen_cast_linux.hpp"
@@ -183,6 +184,45 @@ public:
 
 public Q_SLOTS:
     qulonglong GetIdletime() { return ms; }
+};
+
+/// What shows messages on a desktop.
+class MessageServer : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
+
+public:
+    explicit MessageServer(QStringList can) : capabilities{std::move(can)} {
+        auto bus = QDBusConnection::sessionBus();
+        bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this,
+                           QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+        bus.registerService(QStringLiteral("org.freedesktop.Notifications"));
+    }
+    ~MessageServer() override {
+        QDBusConnection::sessionBus().unregisterService(QStringLiteral("org.freedesktop.Notifications"));
+    }
+    QStringList capabilities, titles, texts, actions;
+    QVariantMap hints;
+    int asked = 0;
+
+public Q_SLOTS:
+    QStringList GetCapabilities() {
+        ++asked;
+        return capabilities;
+    }
+    uint Notify(const QString&, uint, const QString&, const QString& title, const QString& text,
+                const QStringList& offered, const QVariantMap& given, int) {
+        titles << title;
+        texts << text;
+        actions = offered;
+        hints = given;
+        return static_cast<uint>(titles.size()) + 100;
+    }
+
+Q_SIGNALS:
+    void ActionInvoked(uint id, const QString& action);
+    void NotificationClosed(uint id, uint reason);
+    void ActivationToken(uint id, const QString& token);
 };
 
 using Attributes = QMap<QString, QString>;
@@ -1287,6 +1327,47 @@ private Q_SLOTS:
         QVERIFY(whisper);
         QVERIFY(!whisper->isEnabled());
         QCOMPARE(whisper->text(), QStringLiteral("whisper"));
+    }
+
+    void messagesAreShown() {
+        const Variable token{"XDG_ACTIVATION_TOKEN", {}};
+        {
+            MessageServer desktop{{QStringLiteral("body"), QStringLiteral("body-markup"), QStringLiteral("actions")}};
+            Notifications messages;
+            QSignalSpy clicked{&messages, &Notifications::clicked};
+            QTRY_COMPARE(desktop.asked, 1);
+            messages.show(QStringLiteral("Ben to you"), QStringLiteral("<b>1 & 2</b>"));
+            QTRY_COMPARE(desktop.titles, QStringList{QStringLiteral("Ben to you")});
+            // What others write is no markup.
+            QCOMPARE(desktop.texts.last(), QStringLiteral("&lt;b&gt;1 &amp; 2&lt;/b&gt;"));
+            QCOMPARE(desktop.actions.value(0), QStringLiteral("default"));
+            QCOMPARE(desktop.hints.value(QStringLiteral("suppress-sound")).toBool(), true);
+            QTest::qWait(100);
+
+            // Others show messages as well.
+            Q_EMIT desktop.ActivationToken(7, QStringLiteral("theirs"));
+            Q_EMIT desktop.ActionInvoked(7, QStringLiteral("default"));
+            QTest::qWait(100);
+            QCOMPARE(clicked.size(), 0);
+            QVERIFY(!qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN"));
+            // A click brings the window to the front, for which Wayland wants to see this.
+            Q_EMIT desktop.ActivationToken(101, QStringLiteral("ours"));
+            Q_EMIT desktop.ActionInvoked(101, QStringLiteral("default"));
+            QTRY_COMPARE(clicked.size(), 1);
+            QCOMPARE(qgetenv("XDG_ACTIVATION_TOKEN"), QByteArray{"ours"});
+            Q_EMIT desktop.NotificationClosed(101, 2);
+            Q_EMIT desktop.ActionInvoked(101, QStringLiteral("default"));
+            QTest::qWait(100);
+            QCOMPARE(clicked.size(), 1);
+        }
+        // One that shows the text as it is, and tells about nothing.
+        MessageServer simple{{QStringLiteral("body")}};
+        Notifications messages;
+        QTRY_COMPARE(simple.asked, 1);
+        QTest::qWait(100);
+        messages.show(QStringLiteral("Ben to you"), QStringLiteral("1 & 2"));
+        QTRY_COMPARE(simple.texts, QStringList{QStringLiteral("1 & 2")});
+        QVERIFY(simple.actions.isEmpty());
     }
 
     void menuGetsAnEntry() {

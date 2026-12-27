@@ -162,7 +162,8 @@ zwischen den Karten.
 - Die Regel „kann einer kein H.264, bekommen alle VP9“ fällt weg. Wer nicht dekodieren kann, sieht
   nichts: Der Server leitet nur weiter und wandelt nicht um.
 - Die Einstellung „Grafikkarte verwenden: Aus“ entfällt.
-- Linux (`client/core/h264_codec_other.cpp` ist leer) bräuchte VA-API oder NVENC; zurückgestellt.
+- Linux bräuchte VA-API oder NVENC; damals zurückgestellt, seit dem 27.12.2026 da (siehe
+  [linux-plan.md](linux-plan.md)).
 
 ### Empfehlung
 

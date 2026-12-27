@@ -1448,7 +1448,7 @@ void ServerPage::askForPassword(std::uint32_t id, Connection::PasswordWanted why
     password->setEchoMode(QLineEdit::Password);
     question.form->addRow(tr("Password"), password);
     auto* keep = new QCheckBox{tr("Remember password")};
-    keep->setToolTip(tr("Kept on this computer, encrypted for your Windows account."));
+    keep->setToolTip(tr("Kept on this computer, encrypted for your user account."));
     keep->setChecked(why == Why::Wrong && keepPassword_);
     question.form->addRow(QString{}, keep);
     // Temporary channels will be gone by then.

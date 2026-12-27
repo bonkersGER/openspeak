@@ -266,11 +266,11 @@ jobs:
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/server.yml
 
-  # A tag v1.2.3 becomes a release with the installer and the plugin. Only this job may write to the
-  # repository, and sign that its files come from this workflow.
+  # A tag v1.2.3 becomes a release with the installer, the AppImage and the plugin. Only this job may
+  # write to the repository, and sign that its files come from this workflow.
   release:
     if: github.ref_type == 'tag'
-    needs: [client, streamdeck, server]
+    needs: [client, linux, appimage, streamdeck, server]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -286,6 +286,9 @@ jobs:
           name: openspeak-windows
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
+          name: openspeak-linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
           name: openspeak-streamdeck
       # Says from which commit and by which run the files were built. README.md shows how to check it.
       - name: Attest where the files come from
@@ -294,6 +297,7 @@ jobs:
           subject-path: |
             OpenSpeak-Setup-*.exe
             OpenSpeak-*-symbols.zip
+            OpenSpeak-x86_64.AppImage
             OpenSpeak-StreamDeck-*.streamDeckPlugin
       # The notes are the version's part of CHANGELOG.md, which the client shows as "what is new".
       - name: Publish the release
@@ -303,4 +307,4 @@ jobs:
         run: |
           awk -v version="${TAG#v}" '/^## /{inside = ($2 == version); next} inside' CHANGELOG.md > notes.md
           test -s notes.md || { echo "::error::CHANGELOG.md says nothing about ${TAG#v}"; exit 1; }
-          gh release create "$TAG" OpenSpeak-Setup-*.exe OpenSpeak-*-symbols.zip OpenSpeak-StreamDeck-*.streamDeckPlugin --repo "$GITHUB_REPOSITORY" --title "OpenSpeak ${TAG#v}" --notes-file notes.md
+          gh release create "$TAG" OpenSpeak-Setup-*.exe OpenSpeak-*-symbols.zip OpenSpeak-x86_64.AppImage OpenSpeak-StreamDeck-*.streamDeckPlugin --repo "$GITHUB_REPOSITORY" --title "OpenSpeak ${TAG#v}" --notes-file notes.md

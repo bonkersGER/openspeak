@@ -47,7 +47,7 @@ std::optional<Profile> loadProfile() {
         return std::nullopt;
     const auto secret = unprotectProfile(sealed);
     if (secret.size() != 32) {
-        log::warning("the saved profile cannot be read, for example as it comes from another Windows user");
+        log::warning("the saved profile cannot be read, for example as it comes from another user");
         return std::nullopt;
     }
     Profile profile;
@@ -87,7 +87,7 @@ Profile ensureProfile(QWidget* parent, const QString& nickname) {
     if (!sealedSecret().isEmpty())
         QMessageBox::warning(parent, tr("Profile"),
                              tr("The profile on this computer cannot be read, for example as it comes from another "
-                                "Windows user. OpenSpeak creates a new one, and servers do not know you by it yet. "
+                                "user. OpenSpeak creates a new one, and servers do not know you by it yet. "
                                 "If you have exported the old one, import it in the settings."));
     else
         QMessageBox::information(parent, tr("Welcome to OpenSpeak"),

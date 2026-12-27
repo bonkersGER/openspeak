@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QSystemTrayIcon>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -379,6 +380,13 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     auto* startAndEnd = new QGroupBox{tr("Starting and closing")};
     auto* startForm = new QFormLayout{startAndEnd};
     startForm->addRow(tr("Closing the window"), closing_);
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        auto* noArea = new QLabel{tr("This desktop has no notification area now, so closing the window quits in any "
+                                     "case. GNOME gets one with the extension “AppIndicator”.")};
+        noArea->setWordWrap(true);
+        noArea->setEnabled(false);
+        startForm->addRow(noArea);
+    }
     startForm->addRow(connectAtStart_);
     if (menu::possible()) {
         menuEntry_ = new QCheckBox{tr("Show OpenSpeak in the menu of programs")};
@@ -522,7 +530,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, Audio& audio, QWidget* 
     auto* exportProfile = exportProfile_ = new QPushButton{tr("Export…")};
     exportProfile->setObjectName("exportProfile");
     exportProfile->setToolTip(tr("Saves the profile in a file with a password, to use it on another computer "
-                                 "or after reinstalling Windows."));
+                                 "or after installing the system again."));
     connect(exportProfile, &QPushButton::clicked, this, &SettingsDialog::exportProfileRequested);
     auto* importProfile = new QPushButton{tr("Import…")};
     importProfile->setObjectName("importProfile");
@@ -756,7 +764,7 @@ void SettingsDialog::showProfile(const QString& name) {
         return;
     }
     profile_->setText(tr("Servers recognize you by your profile “%1”, without a password. Admins give it "
-                         "rights. Export it before you reinstall Windows, or it is lost.")
+                         "rights. Export it before you install the system again, or it is lost.")
                           .arg(name));
 }
 

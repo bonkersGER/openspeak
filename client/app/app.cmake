@@ -52,6 +52,7 @@ else()
     pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
     target_sources(openspeak_ui PRIVATE app/desktop_keys_linux.cpp app/desktop_keys_linux.hpp
                    app/last_input_linux.cpp app/last_input_linux.hpp app/menu_entry_linux.cpp
+                   app/notifications_linux.cpp app/notifications_linux.hpp
                    app/portal_linux.cpp app/portal_linux.hpp
                    app/screen_capture_linux.cpp app/screen_cast_linux.cpp app/screen_cast_linux.hpp
                    app/screen_cast_pipewire.cpp app/screen_grabber_linux.hpp app/screen_grabber_x11.cpp

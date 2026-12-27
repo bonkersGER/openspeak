@@ -12,8 +12,8 @@
         <translation>Dein Profil konnte auf diesem Computer nicht gespeichert werden. Nach einem Neustart wärst du für die Server jemand anderes. Exportiere es deshalb in den Einstellungen.</translation>
     </message>
     <message>
-        <source>The profile on this computer cannot be read, for example as it comes from another Windows user. OpenSpeak creates a new one, and servers do not know you by it yet. If you have exported the old one, import it in the settings.</source>
-        <translation>Das Profil auf diesem Computer lässt sich nicht lesen, zum Beispiel weil es von einem anderen Windows-Benutzer stammt. OpenSpeak legt ein neues an, an dem dich die Server noch nicht erkennen. Wenn du das alte exportiert hast, importiere es in den Einstellungen.</translation>
+        <source>The profile on this computer cannot be read, for example as it comes from another user. OpenSpeak creates a new one, and servers do not know you by it yet. If you have exported the old one, import it in the settings.</source>
+        <translation>Das Profil auf diesem Computer lässt sich nicht lesen, zum Beispiel weil es von einem anderen Benutzer stammt. OpenSpeak legt ein neues an, an dem dich die Server noch nicht erkennen. Wenn du das alte exportiert hast, importiere es in den Einstellungen.</translation>
     </message>
     <message>
         <source>Welcome to OpenSpeak</source>
@@ -414,6 +414,10 @@
         <translation>voice.example.org</translation>
     </message>
     <message>
+        <source>Kept on this computer once you are connected, encrypted for your user account.</source>
+        <translation>Wird auf diesem Computer gespeichert, sobald du verbunden bist, verschlüsselt für dein Benutzerkonto.</translation>
+    </message>
+    <message>
         <source>Only if the server has one</source>
         <translation>Nur falls der Server eines hat</translation>
     </message>
@@ -424,10 +428,6 @@
     <message>
         <source>&amp;Remember password</source>
         <translation>Passwort &amp;merken</translation>
-    </message>
-    <message>
-        <source>Kept on this computer once you are connected, encrypted for your Windows account.</source>
-        <translation>Wird auf diesem Computer gespeichert, sobald du verbunden bist, verschlüsselt für dein Windows-Konto.</translation>
     </message>
     <message>
         <source>&amp;Address</source>
@@ -1119,6 +1119,13 @@
     </message>
 </context>
 <context>
+    <name>openspeak::app::Notifications</name>
+    <message>
+        <source>Show</source>
+        <translation>Anzeigen</translation>
+    </message>
+</context>
+<context>
     <name>openspeak::app::ScreenCapture</name>
     <message>
         <source>Whole screen</source>
@@ -1522,6 +1529,10 @@ Rechtsklick, um die Kamera zu wählen oder das Bild zu drehen.</translation>
         <translation>kein Zutritt</translation>
     </message>
     <message>
+        <source>Kept on this computer, encrypted for your user account.</source>
+        <translation>Wird auf diesem Computer gespeichert, verschlüsselt für dein Benutzerkonto.</translation>
+    </message>
+    <message>
         <source>Whoever is away is moved here</source>
         <translation>Wer abwesend ist, wird hierher verschoben</translation>
     </message>
@@ -1767,10 +1778,6 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>Remember password</source>
         <translation>Passwort merken</translation>
-    </message>
-    <message>
-        <source>Kept on this computer, encrypted for your Windows account.</source>
-        <translation>Wird auf diesem Computer gespeichert, verschlüsselt für dein Windows-Konto.</translation>
     </message>
     <message>
         <source>Remove %1 from the server</source>
@@ -2112,6 +2119,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Fenster schließen</translation>
     </message>
     <message>
+        <source>This desktop has no notification area now, so closing the window quits in any case. GNOME gets one with the extension “AppIndicator”.</source>
+        <translation>Dieser Desktop hat gerade keinen Infobereich, deshalb beendet das Schließen OpenSpeak in jedem Fall. GNOME bekommt einen mit der Erweiterung „AppIndicator“.</translation>
+    </message>
+    <message>
         <source>Show OpenSpeak in the menu of programs</source>
         <translation>OpenSpeak im Anwendungsmenü zeigen</translation>
     </message>
@@ -2252,8 +2263,8 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Exportieren…</translation>
     </message>
     <message>
-        <source>Saves the profile in a file with a password, to use it on another computer or after reinstalling Windows.</source>
-        <translation>Speichert das Profil in einer Datei mit Passwort, um es auf einem anderen Computer oder nach einer Neuinstallation von Windows zu nutzen.</translation>
+        <source>Servers recognize you by your profile “%1”, without a password. Admins give it rights. Export it before you install the system again, or it is lost.</source>
+        <translation>Server erkennen dich an deinem Profil “%1”, ohne Passwort. Admins geben ihm Rechte. Exportiere es, bevor du das System neu installierst, sonst ist es weg.</translation>
     </message>
     <message>
         <source>Import…</source>
@@ -2344,6 +2355,10 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <translation>Wie das System</translation>
     </message>
     <message>
+        <source>Saves the profile in a file with a password, to use it on another computer or after installing the system again.</source>
+        <translation>Speichert das Profil in einer Datei mit Passwort, um es auf einem anderen Computer oder nach einer Neuinstallation des Systems zu nutzen.</translation>
+    </message>
+    <message>
         <source>Your desktop follows these keys. You can change them in its settings.</source>
         <translation>Deine Desktop-Umgebung achtet auf diese Tasten. Ändern kannst du sie in deren Einstellungen.</translation>
     </message>
@@ -2366,10 +2381,6 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
     <message>
         <source>You get a profile when you connect to a server for the first time. Servers recognize you by it, without a password.</source>
         <translation>Dein Profil entsteht, wenn du dich zum ersten Mal mit einem Server verbindest. Daran erkennen dich Server, ganz ohne Passwort.</translation>
-    </message>
-    <message>
-        <source>Servers recognize you by your profile “%1”, without a password. Admins give it rights. Export it before you reinstall Windows, or it is lost.</source>
-        <translation>Server erkennen dich an deinem Profil “%1”, ohne Passwort. Admins geben ihm Rechte. Exportiere es, bevor du Windows neu installierst, sonst ist es weg.</translation>
     </message>
     <message>
         <source>Chosen camera (not connected)</source>

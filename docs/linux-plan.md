@@ -14,18 +14,18 @@ Stream Deck unter Linux, für das es keine Software von Elgato gibt.
 
 ## 2. Was schon da ist und was fehlt
 
-Der Code für Linux ist nie entfernt worden, aber die CI baut ihn nur auf Knopfdruck. In den letzten 100
+Stand vor Schritt 0. Der Code für Linux ist nie entfernt worden, aber die CI baut ihn nur auf Knopfdruck. In den letzten 100
 Läufen kam das nicht vor. Ob er noch baut, zeigt Schritt 0.
 
 | Bereich | Heute unter Linux | Fehlt |
 |---|---|---|
 | Sprache, Channels, Chat, Dateien, Webcam | derselbe Code wie unter Windows | Test mit echten Geräten |
-| Globale Tasten | nichts ([key_watcher.cpp](../client/core/key_watcher.cpp)), die Einstellung ist ausgeblendet | X11 und Wayland |
+| Globale Tasten | nichts, die Einstellung ist ausgeblendet | X11 und Wayland |
 | Abwesend | nur Eingaben im eigenen Fenster ([away.cpp](../client/app/away.cpp)) | ganzer Desktop |
-| Gemerkte Passwörter | gibt es nicht; das Geheimnis des Profils liegt im Klartext in der Einstellungsdatei ([secrets.cpp](../client/app/secrets.cpp)) | Schlüsselbund |
+| Gemerkte Passwörter | gibt es nicht; das Geheimnis des Profils liegt im Klartext in der Einstellungsdatei | Schlüsselbund |
 | Bildschirm teilen | über Qt Multimedia, nie ausprobiert | Prüfung, Auswahl unter Wayland |
 | Ton des Bildschirms | nichts | Aufnahme ohne die eigenen Stimmen |
-| H.264 | nichts ([h264_codec_other.cpp](../client/core/h264_codec_other.cpp)) | Dekoder und Encoder |
+| H.264 | nichts | Dekoder und Encoder |
 | Paket, Updates, `openspeak://` | nichts | alles |
 | Absturzberichte | nichts | bewusst zurückgestellt, siehe 5. |
 
@@ -45,7 +45,7 @@ Grafikkarte weg. Deshalb kommt das Dekodieren vor den anderen Verbesserungen am 
   (Xvfb) und künstlichen Eingaben (XTest). Portale, Schlüsselbund und Benachrichtigungen gegen nachgebaute
   Dienste auf einem eigenen D-Bus. H.264 mit Bildern, die der Test selbst erzeugt.
 - **Was nur ein echter Rechner zeigt:** Mikrofon und Lautsprecher, Grafikkarten, GNOME und KDE unter
-  Wayland. Dafür entsteht eine Checkliste wie [testing-windows.md](testing-windows.md).
+  Wayland. Dafür gibt es eine Checkliste: [testing-linux.md](testing-linux.md).
 
 ## 4. Schritte
 
@@ -101,8 +101,9 @@ Beenden. Liegt sie in einem Ordner, in den er nicht schreiben darf, zeigt er die
 heißt deshalb in jeder Version gleich: Ihr Name bleibt beim Ersetzen, und Verknüpfungen darauf auch.
 
 ### Schritt 9: Feinschliff und Veröffentlichung
-Desktops ohne Infobereich (GNOME) und deren Benachrichtigungen, README, Roadmap, Checkliste und Changelog,
-AppImage im Release samt Herkunftsnachweis.
+Desktops ohne Infobereich (GNOME): Benachrichtigungen kommen vom Desktop selbst, und die Einstellungen sagen,
+dass es ohne Infobereich kein Weiterlaufen gibt. README, Roadmap, Checkliste und Changelog, AppImage im Release
+samt Herkunftsnachweis. Texte, die nur Windows nannten.
 
 ## 5. Bewusst zurückgestellt
 
@@ -130,4 +131,4 @@ AppImage im Release samt Herkunftsnachweis.
 - [x] Schritt 6: Bildschirm teilen (VA-API und NVENC ungeprüft, siehe Risiken)
 - [x] Schritt 7: Ton des Bildschirms
 - [x] Schritt 8: Updates
-- [ ] Schritt 9: Feinschliff und Veröffentlichung
+- [x] Schritt 9: Feinschliff (die Veröffentlichung ist vorbereitet)

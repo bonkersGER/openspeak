@@ -39,7 +39,7 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
 
     remember_ = new QCheckBox{tr("&Remember password")};
     remember_->setObjectName("rememberPassword");
-    remember_->setToolTip(tr("Kept on this computer once you are connected, encrypted for your Windows account."));
+    remember_->setToolTip(tr("Kept on this computer once you are connected, encrypted for your user account."));
 
     form_ = new QWidget;
     auto* form = new QFormLayout{form_};

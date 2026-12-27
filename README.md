@@ -12,7 +12,7 @@ with screen sharing, webcams, files and bots
 [![Client](https://github.com/bonkersGER/openspeak/actions/workflows/client.yml/badge.svg?branch=main)](https://github.com/bonkersGER/openspeak/actions/workflows/client.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1f6f78)](LICENSE)
 
-[**Download for Windows**](https://github.com/bonkersGER/openspeak/releases/latest) ·
+[**Download for Windows and Linux**](https://github.com/bonkersGER/openspeak/releases/latest) ·
 [Run a server](#run-a-server) ·
 [Documentation](#documentation) ·
 [Roadmap](docs/roadmap.md)
@@ -22,7 +22,8 @@ with screen sharing, webcams, files and bots
 </div>
 
 > **Status: early development.** Voice, screens, webcams, files and administration work, with a
-> desktop client for Windows. Others can talk along in the browser. The Linux client is being worked on.
+> desktop client for Windows. Others can talk along in the browser. The client for Linux is new: it passes the
+> automatic tests, but has hardly been used with real devices yet.
 
 ## Features
 
@@ -43,7 +44,7 @@ with screen sharing, webcams, files and bots
 ### Share your screen
 
 Whole screens or single windows, for those in the channel who want to watch. You can switch to
-another one while they keep watching. Their sound can come along (Windows 10 2004 and later), with a volume of its own for each viewer. If you have your
+another one while they keep watching. Their sound can come along (Windows 10 2004 and later, and Linux), with a volume of its own for each viewer. If you have your
 webcam on, it appears in a corner, which every viewer chooses.
 
 <img src="docs/images/screen.png" alt="A shared game with the webcam of the person sharing it in the corner">
@@ -118,11 +119,17 @@ drawings.</sub>
 
 ## Get the client
 
-Download `OpenSpeak-Setup-<version>.exe` from the
+**Windows:** Download `OpenSpeak-Setup-<version>.exe` from the
 [latest release](https://github.com/bonkersGER/openspeak/releases/latest) and start it. It installs
 for all users, so Windows asks for administrator rights, for updates, too. Without them, choose to
 install only for you. The installer is not signed yet, so Windows warns about an unknown publisher.
 [Where a release comes from](#where-a-release-comes-from) shows how to check it.
+
+**Linux:** Download `OpenSpeak-x86_64.AppImage` from the same page into a folder of your own, allow it to
+run (in its properties, or with `chmod +x`) and start it. It needs no installation, offers to add itself to
+the menu of programs, and replaces itself with new versions. It runs on Debian 12, Ubuntu 24.04, Linux
+Mint 22, Fedora, Arch and others that are not older, with X11 and Wayland. If it says that it needs FUSE,
+install the package `fuse3`. With Wayland, keys in every program need GNOME 48, KDE Plasma or Hyprland.
 
 Then enter the address of a server, or click on its `openspeak://` link.
 
@@ -135,7 +142,7 @@ Then enter the address of a server, or click on its `openspeak://` link.
 
 This is made for Edge, Chrome and Firefox on a computer. Other browsers and phones may work, but have not
 been tried. The page lets you talk, change the channel, also with a password, and write to the channel or to
-one person. Screens, webcams, files, whispering and moderation need OpenSpeak for Windows. So does push-to-talk
+one person. Screens, webcams, files, whispering and moderation need the program itself. So does push-to-talk
 in a game: a browser only notices keys while its page is in front. The page therefore sends whenever you
 speak; the settings decide how loud that has to be.
 
@@ -397,7 +404,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 ```
 
 The version is set in `client/CMakeLists.txt` and `server/Cargo.toml`. A tag `v<version>` makes GitHub Actions publish
-a release with the installer; its notes are the version's part of [CHANGELOG.md](CHANGELOG.md),
+a release with the installer and the AppImage; its notes are the version's part of [CHANGELOG.md](CHANGELOG.md),
 which the client shows under "What is new?". The installer is not signed yet, so Windows warns about an unknown
 publisher; with a certificate, `OPENSPEAK_SIGN` signs it, see the script.
 
@@ -414,15 +421,25 @@ sudo apt install build-essential cmake nasm ninja-build pkg-config git curl zip 
 scripts/build-client.sh
 ```
 
+**AppImage for Linux**, after the client. It has to be built on Debian 12, as a program does not start on
+systems with an older C library than the one it was built with. It is written to
+`client/build/appimage/OpenSpeak-x86_64.AppImage`:
+
+```sh
+sudo apt install patchelf binutils squashfs-tools
+python3 scripts/build-appimage.py
+```
+
 ### Where a release comes from
 
-GitHub Actions builds the installer and the Docker image from a commit on `main`, and signs which
+GitHub Actions builds the installer, the AppImage and the Docker image from a commit on `main`, and signs which
 commit and which run that was. With the [command line of GitHub](https://cli.github.com), anybody can
 check that a file or an image is the one that was built there. Releases from before this was added
 have no such signature.
 
 ```sh
 gh attestation verify OpenSpeak-Setup-<version>.exe --repo bonkersGER/openspeak
+gh attestation verify OpenSpeak-x86_64.AppImage --repo bonkersGER/openspeak
 gh attestation verify oci://ghcr.io/bonkersger/openspeak:<version> --repo bonkersGER/openspeak
 ```
 
@@ -454,7 +471,8 @@ cd server && cargo test                 # includes real WebRTC sessions
 ```
 
 [GitHub Actions](.github/workflows) runs these tests as well: server, web interface, bots and the
-Docker image on Linux, the client on Windows, where its installer is made as well, and on Linux.
+Docker image on Linux, and the client on Windows and Linux, where its installer and its AppImage are made as
+well. The AppImage is started on Debian, Ubuntu, Fedora and Arch.
 
 Tests with a database use SQLite files of their own, see
 `server/crates/server/tests/database.rs`.
@@ -487,6 +505,7 @@ update_translations` in `client/` and translate the new entries in `client/app/i
 - [Bots](docs/bots.md)
 - [Monitoring](docs/monitoring.md)
 - [Testing the Windows client by hand](docs/testing-windows.md) (German)
+- [Testing the Linux client by hand](docs/testing-linux.md) (German)
 - [Roadmap](docs/roadmap.md)
 - [Reporting a security hole](SECURITY.md)
 

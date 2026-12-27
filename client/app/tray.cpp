@@ -9,6 +9,9 @@
 
 #include "app/connection.hpp"
 #include "app/icons.hpp"
+#ifndef Q_OS_WIN
+#include "app/notifications_linux.hpp"
+#endif
 
 namespace openspeak::app {
 namespace {
@@ -81,6 +84,14 @@ Tray::Tray(Connection& connection, QObject* parent) : QObject{parent}, connectio
     update();
 }
 
+void Tray::show() {
+    icon_.show();
+#ifndef Q_OS_WIN
+    notifications_ = new Notifications{this};
+    connect(notifications_, &Notifications::clicked, this, &Tray::messageClicked);
+#endif
+}
+
 void Tray::tell(const QString& title, const QString& text) {
     // Windows has room for about this much.
     const auto shorten = [](const QString& whole, qsizetype most) {
@@ -93,8 +104,13 @@ void Tray::tell(const QString& title, const QString& text) {
         return start + u'…';
     };
     const auto shortTitle = shorten(title, 60), shortText = shorten(text, 200);
+#ifndef Q_OS_WIN
+    if (notifications_)
+        notifications_->show(shortTitle, shortText);
+#else
     if (icon_.isVisible())
         icon_.showMessage(shortTitle, shortText, QApplication::windowIcon());
+#endif
     Q_EMIT told(shortTitle, shortText);
 }
 

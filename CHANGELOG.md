@@ -3,6 +3,24 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.43
+
+OpenSpeak now runs on Linux as well. Old and new versions still work together, and on Windows little changes.
+
+- **OpenSpeak for Linux:** One file, `OpenSpeak-x86_64.AppImage`, that needs no installation: allow it to run,
+  and start it. It runs on Debian 12, Ubuntu 24.04, Linux Mint 22, Fedora, Arch and others that are not older,
+  with X11 and with Wayland. It can do what OpenSpeak for Windows can: keys in every program, sharing screens
+  and windows with their sound, webcams, files, remembered passwords, and updates that it installs itself.
+- **What is different on Linux:** With Wayland, the desktop asks which screen you want to share, a single window
+  is shared without its sound, and keys in every program need GNOME 48, KDE Plasma or Hyprland. Stream Decks only
+  work on Windows.
+- **It is new:** It passes the same automatic tests as OpenSpeak for Windows, but has hardly been used with real
+  sound and graphics cards yet. Please
+  [tell us](https://github.com/bonkersGER/openspeak/issues) what does not work.
+- **Watching together:** Somebody who watches on Linux no longer makes the one who shares encode with the
+  processor instead of the graphics card.
+- **Server:** Small messages are sent at once instead of being held back for a moment.
+
 ## 0.1.42
 
 More protection for those who run a server. The client itself has not changed, and old and new versions still

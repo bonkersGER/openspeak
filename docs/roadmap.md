@@ -82,9 +82,10 @@ The order puts technical risk first. Each step should leave something usable.
      also in full screen.
    - Picture in picture: while somebody shares a screen, their webcam on top of it. Whoever
      watches chooses one of two sizes and one of the four corners for it.
-10. **Linux client** (in progress): an AppImage that updates itself, global keys for push-to-talk and
-    whispering, away detection on the whole desktop, sharing screens with their sound, trying it with
-    real sound cards. See [linux-plan.md](linux-plan.md).
+10. **Linux client** (built, to be tried with real devices): an AppImage that updates itself, global keys for
+    push-to-talk and whispering, away detection on the whole desktop, passwords in the keyring, sharing screens
+    with their sound, H.264 on the graphics card. See [linux-plan.md](linux-plan.md) and the checklist in
+    [testing-linux.md](testing-linux.md).
 11. **PostgreSQL again** (put aside for now): for now the server keeps everything in SQLite.
     The code for PostgreSQL stays behind the Cargo feature `postgres`, which is off by default.
     When everything else is done, it comes back into the default build, the tests, CI and Docker.
@@ -99,14 +100,14 @@ The order puts technical risk first. Each step should leave something usable.
 - Files can only be sent while sender and receiver are both connected. In a channel, the sender
   uploads the file once for everyone who accepts it. The relay of the server has no limit of its
   own for bandwidth.
-- The sound of a shared screen needs Windows 10 2004 or later. Everybody gets the same quality: a
+- The sound of a shared screen needs Windows 10 2004 or later, or Linux. Everybody gets the same quality: a
   watcher with a slow connection sees a picture that stalls, and the server does not adapt it.
 - A shared screen needs a lot of bandwidth at the server, see `--max-screen-kbps`. There is a limit
   per screen, but none for all of them together.
 - Updates come from the releases on GitHub. Until the installer is signed, only GitHub's checksum
   vouches for a download.
 - People cannot register themselves. They change their password in the web interface.
-- The Linux client passes the automatic tests, but nobody has used it with a screen and a sound
-  card yet. It has no global keys for push-to-talk and whispering. Capturing screens has not been tried
-  there at all. It notices that somebody is away only by what happens in its own window, not on the
-  whole desktop.
+- The Linux client passes the automatic tests, but nobody has used it with a real desktop, sound card and
+  graphics card yet. With Wayland, a single window is shared without its sound, as the desktop does not tell
+  which program it belongs to, and keys in every program need GNOME 48, KDE Plasma or Hyprland.
+  It cannot be controlled with a Stream Deck and writes no crash reports of its own.
