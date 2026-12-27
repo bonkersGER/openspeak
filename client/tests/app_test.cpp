@@ -29,6 +29,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QNetworkAccessManager>
+#include <QNetworkInterface>
 #include <QNetworkReply>
 #include <QPainter>
 #include <QTabWidget>
@@ -106,6 +107,7 @@
 #include "app/updates.hpp"
 #include "app/video_view.hpp"
 #include "core/audio_engine.hpp"
+#include "core/h264_codec.hpp"
 #include "core/session.hpp"
 
 using namespace openspeak;
@@ -602,6 +604,13 @@ private Q_SLOTS:
         QTcpServer probe;
         if (!probe.listen(QHostAddress::LocalHostIPv6))
             QSKIP("no IPv6 here");
+#ifndef Q_OS_WIN
+        // Addresses are looked up with AI_ADDRCONFIG, and in containers nothing but ::1 has IPv6.
+        if (std::ranges::none_of(QNetworkInterface::allAddresses(), [](const QHostAddress& a) {
+                return a.protocol() == QAbstractSocket::IPv6Protocol && !a.isLoopback();
+            }))
+            QSKIP("no IPv6 here but for the computer itself");
+#endif
         const auto port = probe.serverPort();
         probe.close();
         QProcess server;
@@ -2637,6 +2646,19 @@ private Q_SLOTS:
             return qAbs(color.red() - background.red()) < 12 && qAbs(color.green() - background.green()) < 12 &&
                    qAbs(color.blue() - background.blue()) < 12;
         };
+        // How far the pictures came, if they did not arrive.
+        const auto progress = [&] {
+            const auto sent = a.connection().screen().stats(), seen = b.connection().screen().stats();
+            const auto picture = b.screenWindow().picture();
+            return QStringLiteral("shared %1, wanted %2, %3 sent (%4 bytes, %5 kbit/s); watched %6, window %7, "
+                                  "%8 bytes received, %9 pictures, %10 requests; shows %11 × %12 %13")
+                .arg(a.connection().sharing()).arg(a.connection().screen().wanted())
+                .arg(sent.framesSent).arg(sent.bytesSent).arg(sent.targetKbps)
+                .arg(b.connection().watching().size()).arg(b.screenWindow().isVisible())
+                .arg(seen.bytesReceived).arg(seen.framesSeen).arg(seen.requests)
+                .arg(picture.width()).arg(picture.height())
+                .arg(picture.isNull() ? QString{} : picture.pixelColor(20, 20).name());
+        };
         const auto watch = [&b] {
             QMenu menu;
             b.findChild<ServerPage*>()->fillMenu(menu, b.item(QStringLiteral("Anna")));
@@ -2657,7 +2679,7 @@ private Q_SLOTS:
         // Whoever watches is there, even without touching anything.
         QVERIFY(b.looksOn() && !a.looksOn());
         paint({200, 220, 250});
-        QTRY_VERIFY(sees({200, 220, 250}));
+        QTRY_VERIFY2(sees({200, 220, 250}), qPrintable(progress()));
         QTRY_VERIFY(a.get<QLabel>("shareText")->text().contains(QStringLiteral("Ben")));
         // Whoever shares sees what: a screen, or a window by its title.
         auto* page = a.findChild<ServerPage*>();
@@ -2693,13 +2715,13 @@ private Q_SLOTS:
         const auto before = desk;
         desk = desk.copy(0, 0, 640, 400);
         paint({240, 200, 90});
-        QTRY_VERIFY(sees({240, 200, 90}));
+        QTRY_VERIFY2(sees({240, 200, 90}), qPrintable(progress()));
         QTRY_VERIFY(a.connection().screenSound().wanted());
         a.connection().changeSharing({}, false);
         QVERIFY(!a.connection().screenSound().wanted());
         desk = before;
         paint({200, 220, 250});
-        QTRY_VERIFY(sees({200, 220, 250}));
+        QTRY_VERIFY2(sees({200, 220, 250}), qPrintable(progress()));
         QCOMPARE(ended.count(), 0);
         QVERIFY(!b.connection().watching().empty());
         QVERIFY(a.get<QLabel>("shareText")->text().contains(QStringLiteral("Ben")));
@@ -2725,7 +2747,7 @@ private Q_SLOTS:
         watch();
         QVERIFY(b.screenWindow().picture().isNull());
         paint({250, 210, 190});
-        QTRY_VERIFY(sees({250, 210, 190}));
+        QTRY_VERIFY2(sees({250, 210, 190}), qPrintable(progress()));
 
         // It ends for both when the sharer leaves the channel.
         a.connection().join(2);
@@ -2738,7 +2760,7 @@ private Q_SLOTS:
         a.connection().startSharing({});
         QTRY_VERIFY(b.connection().mayWatch(*a.connection().self()));
         watch();
-        QTRY_VERIFY(sees({250, 210, 190}));
+        QTRY_VERIFY2(sees({250, 210, 190}), qPrintable(progress()));
         a.connection().close();
         QTRY_VERIFY(!b.screenWindow().isVisible());
         QVERIFY(!a.connection().sharing());
@@ -5105,8 +5127,8 @@ private Q_SLOTS:
         struct Reset {
             ~Reset() { qunsetenv("OPENSPEAK_H264_SOFTWARE"); }
         } reset;
-        if (!ScreenEngine::canShowH264())
-            QSKIP("no H.264 here");
+        if (!ScreenEngine::canShowH264() || !H264Encoder::create(true))
+            QSKIP("nothing encodes H.264 here");
         Window a, b;
         a.login(port_, QStringLiteral("Anna"));
         b.login(port_, QStringLiteral("Ben"));

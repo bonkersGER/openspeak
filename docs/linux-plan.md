@@ -81,8 +81,8 @@ Besitzer lesen darf, wie ein Schlüssel für SSH: Wer den Desktop wechselt, hat 
 Schlüsselbund und wäre sonst für alle Server ein Fremder.
 
 ### Schritt 5: H.264 ansehen
-Dekoder mit dem FFmpeg 9.0.2, das Qt ohnehin mitbringt: erst auf dem Prozessor, dann über VA-API und NVDEC.
-Ab da kostet ein Linux-Zuschauer die anderen nichts mehr.
+Dekoder mit dem FFmpeg 9.0.2, das Qt ohnehin mitbringt, auf dem Prozessor. Ab da kostet ein Linux-Zuschauer
+die anderen nichts mehr. `scripts/check-libraries.py` achtet auf Lücken in diesem Dekoder.
 
 ### Schritt 6: Bildschirm teilen
 X11: Bildschirme und Fenster prüfen, dazu das Fenster im Vordergrund. Wayland: Der Desktop zeigt seine eigene
@@ -106,6 +106,8 @@ AppImage im Release samt Herkunftsnachweis.
 - **Absturzberichte:** Linux hält Abstürze meist selbst fest (`coredumpctl`). Ein eigener Bericht darf keine
   Passwörter enthalten; das hat unter Windows viel Arbeit gemacht und kommt erst, wenn es gebraucht wird.
 - **Bilder ohne Umweg über den Arbeitsspeicher**, wie unter Windows seit 0.1.18: erst messen, ob es nötig ist.
+- **H.264 auf der Grafikkarte dekodieren** (VA-API, NVDEC): Der Prozessor schafft es, und die Bilder müssten zum
+  Zeichnen doch zurück in den Arbeitsspeicher. Lohnt sich erst zusammen mit dem Punkt davor.
 
 ## 6. Risiken
 

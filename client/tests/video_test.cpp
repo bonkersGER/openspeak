@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -696,6 +697,89 @@ TEST_CASE("H.264 is split into packets and put together again") {
     REQUIRE(joined.frames.size() == 1);
     CHECK(joined.frames[0].key);
     CHECK(joined.frames[0].data == annexB({{0x67, 1, 1}, {0x68, 2}, {0x65, 3, 3}}));
+}
+
+/// Pictures as Windows encoded them, each after its length in four bytes: 640x360, first the same one six
+/// times and then scrolling, and at last one of 322x242. OPENSPEAK_RECORD_H264=1 makes the file again.
+std::vector<std::vector<std::uint8_t>> recordedH264() {
+    const std::string path = OPENSPEAK_TEST_DATA "/screen.h264";
+    const auto original = [](int i) { return scrolled(640, 360, i < 6 ? 0 : (i - 6) * 6); };
+    if (std::getenv("OPENSPEAK_RECORD_H264")) {
+        const auto encoder = H264Encoder::create(true);
+        REQUIRE(encoder);
+        encoder->setTarget(1500, 30);
+        std::ofstream file{path, std::ios::binary};
+        for (int i = 0; i < 17; ++i) {
+            const auto out = encoder->encode(i < 16 ? original(i) : scrolled(322, 242, 0), i * 33, i == 0);
+            REQUIRE(out);
+            for (int shift = 24; shift >= 0; shift -= 8)
+                file.put(static_cast<char>(out->data.size() >> shift));
+            file.write(reinterpret_cast<const char*>(out->data.data()), static_cast<std::streamsize>(out->data.size()));
+        }
+    }
+    std::ifstream file{path, std::ios::binary};
+    REQUIRE(file);
+    std::vector<std::vector<std::uint8_t>> pictures;
+    for (std::array<std::uint8_t, 4> size; file.read(reinterpret_cast<char*>(size.data()), 4);) {
+        std::vector<std::uint8_t> data(std::size_t{size[0]} << 24 | std::size_t{size[1]} << 16 | std::size_t{size[2]} << 8 | size[3]);
+        file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        REQUIRE(file);
+        pictures.push_back(std::move(data));
+    }
+    return pictures;
+}
+
+TEST_CASE("screens in H.264 as Windows sends them are shown at once") {
+    if (!H264Decoder::available()) {
+        MESSAGE("no H.264 here");
+        return;
+    }
+    const auto pictures = recordedH264();
+    REQUIRE(pictures.size() == 17);
+    const auto decoder = H264Decoder::create();
+    REQUIRE(decoder);
+    for (int i = 0; i < 17; ++i) {
+        INFO("picture ", i);
+        const auto decoded = decoder->decode(pictures[static_cast<std::size_t>(i)]);
+        REQUIRE(decoded.ok);
+        REQUIRE(decoded.frame);
+        const auto original = i < 16 ? scrolled(640, 360, i < 6 ? 0 : (i - 6) * 6) : scrolled(322, 242, 0);
+        REQUIRE(decoded.frame->width == original.width);
+        REQUIRE(decoded.frame->height == original.height);
+        if (i > 3 && i < 16)
+            CHECK(psnr(original, *decoded.frame) > 28);
+    }
+}
+
+TEST_CASE("broken H.264 breaks nothing") {
+    if (!H264Decoder::available())
+        return;
+    const auto pictures = recordedH264();
+    std::mt19937 random{7};
+    const auto start = std::chrono::steady_clock::now();
+    int refused = 0;
+    for (int round = 0; round < 60; ++round) {
+        const auto decoder = H264Decoder::create();
+        REQUIRE(decoder);
+        for (auto data : pictures) {
+            if (random() % 4 == 0)
+                data.resize(random() % data.size());
+            for (auto hits = random() % 4; hits > 0 && !data.empty(); --hits)
+                data[random() % data.size()] = static_cast<std::uint8_t>(random());
+            const auto decoded = decoder->decode(data);
+            refused += !decoded.ok;
+            if (decoded.frame)
+                CHECK(decoded.frame->y.size() == static_cast<std::size_t>(decoded.frame->width) * decoded.frame->height);
+        }
+    }
+#ifndef _WIN32  // Windows shows whatever it can make of it.
+    CHECK(refused > 0);
+#endif
+    MESSAGE(refused << " of " << 60 * pictures.size() << " refused, in "
+                    << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms");
+    // Without a key frame there is nothing to build on.
+    const auto late = H264Decoder::create();
+    CHECK(!late->decode(pictures[3]).frame);
 }
 
 TEST_CASE("H.264 from Windows comes out readable, with the parameter sets first") {

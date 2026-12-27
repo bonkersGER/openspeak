@@ -2,7 +2,7 @@
 
 namespace openspeak {
 
-// Only Windows brings what is needed. Screens are VP9 elsewhere.
+// Without FFmpeg, only Windows brings what is needed. Screens are VP9 then.
 
 struct H264Encoder::Impl {};
 H264Encoder::H264Encoder(std::unique_ptr<Impl> impl) : impl_{std::move(impl)} {}

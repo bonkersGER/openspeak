@@ -32,7 +32,7 @@ struct H264Tuning {
     std::string describe() const;
 };
 
-/// H.264 from the graphics card, through Windows' Media Foundation. Elsewhere there is none.
+/// H.264 from the graphics card, through Windows' Media Foundation. On Linux there is none so far.
 /// Like VideoEncoder, but only to be used on the thread that created it.
 class H264Encoder {
 public:
@@ -66,7 +66,8 @@ private:
 
 class H264Decoder {
 public:
-    /// Nothing where Windows cannot decode H.264, as in its "N" editions. With `onCard`, it
+    /// Nothing where Windows cannot decode H.264, as in its "N" editions. Linux does it with the
+    /// processor, through FFmpeg. With `onCard`, it
     /// decodes with the graphics card and leaves the pictures there; nothing if it cannot.
     static std::unique_ptr<H264Decoder> create(bool onCard = false);
     /// Whether `create` works here. Checked once.

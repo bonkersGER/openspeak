@@ -6,12 +6,16 @@ Takes them from the repository of Qt's own installer. The checksums are written 
 that nobody can replace the files on a mirror. For another version, change VERSION and take the
 new names and checksums from Updates.xml and the .sha256 files next to the archives. The version
 is also in client/CMakePresets.json and scripts/build-installer.ps1.
+
+Qt brings the libraries of FFmpeg, but not their headers. On Linux, where the client uses FFmpeg itself,
+those come from its own release, into .tools/qt/ffmpeg-<version>/include.
 """
 
 import hashlib
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,6 +23,10 @@ from pathlib import Path
 VERSION = "6.12.1"
 SERVER = "https://download.qt.io/online/qtsdkrepository"
 ROOT = Path(__file__).resolve().parent.parent
+
+# The version that Qt brings. The checksum was taken after checking the signature next to the file on ffmpeg.org.
+FFMPEG = "9.0.2"
+FFMPEG_SHA256 = "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
 
 # The folder on the server, the folder here, and the archives with their SHA-256. qtdeclarative is
 # for lupdate, which collects the texts to translate, and on Linux for capturing screens.
@@ -83,10 +91,36 @@ def download(url: str, checksum: str, target: Path) -> None:
         raise SystemExit(f"{url} has the checksum {found} instead of {checksum}")
 
 
+def get_ffmpeg_headers() -> None:
+    target = ROOT / ".tools" / "qt" / f"ffmpeg-{FFMPEG}"
+    if target.exists():
+        return
+    work = target.with_name(target.name + ".part")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    archive = work / "ffmpeg.tar.xz"
+    download(f"https://ffmpeg.org/releases/ffmpeg-{FFMPEG}.tar.xz", FFMPEG_SHA256, archive)
+    with tarfile.open(archive) as source:
+        for member in source:
+            path = Path(member.name)
+            if member.isfile() and path.suffix == ".h" and path.parts[1:-1] in (("libavcodec",), ("libavutil",)):
+                place = work / "include" / path.parts[1]
+                place.mkdir(parents=True, exist_ok=True)
+                (place / path.name).write_bytes(source.extractfile(member).read())
+    # Made when FFmpeg is configured; this is what it says for the processors that OpenSpeak runs on.
+    (work / "include" / "libavutil" / "avconfig.h").write_text(
+        "#pragma once\n#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n"
+    )
+    archive.unlink()
+    work.rename(target)
+
+
 def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in SYSTEMS:
         print(__doc__, file=sys.stderr)
         return 2
+    if sys.argv[1] == "linux":
+        get_ffmpeg_headers()
     folder, compiler, archives = SYSTEMS[sys.argv[1]]
     target = ROOT / ".tools" / "qt" / VERSION / compiler
     if target.exists():

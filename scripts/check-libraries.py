@@ -5,8 +5,9 @@ security hole, is no longer supported, lacks a correction that has been out for 
 nobody has renewed the libraries for a quarter of a year. Other new versions are only listed. For
 the bots, whose library everybody installs with pip, only known security holes count.
 
-FFmpeg is left out: it comes with Qt, which chooses its version, and only sees the pictures of
-one's own webcam.
+FFmpeg comes with Qt, which chooses its version. Of what others send, it only ever sees H.264, and
+only on Linux; otherwise it reads the pictures of one's own webcam. So only holes that have to do
+with H.264 count, but for those that have been looked at, see FFMPEG_HARMLESS.
 """
 
 import datetime
@@ -37,6 +38,18 @@ LIBRARIES = {
     "openssl": ("openssl/openssl", "openssl-{}"),
     "opus": ("xiph/opus", "v{}"),
     "plog": ("SergiusTheBest/plog", "{}"),
+}
+
+# These speak of H.264, but not of the decoder that OpenSpeak uses: the one on the processor.
+FFMPEG_HARMLESS = {
+    "CVE-2026-125186",  # The filter dts2pts.
+    "CVE-2026-125191",  # The decoder of V4L2, which Qt leaves out.
+    "CVE-2026-125242",  # Decoding with VDPAU.
+    "CVE-2026-125252",  # Decoding with VA-API.
+    "CVE-2026-125262",  # LCEVC, whose library Qt leaves out.
+    "CVE-2026-125263",  # Likewise.
+    "CVE-2026-125269",  # The filter h264_metadata.
+    "CVE-2026-154770",  # The program ffprobe.
 }
 
 errors: list[str] = []
@@ -73,6 +86,17 @@ def holes(name: str, version: str, query: dict[str, object]) -> None:
     print(f"{name} {version}: {', '.join(found) or 'no known holes'}")
     if found:
         error(f"{name} {version} has known security holes: {', '.join(found)}")
+
+
+def ffmpeg() -> None:
+    version = re.search(r'^FFMPEG = "([0-9.]+)"', (ROOT / "scripts" / "get-qt.py").read_text(encoding="utf-8"), re.M)[1]
+    found = fetch("https://api.osv.dev/v1/query", {"commit": tagged("FFmpeg/FFmpeg", f"n{version}")}).get("vulns", [])
+    about = {hole["id"] for hole in found
+             if re.search(r"h\.?264", f"{hole.get('summary', '')} {hole.get('details', '')}", re.I)}
+    print(f"ffmpeg {version}: {len(found)} known holes, {len(about)} of them about H.264")
+    if serious := sorted(about - FFMPEG_HARMLESS):
+        error(f"ffmpeg {version} has security holes that may concern its H.264 decoder: {', '.join(serious)}. "
+              "Look at them: either Qt has to be renewed, or they belong into FFMPEG_HARMLESS")
 
 
 def supported(name: str, version: str) -> None:
@@ -139,6 +163,7 @@ def main() -> int:
     supported("openssl", used["openssl"]["baseline"])
     presets = (ROOT / "client" / "CMakePresets.json").read_text(encoding="utf-8")
     supported("qt", re.search(r"/\.tools/qt/([0-9.]+)/", presets)[1])
+    ffmpeg()
     bots()
     return 1 if errors else 0
 

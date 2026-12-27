@@ -6,3 +6,4 @@
 # The server compares checksums of these, which must not depend on the system.
 server/crates/server/migrations/**/*.sql text eol=lf
 client/linux/AppRun text eol=lf
+client/tests/data/* binary
