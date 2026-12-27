@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts OpenSpeak out of the AppImage.
+here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+
+# Drivers of the graphics card go with libraries of the system. Ours only help where it has none.
+known=$(PATH=$PATH:/sbin:/usr/sbin ldconfig -p 2>/dev/null)
+for folder in "$here"/usr/lib/fallback/*/; do
+    name=$(basename "$folder")
+    case $known in
+    *"$name (libc6,x86-64"*) ;;
+    *)
+        # The program gives back what it was before, for the programs that it starts.
+        [ -n "$OPENSPEAK_LIBRARY_PATH" ] || export OPENSPEAK_LIBRARY_PATH="was:$LD_LIBRARY_PATH"
+        export LD_LIBRARY_PATH="${folder%/}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        ;;
+    esac
+done
+
+# Plugins for another Qt would not fit.
+unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+exec "$here/usr/bin/openspeak" "$@"

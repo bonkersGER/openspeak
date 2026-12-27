@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=OpenSpeak
+GenericName=Voice chat
+GenericName[de]=Sprachchat
+Comment=Talk to others on your own server
+Comment[de]=Mit anderen auf dem eigenen Server sprechen
+Exec=openspeak %u
+Icon=io.github.bonkersger.OpenSpeak
+Terminal=false
+Categories=Network;Chat;Telephony;
+MimeType=x-scheme-handler/openspeak;
+StartupWMClass=io.github.bonkersger.OpenSpeak
+X-GNOME-SingleWindow=true

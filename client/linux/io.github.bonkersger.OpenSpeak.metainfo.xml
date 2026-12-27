@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.bonkersger.OpenSpeak</id>
+  <name>OpenSpeak</name>
+  <summary>Talk to others on your own server</summary>
+  <summary xml:lang="de">Mit anderen auf dem eigenen Server sprechen</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <description>
+    <p>Voice chat with low delay for groups who run their own server: channels, whispering, shared
+      screens and webcams, chat and files.</p>
+    <p xml:lang="de">Sprachchat mit wenig Verzögerung für Gruppen mit eigenem Server: Kanäle, Flüstern,
+      geteilte Bildschirme und Webcams, Chat und Dateien.</p>
+  </description>
+  <launchable type="desktop-id">io.github.bonkersger.OpenSpeak.desktop</launchable>
+  <url type="homepage">https://github.com/bonkersGER/openspeak</url>
+  <url type="bugtracker">https://github.com/bonkersGER/openspeak/issues</url>
+  <developer id="io.github.bonkersger"><name>OpenSpeak</name></developer>
+  <provides><binary>openspeak</binary></provides>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+  </content_rating>
+</component>
