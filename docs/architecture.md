@@ -150,8 +150,11 @@ those that only arrived when sent again, the bitrate is reduced, and slowly rais
 leg, usable with 5 % and poor with 10 %.
 
 `ScreenCapture` takes the pictures. On Windows it uses Windows.Graphics.Capture directly, which
-includes the pointer, finds a graphics card by itself and needs no further libraries. Elsewhere it uses
-Qt Multimedia and draws the pointer into pictures of whole screens itself.
+includes the pointer, finds a graphics card by itself and needs no further libraries. On Linux it asks the X
+server, or with Wayland the desktop (portal ScreenCast), whose pictures PipeWire delivers.
+
+H.264 comes from the graphics card: with Media Foundation on Windows, with NVENC or VA-API on Linux, through
+the FFmpeg that Qt brings along. Whatever goes wrong there leads back to VP9 on the processor.
 
 ## Desktop client
 
@@ -162,12 +165,33 @@ mute state and volumes. It gives up if the server refuses the client, for exampl
 a wrong password. `Audio` opens the microphone only while something needs it: a connection or
 the level meter in the settings.
 
-Passwords of servers are kept only if the user wants that, and only on Windows, where
-`app/secrets.cpp` encrypts them for the Windows account like the secret of the profile. Closing the
+Passwords of servers are kept only if the user wants that. On Windows they are encrypted for the
+account, like the secret of the profile. On Linux their key is in the keyring (Secret Service), and without one
+they are not kept; the secret of the profile lies in the settings, which only their owner can read, like a key
+for SSH. Closing the
 main window emits `quitRequested()` or, if set, hides it and leaves `Tray`; a second start of the
 program then shows the first one again.
 
 `tests/app_test.cpp` operates the real windows against a real server without showing them.
+
+**What differs between systems** is in files that end in `_windows`, `_linux`, `_x11` and `_pipewire`, behind
+a common header. Desktops for Linux offer the same thing in several ways, so there is often more than one:
+
+| | X11 | Wayland |
+|---|---|---|
+| Keys in every program | raw events of XInput 2 | portal GlobalShortcuts |
+| Whether somebody is away | X server | `ext-idle-notify-v1`, or the service of GNOME |
+| Pictures | X server, also of covered windows | portal ScreenCast and PipeWire |
+| Sound of a window | from the programs it belongs to | none: nobody tells whose it is |
+
+Sound is recorded from PulseAudio or PipeWire, program by program, so that the voices are never part of it.
+`tests/linux_test.cpp` plays the part of a desktop: an X server without a screen, real PipeWire and PulseAudio,
+and services made up for it.
+
+**The AppImage** brings Qt and small libraries along, and leaves to the system what belongs to its drivers
+and desktop. `scripts/build-appimage.py` knows each library by name, and fails with one it does not know. It
+is built on Debian 12, as a program needs a C library that is not older than the one it was built with. To
+update itself, it replaces its own file and starts it again.
 
 ## Latency
 
