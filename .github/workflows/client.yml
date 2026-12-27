@@ -1,9 +1,8 @@
-# The Windows client and the plugin for the Stream Deck, on every change. The Linux client is on hold until the Windows client is
-# finished, so it is built only when started by hand with "linux" ticked.
+# The clients for Windows and Linux and the plugin for the Stream Deck, on every change.
 name: Client
 on:
   push:
-    branches: [main]
+    branches: [main, linux-client]
     tags: ["v*"]
     paths:
       - client/**
@@ -29,11 +28,6 @@ on:
       - scripts/get-node.ps1
       - .github/workflows/client.yml
   workflow_dispatch:
-    inputs:
-      linux:
-        description: Also build and test the Linux client
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -43,15 +37,11 @@ concurrency:
 
 jobs:
   client:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.linux && '["windows-2022", "ubuntu-24.04"]' || '["windows-2022"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2022
     timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: 1.100.1
-      OPENSPEAK_TRIPLET: ${{ startsWith(matrix.os, 'windows') && 'x64-windows-static-md-release' || 'x64-linux-release' }}
+      OPENSPEAK_TRIPLET: x64-windows-static-md-release
       # Without this, the tests of the windows would be skipped if the server is missing.
       OPENSPEAK_SERVER: ${{ github.workspace }}/server/target/release/openspeak-server
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.tools/vcpkg-cache,readwrite
@@ -66,15 +56,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tools/qt
-          key: qt-${{ matrix.os }}-${{ hashFiles('scripts/get-qt.py') }}
+          key: qt-windows-2022-${{ hashFiles('scripts/get-qt.py') }}
       - name: Restore the other libraries
         id: libraries
         if: github.ref_type != 'tag'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tools/vcpkg-cache
-          key: vcpkg-${{ matrix.os }}-${{ hashFiles('client/vcpkg*.json', 'client/vcpkg-overlay/**') }}
-          restore-keys: vcpkg-${{ matrix.os }}-
+          key: vcpkg-windows-2022-${{ hashFiles('client/vcpkg*.json', 'client/vcpkg-overlay/**') }}
+          restore-keys: vcpkg-windows-2022-
       - name: Install Rust
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
@@ -88,17 +78,7 @@ jobs:
         shell: bash
         run: mkdir -p .tools/vcpkg-cache
 
-      - name: Build and test (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update --quiet
-          sudo apt-get install --quiet --yes --no-install-recommends \
-              build-essential cmake nasm ninja-build pkg-config zip unzip python3 \
-              libgl-dev libegl-dev libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
-              libpulse0 libdrm2 libxext6 libxrandr2
-          ./scripts/build-client.sh
-      - name: Build and test (Windows)
-        if: runner.os == 'Windows'
+      - name: Build and test
         shell: powershell
         run: scripts\build-client.ps1
       # Also after failed tests: building the libraries takes the longest.
@@ -109,32 +89,26 @@ jobs:
           path: .tools/vcpkg-cache
           key: ${{ steps.libraries.outputs.cache-primary-key }}
 
-      - name: Two clients and a server (Linux)
-        if: runner.os == 'Linux'
-        run: ./scripts/e2e.sh
-      - name: Two clients and a server (Windows)
-        if: runner.os == 'Windows'
+      - name: Two clients and a server
         shell: powershell
         run: scripts\e2e.ps1
       - name: Build the installer
-        if: runner.os == 'Windows'
         shell: powershell
         run: scripts\build-installer.ps1
       # The machine runs as administrator, so this also tries the installation for all users.
       - name: Install, update and uninstall
-        if: runner.os == 'Windows'
         shell: powershell
         run: scripts\test-installer.ps1
       # Crash reports from people only make sense with the symbols of exactly this build.
       - name: Pack the symbols
-        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         shell: powershell
         run: |
           $setup = Get-Item client\build\installer\OpenSpeak-Setup-*.exe
           $version = $setup.BaseName -replace '^OpenSpeak-Setup-', ''
           Compress-Archive -Path client\build\Release\openspeak.pdb -DestinationPath "client\build\installer\OpenSpeak-$version-symbols.zip"
       - name: Keep the installer for download
-        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openspeak-windows
@@ -143,6 +117,66 @@ jobs:
             client/build/installer/OpenSpeak-*-symbols.zip
           if-no-files-found: error
           retention-days: 7
+
+  # In Debian 12, whose C library is older than that of the machine: what is built here runs on every
+  # system with the same one or a newer one.
+  linux:
+    runs-on: ubuntu-24.04
+    container: rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      OPENSPEAK_TRIPLET: x64-linux-release
+      VCPKG_BINARY_SOURCES: clear;files,/__w/openspeak/openspeak/.tools/vcpkg-cache,readwrite
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what building needs
+        run: |
+          apt-get update --quiet
+          apt-get install --quiet --yes --no-install-recommends \
+              cmake nasm ninja-build pkg-config zip unzip python3 \
+              libgl-dev libegl-dev libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+              libpulse0 libdrm2 libxext6 libxrandr2
+      # As for Windows, a release takes nothing over from earlier runs.
+      - name: Restore Qt
+        if: github.ref_type != 'tag'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .tools/qt
+          key: qt-linux-${{ hashFiles('scripts/get-qt.py') }}
+      - name: Restore the other libraries
+        id: libraries
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .tools/vcpkg-cache
+          key: vcpkg-bookworm-${{ hashFiles('client/vcpkg*.json', 'client/vcpkg-overlay/**') }}
+          restore-keys: vcpkg-bookworm-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        if: github.ref_type != 'tag'
+        with:
+          workspaces: server
+          key: bookworm
+      - name: Build the server for the tests
+        working-directory: server
+        run: cargo build --release --locked --package openspeak-server
+      - name: Build and test
+        run: |
+          mkdir -p .tools/vcpkg-cache
+          # Without this, the tests of the windows would be skipped if the server is missing.
+          export OPENSPEAK_SERVER="$PWD/server/target/release/openspeak-server"
+          ./scripts/build-client.sh
+      # Also after failed tests: building the libraries takes the longest.
+      - name: Save the other libraries
+        if: always() && github.ref_type != 'tag' && steps.libraries.outputs.cache-hit != 'true' && hashFiles('.tools/vcpkg-cache/**') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .tools/vcpkg-cache
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: Two clients and a server
+        run: ./scripts/e2e.sh
 
   # Its tests need the named pipes of Windows.
   streamdeck:

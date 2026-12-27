@@ -82,8 +82,9 @@ The order puts technical risk first. Each step should leave something usable.
      also in full screen.
    - Picture in picture: while somebody shares a screen, their webcam on top of it. Whoever
      watches chooses one of two sizes and one of the four corners for it.
-10. **Linux client** (put aside for now): global keys for push-to-talk and whispering, away
-    detection on the whole desktop, trying screens and sound cards for real.
+10. **Linux client** (in progress): an AppImage that updates itself, global keys for push-to-talk and
+    whispering, away detection on the whole desktop, sharing screens with their sound, trying it with
+    real sound cards. See [linux-plan.md](linux-plan.md).
 11. **PostgreSQL again** (put aside for now): for now the server keeps everything in SQLite.
     The code for PostgreSQL stays behind the Cargo feature `postgres`, which is off by default.
     When everything else is done, it comes back into the default build, the tests, CI and Docker.

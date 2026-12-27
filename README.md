@@ -22,7 +22,7 @@ with screen sharing, webcams, files and bots
 </div>
 
 > **Status: early development.** Voice, screens, webcams, files and administration work, with a
-> desktop client for Windows. Others can talk along in the browser. The Linux client is on hold.
+> desktop client for Windows. Others can talk along in the browser. The Linux client is being worked on.
 
 ## Features
 
@@ -451,8 +451,7 @@ cd server && cargo test                 # includes real WebRTC sessions
 ```
 
 [GitHub Actions](.github/workflows) runs these tests as well: server, web interface, bots and the
-Docker image on Linux, the client with its installer on Windows. The Linux client is on hold and
-is built only when the Client workflow is started by hand with "linux" ticked.
+Docker image on Linux, the client on Windows, where its installer is made as well, and on Linux.
 
 Tests with a database use SQLite files of their own, see
 `server/crates/server/tests/database.rs`.
