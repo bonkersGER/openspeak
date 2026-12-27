@@ -208,14 +208,22 @@ TEST_CASE("the microphone test plays what was said, and transmits none of it") {
     std::this_thread::sleep_for(100ms);
     REQUIRE(engine.microphoneTest() == Test::Playing);
     CHECK_FALSE(engine.transmitting());
-    // Neither does the channel hear it from the speaker.
+    // Neither does the channel hear it from the speaker. Each piece is waited for until the engine has
+    // seen it, as anything left over would take up the pause that follows.
+    const auto speakAndWait = [&](float volume) {
+        const float level = 20 * std::log10(volume) - 3;
+        speakFor(engine, 2, volume);
+        for (int i = 0; i < 5000 && std::abs(engine.microphoneDb() - level) > 1; ++i)
+            std::this_thread::sleep_for(1ms);
+        CHECK(engine.microphoneDb() == doctest::Approx(level).epsilon(0.1));
+    };
     float loudest = 0;
     int blocks = 0;
     for (; engine.microphoneTest() == Test::Playing && blocks < 1000; ++blocks) {
         engine.render(out);
         loudest = std::max(loudest, std::ranges::max(out));
         if (blocks % 50 == 0)
-            speakFor(engine, 2);
+            speakAndWait(blocks % 100 == 0 ? 0.25f : 0.5f);
     }
     CHECK(blocks == 100 * AudioEngine::kTestSeconds);
     CHECK(loudest > 0.4f);
