@@ -15,10 +15,7 @@ log=$HOME/.local/share/OpenSpeak/logs/openspeak.log
 
 echo '--- the version, which also finds missing plugins'
 # Mounting it needs FUSE, which not every container has.
-if [ -r /dev/fuse ] && command -v fusermount3 >/dev/null && "$image" --version >/dev/null 2>&1; then
-    echo 'mounted'
-else
-    [ -z "${NEEDS_FUSE:-}" ] || { "$image" --version || true; echo 'it cannot be mounted' >&2; exit 1; }
+if [ -z "${NEEDS_FUSE:-}" ] && ! [ -r /dev/fuse ]; then
     echo 'unpacked for each start'
     export APPIMAGE_EXTRACT_AND_RUN=1
 fi
@@ -72,7 +69,7 @@ DISPLAY=:77 start crash x_window
 kill -9 "$program"; wait "$program" 2>/dev/null || true
 DISPLAY=:77 start link x_window
 DISPLAY=:77 timeout 20 "$temp/squashfs-root/AppRun" openspeak://voice.example.org || fail 'the link opened a second OpenSpeak' "$log"
-kill "$program"; wait "$program" || true
+kill "$program"; wait "$program" || fail 'it did not end properly with a question open' "$log"
 
 echo '--- an update'
 mkdir "$temp/web" "$temp/programs"
@@ -97,10 +94,12 @@ starts() { grep -c ' started on ' "$log"; }
 started() { [ "$(starts)" = "$1" ]; }
 gone() { [ -z "$(running)" ]; }
 offered() { [ -e "$downloaded" ]; }
+mounted_once() { [ -n "${APPIMAGE_EXTRACT_AND_RUN:-}" ] || [ "$(grep -c "$(basename "$old")" /proc/mounts)" = 1 ]; }
 # Starts the old version, and waits until it has the new one.
 outdated() {
+    # What still runs cannot be overwritten, only replaced.
+    rm -f -- "$old" "$downloaded"
     cp "$image" "$old"
-    rm -f -- "$downloaded"
     DISPLAY=:77 OPENSPEAK_UPDATE_URL=http://127.0.0.1:8099/latest "$old" >"$temp/update.log" 2>&1 &
     jobs+=($!)
     within 60 offered || fail 'it does not find the update' "$temp/update.log" "$temp/web.log" "$log"
@@ -114,8 +113,7 @@ before=$(starts)
 DISPLAY=:77 xdotool search --name '^OpenSpeak$' mousemove --window %1 60 46 click 1
 within 30 updated || fail 'it did not update itself at once' "$temp/update.log" "$log"
 within 30 started $((before + 1)) || fail 'it did not start again' "$temp/update.log" "$log"
-[ -n "${APPIMAGE_EXTRACT_AND_RUN:-}" ] || [ "$(grep -c "$(basename "$old")" /proc/mounts)" = 1 ] ||
-    fail 'the old one is still mounted' /proc/mounts
+within 10 mounted_once || fail 'the old one is still mounted' /proc/mounts
 sleep 3
 kill "$(running)"
 within 20 gone || fail 'it does not end' "$log"

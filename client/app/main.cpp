@@ -182,7 +182,9 @@ void receiveLinks(QLocalServer& server, openspeak::app::MainWindow& window) {
                             window.bringToFront();
                         socket->write(closed ? "shown\n" : "open already\n");
                     } else {
+                        // May ask the user, and whoever sent the link is gone meanwhile, and the socket with it.
                         window.openLink(line);
+                        return;
                     }
                 }
             });
