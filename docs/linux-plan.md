@@ -118,12 +118,12 @@ AppImage im Release samt Herkunftsnachweis.
 
 ## 7. Stand
 
-- [ ] Schritt 0: Linux baut wieder
-- [ ] Schritt 1: AppImage
-- [ ] Schritt 2: Globale Tasten
-- [ ] Schritt 3: Abwesend
-- [ ] Schritt 4: Passwörter und Profil
-- [ ] Schritt 5: H.264 ansehen
+- [x] Schritt 0: Linux baut wieder
+- [x] Schritt 1: AppImage
+- [x] Schritt 2: Globale Tasten
+- [x] Schritt 3: Abwesend
+- [x] Schritt 4: Passwörter und Profil
+- [x] Schritt 5: H.264 ansehen
 - [ ] Schritt 6: Bildschirm teilen
 - [ ] Schritt 7: Ton des Bildschirms
 - [ ] Schritt 8: Updates

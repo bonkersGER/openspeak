@@ -842,8 +842,10 @@ private Q_SLOTS:
             return redFirst ? QColor(qBlue(value), qGreen(value), qRed(value)) : QColor(value);
         };
         PipeWire service;
-        if (!service.installed())
+        if (!service.installed()) {
+            QVERIFY2(!qEnvironmentVariableIsSet("CI"), "nobody would notice that this is never tested");
             QSKIP("no PipeWire");
+        }
         QTRY_VERIFY2(service.running(), "PipeWire does not start here");
         ShownScreen screen{{64, 48}, redFirst ? SPA_VIDEO_FORMAT_RGBx : SPA_VIDEO_FORMAT_BGRx};
         QTRY_VERIFY(screen.node() != SPA_ID_INVALID);

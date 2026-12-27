@@ -25,19 +25,20 @@ struct H264Tuning {
     std::optional<int> bufferMs;
     /// A key frame once a picture that changed stayed the same this many times, as the screen
     /// engine repeats it five times a second. Key frames are sharp at once, and large.
-    std::optional<int> refresh;
+    std::optional<int> refresh;  ///< Only on Windows so far.
 
     /// From text like "rc=1,quality=80,buffer=250,refresh=2"; whatever it does not understand stays unset.
     static H264Tuning parse(std::string_view text);
     std::string describe() const;
 };
 
-/// H.264 from the graphics card, through Windows' Media Foundation. On Linux there is none so far.
+/// H.264 from the graphics card, through Windows' Media Foundation. On Linux through FFmpeg, with NVENC (NVIDIA)
+/// or VA-API (AMD, Intel).
 /// Like VideoEncoder, but only to be used on the thread that created it.
 class H264Encoder {
 public:
-    /// The graphics card's encoder, or nothing if there is none. `software` also allows
-    /// Windows' own encoder on the processor, which is for tests: VP9 does better there.
+    /// The graphics card's encoder, or nothing if there is none. `software` also allows Windows' own encoder on
+    /// the processor, or one that FFmpeg has, which is for tests: VP9 does better there.
     static std::unique_ptr<H264Encoder> create(bool software = false);
     ~H264Encoder();
     H264Encoder(const H264Encoder&) = delete;
@@ -55,7 +56,7 @@ public:
     std::optional<EncodedFrame> encode(const std::shared_ptr<const GpuFrame>& frame, std::int64_t ms, bool key);
     /// Another finished picture that came out together with the last one, if any.
     std::optional<EncodedFrame> more();
-    /// As the driver calls it, "NVIDIA H.264 Encoder MFT" for example.
+    /// As the driver calls it on Windows, "NVIDIA H.264 Encoder MFT" for example.
     const std::string& name() const;
 
 private:

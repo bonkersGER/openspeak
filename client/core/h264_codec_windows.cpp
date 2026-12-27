@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "core/gpu_frame_windows.hpp"
-#include "core/video_rtp.hpp"
+#include "core/h264_stream.hpp"
 
 namespace openspeak {
 namespace {
@@ -39,7 +39,6 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using namespace std::chrono_literals;
 
-constexpr std::uint8_t kSps = 7, kPps = 8, kSei = 6, kDelimiter = 9;
 /// Nobody has a screen like this, but the network may claim so.
 constexpr UINT32 kMaxSide = 8192;
 
@@ -489,28 +488,6 @@ struct H264Encoder::Impl {
         }
     }
 
-    /// Parameter sets first, each in a unit of its own, and nothing receivers do not need.
-    std::vector<std::uint8_t> tidy(std::span<const std::uint8_t> data, bool key) const {
-        auto units = nalUnits(data);
-        std::erase_if(units, [](auto unit) {
-            return unit.empty() || (unit[0] & 0x1f) == kSei || (unit[0] & 0x1f) == kDelimiter;
-        });
-        const auto isSet = [](auto unit) { return (unit[0] & 0x1f) == kSps || (unit[0] & 0x1f) == kPps; };
-        if (key && std::none_of(units.begin(), units.end(), [](auto unit) { return (unit[0] & 0x1f) == kSps; })) {
-            auto sets = nalUnits(parameterSets);
-            std::erase_if(sets, [&](auto unit) { return unit.empty() || !isSet(unit); });
-            units.insert(units.begin(), sets.begin(), sets.end());
-        }
-        std::stable_partition(units.begin(), units.end(), isSet);
-        std::vector<std::uint8_t> out;
-        out.reserve(data.size() + parameterSets.size() + 16);
-        for (const auto unit : units) {
-            out.insert(out.end(), {0, 0, 0, 1});
-            out.insert(out.end(), unit.begin(), unit.end());
-        }
-        return out;
-    }
-
     UINT32 flags = MFT_ENUM_FLAG_HARDWARE;
     std::string name;
     ComPtr<IMFTransform> transform;
@@ -594,10 +571,9 @@ struct H264Encoder::Impl {
             return std::nullopt;
         auto out = std::move(ready.front());
         ready.pop_front();
-        const auto units = nalUnits(out.data);
-        const bool key =
-            out.key || std::any_of(units.begin(), units.end(), [](auto u) { return !u.empty() && (u[0] & 0x1f) == 5; });
-        return EncodedFrame{tidy(out.data, key), key, static_cast<std::uint32_t>(out.ms * 90), VideoCodec::H264};
+        const bool key = out.key || isH264Key(out.data);
+        return EncodedFrame{tidyH264(out.data, parameterSets, key), key, static_cast<std::uint32_t>(out.ms * 90),
+                            VideoCodec::H264};
     }
 };
 

@@ -19,6 +19,7 @@ add_library(openspeak_core STATIC
     core/audio_device.cpp
     core/audio_engine.cpp
     core/file_transfer.cpp
+    core/h264_stream.cpp
     core/h264_tuning.cpp
     core/jitter_buffer.cpp
     core/log.cpp

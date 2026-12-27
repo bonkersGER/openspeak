@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "core/h264_codec.hpp"
+#include "core/h264_stream.hpp"
 #include "core/rtp.hpp"
 #include "core/screen_engine.hpp"
 #include "core/video_codec.hpp"
@@ -699,6 +700,29 @@ TEST_CASE("H.264 is split into packets and put together again") {
     CHECK(joined.frames[0].data == annexB({{0x67, 1, 1}, {0x68, 2}, {0x65, 3, 3}}));
 }
 
+TEST_CASE("H.264 is sent without what nobody needs") {
+    const auto annexB = [](const std::vector<std::vector<std::uint8_t>>& units) {
+        std::vector<std::uint8_t> data;
+        for (const auto& unit : units) {
+            data.insert(data.end(), {0, 0, 0, 1});
+            data.insert(data.end(), unit.begin(), unit.end());
+        }
+        return data;
+    };
+    const std::vector<std::uint8_t> sps{0x67, 1, 1}, pps{0x68, 2}, key{0x65, 3, 3}, inter{0x41, 4}, sei{0x06, 5}, delimiter{0x09, 6},
+        filler{0x0c, 0xff, 0xff};
+    const auto sets = annexB({sps, pps});
+    CHECK(isH264Key(annexB({delimiter, sps, pps, key})));
+    CHECK(!isH264Key(annexB({sei, inter})));
+    CHECK(!isH264Key({}));
+    // The sets go first, and come from elsewhere only if there are none.
+    CHECK(tidyH264(annexB({delimiter, sei, sps, pps, key, filler}), {}, true) == annexB({sps, pps, key}));
+    CHECK(tidyH264(annexB({sei, sps, sei, key, pps}), sets, true) == annexB({sps, pps, key}));
+    CHECK(tidyH264(annexB({key}), annexB({sei, sps, pps}), true) == annexB({sps, pps, key}));
+    CHECK(tidyH264(annexB({inter, filler}), sets, false) == annexB({inter}));
+    CHECK(tidyH264({}, {}, true).empty());
+}
+
 /// Pictures as Windows encoded them, each after its length in four bytes: 640x360, first the same one six
 /// times and then scrolling, and at last one of 322x242. OPENSPEAK_RECORD_H264=1 makes the file again.
 std::vector<std::vector<std::uint8_t>> recordedH264() {
@@ -782,7 +806,7 @@ TEST_CASE("broken H.264 breaks nothing") {
     CHECK(!late->decode(pictures[3]).frame);
 }
 
-TEST_CASE("H.264 from Windows comes out readable, with the parameter sets first") {
+TEST_CASE("H.264 comes out of the encoder readable, with the parameter sets first") {
     const auto encoder = H264Encoder::create(true);
     if (!encoder || !H264Decoder::available()) {
         MESSAGE("no H.264 here");
@@ -838,6 +862,53 @@ TEST_CASE("H.264 from Windows comes out readable, with the parameter sets first"
     // Garbage breaks nothing.
     decoder->decode(std::vector<std::uint8_t>(500, 0x83));
     decoder->decode({});
+}
+
+TEST_CASE("H.264 keeps to the bitrate, also when it changes") {
+    const auto encoder = H264Encoder::create(true);
+    if (!encoder || !H264Decoder::available())
+        return;
+    const auto decoder = H264Decoder::create();
+    REQUIRE(decoder);
+    // Small squares, new ones each time: more than fits into any of these bitrates.
+    std::mt19937 random{3};
+    const auto picture = [&] {
+        VideoFrame frame{640, 360};
+        std::ranges::fill(frame.u, std::uint8_t{128});
+        std::ranges::fill(frame.v, std::uint8_t{128});
+        for (int y = 0; y < 360; y += 4)
+            for (int x = 0; x < 640; x += 4) {
+                const auto light = static_cast<std::uint8_t>(60 + random() % 120);
+                for (int row = y; row < y + 4; ++row)
+                    std::fill_n(frame.y.begin() + row * 640 + x, 4, light);
+            }
+        return frame;
+    };
+    std::int64_t ms = 0;
+    // Whatever leaves the encoder in these pictures, in kbit/s.
+    const auto run = [&](int kbps, int pictures) {
+        std::size_t bytes = 0;
+        for (int i = 0; i < pictures; ++i, ms += 33) {
+            encoder->setTarget(kbps, 30);
+            for (auto out = encoder->encode(picture(), ms, ms == 0); out; out = encoder->more()) {
+                CHECK(out->key == isH264Key(out->data));
+                REQUIRE(decoder->decode(out->data).ok);
+                bytes += out->data.size();
+            }
+        }
+        return static_cast<int>(static_cast<std::int64_t>(bytes) * 8 / (pictures * 33));
+    };
+    run(6000, 30);
+    const int much = run(6000, 60);
+    run(1000, 30);
+    const int little = run(1000, 60);
+    run(6000, 30);
+    const int again = run(6000, 60);
+    MESSAGE("6000, 1000 and 6000 kbit/s wanted: " << much << ", " << little << ", " << again);
+    CHECK(little < 2000);
+    CHECK(much > little * 2);
+    CHECK(again > little * 2);
+    CHECK(much < 9000);
 }
 
 TEST_CASE("screens go in H.264 while all who watch can show it") {
