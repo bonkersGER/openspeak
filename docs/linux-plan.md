@@ -131,4 +131,4 @@ samt Herkunftsnachweis. Texte, die nur Windows nannten.
 - [x] Schritt 6: Bildschirm teilen (VA-API und NVENC ungeprüft, siehe Risiken)
 - [x] Schritt 7: Ton des Bildschirms
 - [x] Schritt 8: Updates
-- [x] Schritt 9: Feinschliff (die Veröffentlichung ist vorbereitet)
+- [x] Schritt 9: Feinschliff (veröffentlicht mit 0.1.43 am 27.12.2026)
