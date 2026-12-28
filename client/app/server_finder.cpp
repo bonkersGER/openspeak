@@ -39,6 +39,14 @@ std::map<QString, QHostAddress> networks() {
     return found;
 }
 
+/// `from` is where the answer shall go: a server in Docker does not see who asks.
+QByteArray question(const QString& id, const QString& from) {
+    QJsonObject question{{"openspeak", "find"}, {"id", id}, {"reply_to", from}, {"padding", ""}};
+    const auto bare = QJsonDocument{question}.toJson(QJsonDocument::Compact).size();
+    question["padding"] = QString(kQuestionBytes - bare, u'x');
+    return QJsonDocument{question}.toJson(QJsonDocument::Compact);
+}
+
 /// A name as others may see it: on one line, and without marks that change how the rest is shown.
 QString cleaned(const QString& name) {
     QString clean;
@@ -84,10 +92,6 @@ void ServerFinder::ask() {
     // Every time, as cables and wireless networks come and go.
     const auto places = only_.isNull() ? networks() : std::map<QString, QHostAddress>{{only_.toString(), only_}};
     std::erase_if(sockets_, [&](const auto& s) { return !places.contains(s.first); });
-    QJsonObject question{{"openspeak", "find"}, {"id", id_}, {"padding", ""}};
-    const auto bare = QJsonDocument{question}.toJson(QJsonDocument::Compact).size();
-    question["padding"] = QString(kQuestionBytes - bare, u'x');
-    const auto datagram = QJsonDocument{question}.toJson(QJsonDocument::Compact);
     for (const auto& [own, everybody] : places) {
         auto& socket = sockets_[own];
         if (!socket) {
@@ -98,7 +102,7 @@ void ServerFinder::ask() {
                           socket->errorString().toStdString());
         }
         if (socket->state() == QAbstractSocket::BoundState)
-            socket->writeDatagram(datagram, everybody, port_);
+            socket->writeDatagram(question(id_, own + u':' + QString::number(socket->localPort())), everybody, port_);
     }
     const auto now = std::chrono::steady_clock::now();
     std::erase_if(seen_, [&](const auto& s) { return now - s.second.last > silent_; });

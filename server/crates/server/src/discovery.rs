@@ -35,6 +35,8 @@ pub struct Discovery {
 struct Question<'a> {
     openspeak: &'a str,
     id: &'a str,
+    /// Where the client is, as it sees itself.
+    reply_to: Option<SocketAddr>,
 }
 
 #[derive(Serialize)]
@@ -89,10 +91,8 @@ impl Discovery {
                     continue;
                 }
             };
-            if !is_local(from.ip()) {
-                continue;
-            }
-            let Some(id) = question(&buffer[..length]) else { continue };
+            let Some(Question { id, reply_to, .. }) = question(&buffer[..length]) else { continue };
+            let Some(to) = destination(from, reply_to) else { continue };
             if status.as_ref().is_none_or(|s| s.since.elapsed() >= FRESH) {
                 let Some(server) = server.upgrade() else { return };
                 // Only the server's own certificate is trusted by its key, whatever the address.
@@ -108,19 +108,42 @@ impl Discovery {
             let answer = serde_json::to_vec(&answer).expect("only text and numbers");
             if answer.len() <= length {
                 // Whoever asked asks again if this gets lost.
-                drop(answers.send_to(&answer, from).await);
+                drop(answers.send_to(&answer, to).await);
             }
         }
     }
 }
 
-/// The id of a question, which the answer repeats.
-fn question(datagram: &[u8]) -> Option<&str> {
+fn question(datagram: &[u8]) -> Option<Question<'_>> {
     if datagram.len() < QUESTION_BYTES {
         return None;
     }
     let question: Question = serde_json::from_slice(datagram).ok()?;
-    (question.openspeak == "find" && question.id.len() <= MAX_ID_BYTES).then_some(question.id)
+    let id = question.id;
+    // The answer repeats it, and can go to somebody else than who asked.
+    let harmless = id.len() <= MAX_ID_BYTES && id.bytes().all(|b| b.is_ascii_alphanumeric());
+    (question.openspeak == "find" && harmless).then_some(question)
+}
+
+/// Where the answer goes, if anywhere. Docker passes broadcasts on to a container as if they came
+/// from its own network, and loses what is answered there. So the answer goes to where the client
+/// says it is, which is no more than it could send there itself.
+fn destination(from: SocketAddr, reply_to: Option<SocketAddr>) -> Option<SocketAddr> {
+    if !is_local(from.ip()) {
+        return None;
+    }
+    let Some(to) = reply_to.filter(|to| to.ip().to_canonical() != from.ip().to_canonical()) else {
+        return Some(from);
+    };
+    // Clients never have one of the ports that belong to services.
+    if !is_local(to.ip()) || to.ip().is_loopback() || to.port() < 1024 {
+        return None;
+    }
+    // A socket for both kinds of addresses wants all of them as IPv6.
+    Some(match (from.ip(), to.ip()) {
+        (IpAddr::V6(_), IpAddr::V4(ip)) => (ip.to_ipv6_mapped(), to.port()).into(),
+        _ => to,
+    })
 }
 
 /// Broadcasts do not leave the local network, so whoever asks from elsewhere is no client.
@@ -141,12 +164,34 @@ mod tests {
             let start = format!(r#"{{"openspeak":"{what}","id":"{id}","padding":""#);
             format!("{start}{}\"}}", "x".repeat(length - start.len() - 2)).into_bytes()
         };
-        assert_eq!(question(&ask("find", "abc", 512)), Some("abc"));
-        assert_eq!(question(&ask("find", "abc", 1200)), Some("abc"));
-        assert_eq!(question(&ask("find", "abc", 511)), None);
-        assert_eq!(question(&ask("here", "abc", 512)), None);
-        assert_eq!(question(&ask("find", &"a".repeat(65), 512)), None);
-        assert_eq!(question(&[b'x'; 600]), None);
+        let id = |datagram: &[u8]| question(datagram).map(|q| q.id.to_owned());
+        assert_eq!(id(&ask("find", "abc", 512)).as_deref(), Some("abc"));
+        assert_eq!(id(&ask("find", "abc", 1200)).as_deref(), Some("abc"));
+        assert_eq!(id(&ask("find", "abc", 511)), None);
+        assert_eq!(id(&ask("here", "abc", 512)), None);
+        assert_eq!(id(&ask("find", "a c", 512)), None);
+        assert_eq!(id(&ask("find", &"a".repeat(65), 512)), None);
+        assert_eq!(id(&[b'x'; 600]), None);
+    }
+
+    #[test]
+    fn answers_go_past_docker_to_the_client() {
+        let to = |from: &str, reply_to: Option<&str>| {
+            let reply_to = reply_to.map(|to| to.parse().unwrap());
+            destination(from.parse().unwrap(), reply_to).map(|to| to.to_string())
+        };
+        let client = "192.168.1.20:50000";
+        assert_eq!(to(client, None).as_deref(), Some(client));
+        assert_eq!(to(client, Some(client)).as_deref(), Some(client));
+        // Not another port, if it is the same computer.
+        assert_eq!(to(client, Some("192.168.1.20:5353")).as_deref(), Some(client));
+        assert_eq!(to("172.18.0.1:40000", Some(client)).as_deref(), Some(client));
+        let mapped = to("[::ffff:172.18.0.1]:40000", Some(client));
+        assert_eq!(mapped.as_deref(), Some("[::ffff:192.168.1.20]:50000"));
+        for elsewhere in ["198.51.100.7:50000", "127.0.0.1:50000", "192.168.1.20:53"] {
+            assert_eq!(to("172.18.0.1:40000", Some(elsewhere)), None, "{elsewhere}");
+        }
+        assert_eq!(to("198.51.100.7:50000", Some(client)), None);
     }
 
     #[test]

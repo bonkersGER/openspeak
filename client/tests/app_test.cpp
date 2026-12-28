@@ -796,7 +796,8 @@ private Q_SLOTS:
                 QByteArray question{4096, '\0'};
                 question.truncate(std::max<qint64>(0, ear.readDatagram(question.data(), question.size(), &from, &port)));
                 const auto asked = QJsonDocument::fromJson(question).object();
-                if (question.size() != 512 || asked["openspeak"].toString() != QStringLiteral("find"))
+                if (question.size() != 512 || asked["openspeak"].toString() != QStringLiteral("find") ||
+                    asked["reply_to"].toString() != QStringLiteral("127.0.0.1:%1").arg(port))
                     qFatal("no question: %s", question.constData());
                 ++questions;
                 for (auto [socket, said] : answers) {

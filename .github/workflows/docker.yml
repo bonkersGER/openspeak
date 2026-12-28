@@ -49,24 +49,34 @@ jobs:
               https://127.0.0.1:9870/)" = 'https://127.0.0.1:9870/talk/ 200'
           # From outside the container only encrypted: browsers that type http go on to https.
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:9870/admin/)" = 308
-          # Found by a broadcast, although it is in a network of Docker's own.
-          python3 - <<'END'
+          # Another computer in the network, played by a network namespace, finds the server by a
+          # broadcast, although that is in a network of Docker's own. The answer has to come from the
+          # address of the machine that runs Docker, as that is where the client then connects.
+          sudo ip netns add client
+          sudo ip link add lan type veth peer name eth0 netns client
+          sudo ip address add 10.77.0.1/24 dev lan
+          sudo ip link set lan up
+          sudo ip -n client address add 10.77.0.2/24 broadcast 10.77.0.255 dev eth0
+          sudo ip -n client link set eth0 up
+          sudo ip netns exec client python3 - <<'END'
           import json, socket
           client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
           client.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+          client.bind(("10.77.0.2", 0))
           client.settimeout(1)
+          question = {"openspeak": "find", "id": "ci", "reply_to": "%s:%d" % client.getsockname(), "padding": "x" * 500}
           for attempt in range(10):
-              client.sendto(json.dumps({"openspeak": "find", "id": "ci", "padding": "x" * 500}).encode(), ("255.255.255.255", 9870))
+              client.sendto(json.dumps(question).encode(), ("10.77.0.255", 9870))
               try:
                   answer, place = client.recvfrom(2048)
               except TimeoutError:
                   continue
               print(place, answer.decode())
               found = json.loads(answer)
-              assert found["openspeak"] == "here" and found["id"] == "ci" and found["port"] == 9870 and len(found["key"]) == 43
+              assert place[0] == "10.77.0.1" and found["id"] == "ci" and found["port"] == 9870 and len(found["key"]) == 43
               break
           else:
-              raise SystemExit("the server in Docker does not hear a broadcast")
+              raise SystemExit("nobody answers a broadcast")
           END
           # The password of the first account, shown in the log at the first start.
           password=$(docker compose logs server | sed -n 's/.*Password: \([^ ]*\).*/\1/p' | head -n 1)

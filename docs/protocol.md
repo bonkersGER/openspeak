@@ -49,12 +49,14 @@ ignore fields they do not know. A client sends a JSON object as a UDP datagram t
 address of each of its networks:
 
 ```json
-{"openspeak": "find", "id": "5f0c…", "padding": "xxx…"}
+{"openspeak": "find", "id": "5f0c…", "reply_to": "192.168.1.20:50123", "padding": "xxx…"}
 ```
 
-`id` is random and has at most 64 bytes. `padding` makes the datagram at least 512 bytes long: servers ignore
-shorter ones, and never answer with more than they got, so that nobody can use them to flood somebody else.
-Every server sends its answer to where the question came from, if that is a private address:
+`id` is random, at most 64 letters and digits. `reply_to` is the address and port the client sends from: Docker
+hides them from a server in a container, and loses what that answers to a broadcast. `padding` makes the
+datagram at least 512 bytes long: servers ignore shorter ones, and never answer with more than they got, so
+that nobody can use them to flood somebody else. Every server sends its answer to where the question came from,
+or to `reply_to` if that names another address, and only to private ones:
 
 ```json
 {"openspeak": "here", "id": "5f0c…", "name": "LAN party", "port": 9870, "key": "…", "people": 3}

@@ -2,11 +2,12 @@
 
 mod common;
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use common::{Signaling, WAIT, start_server_config};
 use openspeak_protocol::ServerMessage;
+use openspeak_server::detect_ip;
 use openspeak_server::discovery::Discovery;
 use openspeak_server::tls::{Identity, Tls};
 use serde_json::{Value, json};
@@ -72,6 +73,33 @@ async fn a_server_answers_who_looks_for_it() {
     ask(&client, place, "second", 700).await;
     let (found, _) = answer(&client).await;
     assert_eq!((&found["id"], &found["people"]), (&json!("second"), &json!(1)));
+}
+
+#[tokio::test]
+async fn the_answer_goes_to_where_the_client_says_it_is() {
+    let ip = detect_ip().await;
+    if ip.is_loopback() || !matches!(ip, IpAddr::V4(ip) if ip.is_private()) {
+        eprintln!("no private address here");
+        return;
+    }
+    let tls = Tls::new(&Identity::make(None).unwrap(), false).await.unwrap();
+    let questions = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+    let place = SocketAddr::from((Ipv4Addr::LOCALHOST, questions.local_addr().unwrap().port()));
+    start_server_config(None, None, |config| {
+        config.tls = Some(tls);
+        config.discovery = Some(Discovery { questions, answers: None, port: 9870 });
+    })
+    .await;
+    // As Docker does it, which passes a question on with an address of its own.
+    let docker = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let client = UdpSocket::bind((ip, 0)).await.unwrap();
+    let question = json!({
+        "openspeak": "find", "id": "first", "reply_to": client.local_addr().unwrap(),
+        "padding": "x".repeat(500),
+    });
+    docker.send_to(question.to_string().as_bytes(), place).await.unwrap();
+    let (found, _) = answer(&client).await;
+    assert_eq!(found["id"], json!("first"));
 }
 
 #[tokio::test]
