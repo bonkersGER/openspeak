@@ -13,6 +13,13 @@ shows the part about its new version under “What is new?”.
 - **Server:** `--no-discovery` turns the answers off. A server with `--tls-cert` or `--no-tls` never answers.
 - **Docker:** To be found, the container needs UDP port 9870 as well: `compose.yaml` publishes it now, and with
   `docker run` add `-p 9870:9870/udp`.
+- **Moving several people at once:** Whoever may move people can now select several of them, with Ctrl and a
+  click for each or with Shift and a click for all in between. Drag one of them onto a channel and all come along,
+  or right-click and choose “Move 3 people to”. This also works with servers that are not updated yet.
+- **Several people in the web interface:** The page “Server” has boxes to tick next to people and channels, to
+  move, mute, remove or ban everybody who is ticked. On the page “Accounts” you can change the groups and the
+  screen limit of several accounts, and disable, enable, ban or delete them. If the server refuses it for some of
+  them, it says for whom, and does it for the others. The server needs this version for it.
 
 ## 0.1.43
 

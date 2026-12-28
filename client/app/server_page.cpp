@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -177,9 +178,10 @@ public:
 /// The tree, where people can be dragged onto channels to move them.
 class ChannelTree : public QTreeWidget {
 public:
-    /// Whether the person with this session may be moved into this channel.
-    std::function<bool(std::uint32_t session, std::uint32_t channel)> mayMove;
-    std::function<void(std::uint32_t session, std::uint32_t channel)> move;
+    using Sessions = std::vector<std::uint32_t>;
+    /// Whether anybody of them may be moved into this channel.
+    std::function<bool(const Sessions& sessions, std::uint32_t channel)> mayMove;
+    std::function<void(const Sessions& sessions, std::uint32_t channel)> move;
     /// Whether we watch the screen of this session.
     std::function<bool(std::uint32_t session)> watching;
 
@@ -192,7 +194,26 @@ public:
     /// Forgets the highlighted channel, whose item is about to go.
     void forgetTarget() { target_ = nullptr; }
 
+    /// The people selected, without the channels that may be selected with them.
+    Sessions selectedPeople() const {
+        Sessions people;
+        for (const auto* item : selectedItems())
+            if (item->type() == kUser)
+                people.push_back(item->data(0, kIdRole).toUInt());
+        return people;
+    }
+
 protected:
+    void paintEvent(QPaintEvent* event) override {
+        several_ = selectedPeople().size() > 1;
+        QTreeWidget::paintEvent(event);
+    }
+
+    void selectionChanged(const QItemSelection& selected, const QItemSelection& deselected) override {
+        QTreeWidget::selectionChanged(selected, deselected);
+        viewport()->update();  // All of them look different once there are several.
+    }
+
     void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         const auto* item = itemFromIndex(index);
         if (!item)
@@ -210,11 +231,13 @@ protected:
         const auto accent = palette().color(QPalette::Accent), marked = palette().color(QPalette::AlternateBase);
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(item == target_                       ? QPen{accent}
+        // A single one has only the frame of the current item, as clicking somebody means little.
+        const bool chosen = several_ && !channel && item->isSelected();
+        painter->setPen(item == target_ || chosen             ? QPen{accent}
                         : item == currentItem() && hasFocus() ? QPen{palette().color(QPalette::PlaceholderText)}
                         : own && hovered                      ? QPen{palette().color(QPalette::Mid)}
                                                               : QPen{Qt::NoPen});
-        painter->setBrush(own || hovered || item == target_ ? QBrush{marked}
+        painter->setBrush(own || hovered || item == target_ || chosen ? QBrush{marked}
                           : channel                         ? palette().brush(QPalette::Midlight)
                                                             : QBrush{});
         painter->drawRoundedRect(bar, 6, 6);
@@ -249,14 +272,23 @@ protected:
         painter->restore();
     }
 
+    /// Of those among them who may be moved from where they are.
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override {
+        QByteArrayList sessions;
+        for (const auto* item : items)
+            if (item->type() == kUser && item->flags() & Qt::ItemIsDragEnabled)
+                sessions << QByteArray::number(item->data(0, kIdRole).toUInt());
+        auto* dragged = new QMimeData;
+        dragged->setData(QString{ServerPage::kSessionMime}, sessions.join(' '));
+        return dragged;
+    }
+
     void startDrag(Qt::DropActions) override {
         const auto* item = currentItem();
         if (!item || item->type() != kUser)
             return;
-        auto* data = new QMimeData;
-        data->setData(QString{ServerPage::kSessionMime}, QByteArray::number(item->data(0, kIdRole).toUInt()));
         auto* drag = new QDrag{this};
-        drag->setMimeData(data);
+        drag->setMimeData(mimeData(item->isSelected() ? selectedItems() : QList{currentItem()}));
         drag->setPixmap(item->icon(0).pixmap(iconSize()));
         drag->exec(Qt::MoveAction);
         highlight(nullptr);
@@ -286,25 +318,28 @@ protected:
             event->ignore();
             return;
         }
-        move(session(event), channel->data(0, kIdRole).toUInt());
+        move(sessions(event), channel->data(0, kIdRole).toUInt());
         event->setDropAction(Qt::MoveAction);
         event->accept();
     }
 
 private:
-    static std::uint32_t session(const QDropEvent* event) {
-        return event->mimeData()->data(QString{ServerPage::kSessionMime}).toUInt();
+    static Sessions sessions(const QDropEvent* event) {
+        Sessions result;
+        for (const auto& session : event->mimeData()->data(QString{ServerPage::kSessionMime}).split(' '))
+            result.push_back(session.toUInt());
+        return result;
     }
 
-    /// The channel under the pointer, also when it points at somebody in it, if the person may
-    /// go there.
+    /// The channel under the pointer, also when it points at somebody in it, if anybody who is
+    /// dragged may go there.
     QTreeWidgetItem* target(const QDropEvent* event) const {
         auto* item = itemAt(event->position().toPoint());
         if (item && item->type() == kUser)
             item = item->parent();
         if (!item || item->type() != kChannel || !event->mimeData()->hasFormat(QString{ServerPage::kSessionMime}))
             return nullptr;
-        return mayMove && mayMove(session(event), item->data(0, kIdRole).toUInt()) ? item : nullptr;
+        return mayMove && mayMove(sessions(event), item->data(0, kIdRole).toUInt()) ? item : nullptr;
     }
 
     void highlight(QTreeWidgetItem* channel) {
@@ -315,6 +350,7 @@ private:
     }
 
     QTreeWidgetItem* target_ = nullptr;
+    bool several_ = false;  ///< Whether several people are selected.
 };
 
 /// A small window with a form.
@@ -348,17 +384,9 @@ ServerPage::ServerPage(Connection& connection, Audio& audio, QWidget* parent)
     status_->setTextFormat(Qt::PlainText);
 
     auto* tree = new ChannelTree;
-    tree->mayMove = [this](std::uint32_t session, std::uint32_t channel) {
-        const auto& users = connection_.server().users;
-        const auto user = users.find(session);
-        return connection_.state() == Connection::State::Online && user != users.end() &&
-               user->second.channelId != channel && connection_.can(permission::kMoveUsers, user->second.channelId) &&
-               connection_.can(permission::kMoveUsers, channel);
-    };
-    tree->move = [this](std::uint32_t session, std::uint32_t channel) {
-        const auto& users = connection_.server().users;
-        if (const auto user = users.find(session); user != users.end())
-            connection_.move(user->second, channel);
+    tree->mayMove = [this](const auto& sessions, std::uint32_t channel) { return !movable(sessions, channel).empty(); };
+    tree->move = [this](const auto& sessions, std::uint32_t channel) {
+        connection_.move(movable(sessions, channel), channel);
     };
     tree->watching = [this](std::uint32_t session) { return connection_.isWatching(session); };
     tree->viewport()->setAttribute(Qt::WA_Hover);
@@ -1024,6 +1052,16 @@ void ServerPage::rebuildTree() {
     const auto* current = tree_->currentItem();
     const int currentType = current ? current->type() : 0;
     const auto currentId = current ? current->data(0, kIdRole).toUInt() : 0;
+    std::set<std::pair<int, std::uint32_t>> selected;
+    for (const auto* item : tree_->selectedItems())
+        selected.emplace(item->type(), item->data(0, kIdRole).toUInt());
+    const auto restore = [&](QTreeWidgetItem* item, std::uint32_t id) {
+        // Left to itself, Qt would look at the keys held just now to decide what gets selected.
+        if (item->type() == currentType && id == currentId)
+            tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        if (selected.contains({item->type(), id}))
+            item->setSelected(true);
+    };
 
     // Nobody clicked: what is folded stays folded, and the list stays where it was scrolled to.
     const QSignalBlocker quiet{tree_};
@@ -1032,6 +1070,10 @@ void ServerPage::rebuildTree() {
     const int scrolled = tree_->verticalScrollBar()->value();
     static_cast<ChannelTree*>(tree_)->forgetTarget();
     tree_->clear();
+    // Several can only be moved, so selecting them is for those who may.
+    const bool moves = std::ranges::any_of(
+        server.channels, [&](const auto& channel) { return connection_.can(permission::kMoveUsers, channel.first); });
+    tree_->setSelectionMode(moves ? QAbstractItemView::ExtendedSelection : QAbstractItemView::SingleSelection);
     userItems_.clear();
     QCollator collator;
     collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -1067,8 +1109,7 @@ void ServerPage::rebuildTree() {
         font.setWeight(QFont::DemiBold);
         font.setItalic(info.temporary);
         channel->setFont(0, font);
-        if (currentType == kChannel && currentId == id)
-            tree_->setCurrentItem(channel);
+        restore(channel, id);
 
         // People in a channel are listed by name, as people expect, not by arrival.
         std::vector<std::pair<QString, std::uint32_t>> people;
@@ -1146,8 +1187,7 @@ void ServerPage::rebuildTree() {
                 item->setData(kBadgeColumn, kBadgeNamesRole, names);
                 item->setData(kBadgeColumn, Qt::AccessibleTextRole, names.join(QStringLiteral(", ")));
             }
-            if (currentType == kUser && currentId == userId)
-                tree_->setCurrentItem(item);
+            restore(item, userId);
         }
         for (const auto inside : channels[id])
             self_(self_, channel, inside);
@@ -1264,7 +1304,9 @@ void ServerPage::fillMenu(QMenu& menu, const QTreeWidgetItem* item) {
     const auto& server = connection_.server();
     const auto id = item ? item->data(0, kIdRole).toUInt() : 0;
     if (item && item->type() == kUser) {
-        if (id == server.ownSessionId) {
+        if (const auto people = static_cast<ChannelTree*>(tree_)->selectedPeople(); people.size() > 1 && item->isSelected()) {
+            addMoves(menu, people);
+        } else if (id == server.ownSessionId) {
             auto* away = menu.addAction(tr("I am away"));
             away->setCheckable(true);
             away->setChecked(connection_.away());
@@ -1370,19 +1412,7 @@ void ServerPage::fillUserMenu(QMenu& menu, const User& user) {
         });
     }
 
-    if (connection_.can(permission::kMoveUsers, user.channelId)) {
-        auto* targets = new QMenu{tr("Move to"), &menu};
-        for (const auto& [id, channel] : connection_.server().channels) {
-            if (id == user.channelId || !connection_.can(permission::kMoveUsers, id))
-                continue;
-            // An ampersand would underline the next letter.
-            const auto name = channelPath(id).replace(u'&', QStringLiteral("&&"));
-            connect(targets->addAction(name), &QAction::triggered, this,
-                    [this, user, id = id] { connection_.move(user, id); });
-        }
-        if (!targets->isEmpty())
-            menu.addMenu(targets);
-    }
+    addMoves(menu, {user.sessionId});
     if (connection_.can(permission::kMuteUsers))
         connect(menu.addAction(user.silenced ? tr("Let speak again") : tr("Mute for everyone")),
                 &QAction::triggered, this, [this, user] { connection_.muteUser(user, !user.silenced); });
@@ -1392,6 +1422,34 @@ void ServerPage::fillUserMenu(QMenu& menu, const User& user) {
     if (connection_.can(permission::kBan))
         connect(menu.addAction(tr("Ban…")), &QAction::triggered, this,
                 [this, user] { askToBan(user); });
+}
+
+void ServerPage::addMoves(QMenu& menu, const std::vector<std::uint32_t>& sessions) {
+    auto* targets = new QMenu{
+        sessions.size() > 1 ? tr("Move %n people to", nullptr, static_cast<int>(sessions.size())) : tr("Move to"), &menu};
+    for (const auto& [id, channel] : connection_.server().channels) {
+        const auto people = movable(sessions, id);
+        if (people.empty())
+            continue;
+        // An ampersand would underline the next letter.
+        const auto name = channelPath(id).replace(u'&', QStringLiteral("&&"));
+        connect(targets->addAction(name), &QAction::triggered, this,
+                [this, people, id = id] { connection_.move(people, id); });
+    }
+    if (!targets->isEmpty())
+        menu.addMenu(targets);
+}
+
+std::vector<User> ServerPage::movable(const std::vector<std::uint32_t>& sessions, std::uint32_t channel) const {
+    std::vector<User> people;
+    if (connection_.state() != Connection::State::Online || !connection_.can(permission::kMoveUsers, channel))
+        return people;
+    const auto& users = connection_.server().users;
+    for (const auto session : sessions)
+        if (const auto user = users.find(session); user != users.end() && user->second.channelId != channel &&
+                                                   connection_.can(permission::kMoveUsers, user->second.channelId))
+            people.push_back(user->second);
+    return people;
 }
 
 void ServerPage::askForChannel(std::optional<std::uint32_t> parent) {

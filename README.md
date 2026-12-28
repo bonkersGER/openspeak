@@ -292,13 +292,14 @@ keeps the password as well.
 
 Accounts, groups and permissions are managed at that address in the browser. People in the desktop client need no account: the client creates a profile at its first
 start, and the server lists it under "Accounts" on the first visit, ready to be put into
-groups. Right-clicking channels and people in the client manages them. [docs/permissions.md](docs/permissions.md) explains how
+groups. Right-clicking channels and people in the client manages them. Several people, selected with Ctrl
+or Shift and a click, are moved together, by dragging one of them or with a right click. [docs/permissions.md](docs/permissions.md) explains how
 permissions work.
 
 - `--admin-name` chooses another name for the first account.
 - `--name` and `--max-users` count only at the first start; afterwards the "Server" page of the web
   interface changes them. That page also shows the channels with everybody in them, to move,
-  mute, kick and ban people and to arrange channels by dragging them.
+  mute, kick and ban people, also several at once, and to arrange channels by dragging them.
 - `--max-per-person` says how often one person may be connected at once with different names, 5
   without it. `--max-per-address` limits how many may come from one address. There is no such limit
   without it, as many people may share the address of a router. In a LAN where every computer has an

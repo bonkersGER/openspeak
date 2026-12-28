@@ -1720,6 +1720,13 @@ Rechtsklick für das Gerät und seine Lautstärke.</translation>
         <source>Whisper to this person</source>
         <translation>Dieser Person zuflüstern</translation>
     </message>
+    <message numerus="yes">
+        <source>Move %n people to</source>
+        <translation>
+            <numerusform>%n Person verschieben nach</numerusform>
+            <numerusform>%n Personen verschieben nach</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Move to</source>
         <translation>Verschieben nach</translation>

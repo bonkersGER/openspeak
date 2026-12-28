@@ -238,6 +238,8 @@ Connection::Connection(Audio& audio, QObject* parent) : QObject{parent}, audio_{
     clock_.start();
     retry_.setSingleShot(true);
     connect(&retry_, &QTimer::timeout, this, &Connection::start);
+    moveTimer_.setSingleShot(true);
+    connect(&moveTimer_, &QTimer::timeout, this, &Connection::sendMoves);
     screen_.setViewer([this](std::uint32_t sharer, VideoFrame frame) {
         onPicture(sharer, std::make_shared<Picture>(std::move(frame)));
     });
@@ -1237,9 +1239,31 @@ std::optional<std::uint32_t> Connection::sessionOf(const User& user) const {
     return std::nullopt;
 }
 
-void Connection::move(const User& user, std::uint32_t channelId) {
-    if (const auto id = sessionOf(user); session_ && id)
+void Connection::move(const std::vector<User>& users, std::uint32_t channelId) {
+    for (const auto& user : users)
+        moves_.emplace_back(user, channelId);
+    sendMoves();
+}
+
+void Connection::sendMoves() {
+    // The server disconnects whoever sends 200 messages within 10 seconds, see MESSAGE_RATE in its
+    // session.rs. Half of that leaves enough for everything else.
+    constexpr int kAtOnce = 100;
+    constexpr std::chrono::milliseconds kEach{100};
+    if (!session_ || state_ != State::Online)
+        return moves_.clear();
+    const auto now = std::chrono::steady_clock::now();
+    movesPaidUntil_ = std::max(movesPaidUntil_, now);
+    for (; !moves_.empty() && movesPaidUntil_ < now + kAtOnce * kEach; moves_.pop_front()) {
+        const auto& [user, channelId] = moves_.front();
+        const auto id = sessionOf(user);
+        if (!id)
+            continue;
         session_->moveUser(*id, channelId);
+        movesPaidUntil_ += kEach;
+    }
+    if (!moves_.empty())
+        moveTimer_.start(kEach);
 }
 
 void Connection::muteUser(const User& user, bool muted) {

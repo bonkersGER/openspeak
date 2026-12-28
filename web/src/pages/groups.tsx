@@ -15,10 +15,12 @@ export function Groups({ me }: { me: Me }) {
       <ScreenLimitDialog
         title={t("Screens of {name}", { name: group.name })}
         explanation={t("What the screens of members may use instead of the server's limit. With several groups the highest counts, and a person's own limit comes first.")}
-        path={`/groups/${group.id}/screen-limit`}
         kbps={group.screen_kbps}
         onClose={close}
-        onChanged={groups.reload}
+        onSave={async (limit) => {
+          await call("PUT", `/groups/${group.id}/screen-limit`, limit);
+          groups.reload();
+        }}
       />,
     );
 

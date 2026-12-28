@@ -735,6 +735,150 @@ test("the server page shows who is where, and moderates them", async ({ page }) 
   await expect(node("Clara")).toHaveCount(0);
 });
 
+test("several people are moved and changed at once", async ({ page }) => {
+  const [emil, frida, gustav] = [await person("Emil"), await person("Frida"), await person("Gustav")];
+  await login(page, "Chef");
+  await open(page, "Server");
+  const dialog = page.getByRole("dialog");
+  const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  const selection = page.getByRole("group", { name: "With everybody selected" });
+  const act = (name: string) => selection.getByRole("button", { name, exact: true }).click();
+  const tree = page.getByRole("list", { name: "Channels and people" });
+  const node = (name: string) => tree.locator(".node").filter({ has: page.getByText(name, { exact: true }) });
+  // Only the people right in the channel, not those in channels inside it.
+  const inside = (channel: string) =>
+    tree.locator("li").filter({ has: page.locator(":scope > .node").getByText(channel, { exact: true }) })
+      .locator("> ul > li > .person .name");
+  await expect(inside("Lobby")).toHaveText(["Emil", "Frida", "Gustav"]);
+
+  // Whoever is dragged takes along everybody who is ticked.
+  await expect(selection).toHaveCount(0);
+  await box("Select Emil").check();
+  await box("Select Frida").check();
+  await expect(selection).toContainText("Selected: 2");
+  const everybody = box("Select everybody in Lobby");
+  expect(await everybody.evaluate((b: HTMLInputElement) => [b.checked, b.indeterminate])).toEqual([false, true]);
+  await expect(box("Select everybody in AFK")).toBeHidden();
+  await picture(page, "14-several-people");
+  await node("Emil").dragTo(node("AFK"));
+  await expect(inside("AFK")).toHaveText(["Emil", "Frida"]);
+  await expect(inside("Lobby")).toHaveText(["Gustav"]);
+  await expect(selection).toHaveCount(0);
+  // Whoever is not ticked goes alone.
+  await box("Select Emil").check();
+  await node("Gustav").dragTo(node("AFK"));
+  await expect(inside("AFK")).toHaveText(["Emil", "Frida", "Gustav"]);
+  await expect(selection).toContainText("Selected: 1");
+
+  // The same without dragging, with everybody in a channel.
+  await box("Select everybody in AFK").check();
+  await expect(selection).toContainText("Selected: 3");
+  await act("Move…");
+  await expect(dialog).toContainText("Emil, Frida, Gustav");
+  await dialog.getByLabel("Into").selectOption({ label: "Lobby" });
+  await picture(page, "14-move-several");
+  await dialog.getByRole("button", { name: "Move" }).click();
+  await expect(inside("Lobby")).toHaveText(["Emil", "Frida", "Gustav"]);
+
+  await box("Select everybody in Lobby").check();
+  await act("Mute");
+  await expect(tree.getByText("muted by a moderator")).toHaveCount(3);
+  await box("Select Emil").check();
+  await box("Select Frida").check();
+  await act("Let speak again");
+  await expect(tree.getByText("muted by a moderator")).toHaveCount(1);
+
+  // Whoever has left meanwhile does not keep the others from being removed.
+  await box("Select Emil").check();
+  await box("Select Frida").check();
+  await act("Remove…");
+  emil.socket.close();
+  await expect(node("Emil")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Not done for Emil: This user is not connected any more.");
+  await expect(node("Frida")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(node("Gustav")).toBeVisible();
+
+  // Accounts are found one after the other and then changed together. Nobody selects themselves.
+  await open(page, "Accounts");
+  const pair = ["Emil", "Frida"];
+  const selectPair = async () => {
+    for (const name of pair) {
+      await page.getByLabel("Filter").fill(name);
+      await box(`Select ${name}`).check();
+    }
+    await page.getByLabel("Filter").fill("");
+    await expect(selection).toContainText("Selected: 2");
+  };
+  const both = async (text: string | RegExp) => {
+    await expect(dialog).toHaveCount(0);
+    for (const name of pair) await expect(row(page, name)).toContainText(text);
+  };
+  await expect(box("Select Chef")).toHaveCount(0);
+  await box("Select all that are shown").check();
+  await expect(selection).toContainText(`Selected: ${(await page.getByRole("rowheader").count()) - 1}`);
+  await act("Clear selection");
+  await expect(selection).toHaveCount(0);
+
+  await selectPair();
+  await picture(page, "15-several-accounts");
+  await act("Change groups");
+  await expect(dialog).toContainText("Emil, Frida");
+  await dialog.getByLabel("Moderator").selectOption("Add");
+  await picture(page, "15-groups-of-several");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await both("Moderator");
+  await expect(row(page, "Gustav")).not.toContainText("Moderator");
+  await expect(selection).toHaveCount(0);
+  // Whoever is not in the group stays out of it, and the others leave it.
+  await selectPair();
+  await box("Select Gustav").check();
+  await act("Change groups");
+  await expect(dialog).toContainText("Moderator2 of 3");
+  await dialog.getByLabel("Moderator").selectOption("Remove");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const name of [...pair, "Gustav"]) await expect(row(page, name)).not.toContainText("Moderator");
+
+  await selectPair();
+  await act("Screen limit");
+  await dialog.getByLabel("Most a shared screen may use (Mbit/s)").fill("4");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await both("4 Mbit/s");
+
+  await selectPair();
+  await expect(selection.getByRole("button", { name: "Enable" })).toHaveCount(0);
+  await act("Disable");
+  await dialog.getByRole("button", { name: "Disable" }).click();
+  await both("Disabled");
+  await selectPair();
+  await expect(selection.getByRole("button", { name: "Disable" })).toHaveCount(0);
+  await act("Enable");
+  await dialog.getByRole("button", { name: "Enable" }).click();
+  await both("Active");
+
+  await selectPair();
+  await act("Ban");
+  await dialog.getByLabel("Reason").fill("too loud");
+  await dialog.getByRole("button", { name: "Ban" }).click();
+  await expect(dialog).toHaveCount(0);
+  await open(page, "Bans");
+  await both("too loud");
+
+  gustav.socket.close();
+  await open(page, "Accounts");
+  await selectPair();
+  await box("Select Gustav").check();
+  await act("Delete");
+  await expect(dialog).toContainText("Emil, Frida, Gustav");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const name of [...pair, "Gustav"]) await expect(row(page, name)).toHaveCount(0);
+  await expect(row(page, "Chef")).toBeVisible();
+  frida.socket.close();
+});
+
 test("a backup brings everything back as it was", async ({ page }) => {
   await login(page, "Chef");
   await open(page, "Server");
@@ -1044,6 +1188,14 @@ test.describe("in German, on a phone, in the dark", () => {
       }
       await picture(page, `9-${name}`);
     }
+    // What can be done with several accounts takes several lines.
+    await open(page, "Konten");
+    await page.getByLabel("Alle angezeigten auswählen").check();
+    for (const button of await page.getByRole("group", { name: "Mit allen Ausgewählten" }).getByRole("button").all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x + box.width, `${await button.textContent()}`).toBeLessThanOrEqual(390);
+    }
+    await picture(page, "9-Konten-ausgewählt");
     await open(page, "Channels");
     const dialog = page.getByRole("dialog");
     await page.getByRole("button", { name: "Zugang", exact: true }).last().click();

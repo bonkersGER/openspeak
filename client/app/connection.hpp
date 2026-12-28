@@ -9,6 +9,8 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <chrono>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -232,7 +234,9 @@ public:
     void createChannel(const QString& name, bool temporary,
                        std::optional<std::uint32_t> parent = std::nullopt, const QString& password = {});
     void deleteChannel(std::uint32_t channelId);
-    void move(const User& user, std::uint32_t channelId);
+    void move(const User& user, std::uint32_t channelId) { move(std::vector{user}, channelId); }
+    /// Many are moved a part at a time, as the server disconnects whoever sends too much at once.
+    void move(const std::vector<User>& users, std::uint32_t channelId);
     void kick(const User& user, const QString& reason);
     void muteUser(const User& user, bool muted);
     void ban(const User& user, const QString& reason, std::optional<std::uint32_t> minutes);
@@ -405,6 +409,11 @@ private:
     /// The session this person has now, also after connecting again. Numbers of sessions may
     /// belong to somebody else later, so moderation must not rely on them alone.
     std::optional<std::uint32_t> sessionOf(const User& user) const;
+    /// Whom to move where, as soon as the server takes it.
+    std::deque<std::pair<User, std::uint32_t>> moves_;
+    std::chrono::steady_clock::time_point movesPaidUntil_;
+    QTimer moveTimer_;
+    void sendMoves();
     /// Somebody else's transfers that wait for us, by transfer.
     std::map<std::uint64_t, FilePeer> waitingPeers_;
     /// Offers we have accepted but not yet asked the server for, oldest first.

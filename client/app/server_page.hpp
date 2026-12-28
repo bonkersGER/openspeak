@@ -28,7 +28,7 @@ class ServerPage : public QWidget {
     Q_OBJECT
 
 public:
-    /// What a person dragged in the tree carries: their session id.
+    /// What people dragged in the tree carry: their session ids, separated by spaces.
     static constexpr const char* kSessionMime = "application/x-openspeak-session";
 
     ServerPage(Connection& connection, Audio& audio, QWidget* parent = nullptr);
@@ -101,6 +101,10 @@ private:
     QString whisperTargets() const;
     void fillChannelMenu(QMenu& menu, std::uint32_t id);
     void fillUserMenu(QMenu& menu, const User& user);
+    /// Offers the channels these people can be moved to.
+    void addMoves(QMenu& menu, const std::vector<std::uint32_t>& sessions);
+    /// Those of them whom we may move into this channel and who are not there yet.
+    std::vector<User> movable(const std::vector<std::uint32_t>& sessions, std::uint32_t channel) const;
     void askForChannel(std::optional<std::uint32_t> parent);
     void askForPassword(std::uint32_t id, Connection::PasswordWanted why);
     /// Whether we may create channels of either kind in `parent` or on the top level.

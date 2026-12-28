@@ -6,7 +6,8 @@ import { ApiError, type Channel, type Me, type Status, call, download, forgetLog
 import { nested, subtree } from "../channels";
 import { t } from "../i18n";
 import {
-  Badges, CodeInput, Dialog, ErrorNote, Field, Loaded, Page, textOf, useAction, useDialog,
+  Badges, CodeInput, Dialog, ErrorNote, Field, Loaded, Names, Page, TickBox, TickedBar, textOf, useAction, useDialog,
+  useTicked,
 } from "../ui";
 import { BanDialog } from "./accounts";
 import { channelDialogs } from "./channel_dialogs";
@@ -15,7 +16,7 @@ import { ChannelIcon } from "./channel_icon";
 type Person = Status["users"][number];
 type Place = Status["channels"][number];
 
-/// What is being dragged, in the format of `dataTransfer`.
+/// What is being dragged, in the format of `dataTransfer`. Several people are separated by commas.
 const PERSON = "application/x-openspeak-session";
 const CHANNEL = "application/x-openspeak-channel";
 
@@ -25,15 +26,20 @@ export function Server({ me }: { me: Me }) {
   const { open, show, close } = useDialog();
   const { busy, error, run } = useAction();
   const [target, setTarget] = useState<number | "top" | null>(null);
+  const ticked = useTicked();
   const may = (permission: Me["permissions"][number]) => me.permissions.includes(permission);
+  const mayModerate = may("move_users") || may("mute_users") || may("kick") || may("ban");
   const reload = () => {
     status.reload();
     stored.reload();
   };
   const act = (action: () => Promise<unknown>) =>
     run(async () => {
-      await action();
-      reload();
+      try {
+        await action();
+      } finally {
+        reload(); // With several people, it may have worked for some.
+      }
     });
 
   const manageable = (id: number) => stored.data?.find((c) => c.id === id)?.manageable ?? false;
@@ -57,27 +63,44 @@ export function Server({ me }: { me: Me }) {
     if (subtree(channels, channel.id).includes(parent ?? -1) || channel.parent_id === parent) return;
     void act(() => call("PATCH", `/channels/${channel.id}`, { parent_id: parent }));
   };
-  const movePerson = (person: Person, channel: number) => {
-    if (person.channel_id !== channel)
-      void act(() => call("POST", `/sessions/${person.session_id}/move`, { channel_id: channel }));
+
+  // What can be done with one person, or with several at once.
+  const only = (people: Person[]) => (people.length === 1 ? people[0] : undefined);
+  const named = (people: Person[]) => people.map((p) => ({ ...p, id: p.session_id, name: p.nickname }));
+  const names = (people: Person[]) => !only(people) && <Names of={named(people)} />;
+  const withEach = (people: Person[]) => {
+    const each = ticked.forEach(named(people));
+    return (action: (path: string, person: Person) => Promise<unknown>) =>
+      each((person) => action(`/sessions/${person.session_id}`, person));
+  };
+  const movePeople = (people: Person[], channel: number) => {
+    const each = withEach(people.filter((p) => p.channel_id !== channel));
+    void act(() => each((path) => call("POST", `${path}/move`, { channel_id: channel })));
+  };
+  const mute = (people: Person[], muted: boolean) => {
+    const each = withEach(people);
+    void act(() => each((path) => call("PUT", `${path}/mute`, { muted })));
   };
 
-  const chooseChannel = (channels: Place[], person: Person) =>
+  const chooseChannel = (channels: Place[], people: Person[]) => {
+    const one = only(people);
+    const each = withEach(people);
     show(
       <Dialog
-        title={t("Move {name}", { name: person.nickname })}
+        title={one ? t("Move {name}", { name: one.nickname }) : t("Move these people")}
         action={t("Move")}
         onClose={close}
-        onSubmit={async (form) => {
-          await call("POST", `/sessions/${person.session_id}/move`, {
-            channel_id: Number(textOf(form, "channel")),
-          });
-          reload();
+        onSubmit={(form) => {
+          const channel_id = Number(textOf(form, "channel"));
+          return each(async (path, person) => {
+            if (person.channel_id !== channel_id) await call("POST", `${path}/move`, { channel_id });
+          }).finally(reload);
         }}
       >
+        {names(people)}
         <Field label={t("Into")}>
           {(a) => (
-            <select {...a} name="channel" defaultValue={person.channel_id} autoFocus>
+            <select {...a} name="channel" defaultValue={people[0]!.channel_id} autoFocus>
               {nested(channels).map(({ channel, depth }) => (
                 <option key={channel.id} value={channel.id}>
                   {" ".repeat(depth) + channel.name}
@@ -88,34 +111,40 @@ export function Server({ me }: { me: Me }) {
         </Field>
       </Dialog>,
     );
+  };
 
-  const kick = (person: Person) =>
+  const kick = (people: Person[]) => {
+    const one = only(people);
+    const each = withEach(people);
     show(
       <Dialog
-        title={t("Remove {name} from the server?", { name: person.nickname })}
+        title={one ? t("Remove {name} from the server?", { name: one.nickname })
+          : t("Remove these people from the server?")}
         action={t("Remove")}
         danger
         onClose={close}
-        onSubmit={async (form) => {
-          await call("POST", `/sessions/${person.session_id}/kick`, { reason: textOf(form, "reason") });
-          reload();
-        }}
+        onSubmit={(form) =>
+          each((path) => call("POST", `${path}/kick`, { reason: textOf(form, "reason") })).finally(reload)}
       >
+        {names(people)}
         <p>{t("They can come back at once. Ban them to keep them out.")}</p>
         <Field label={t("Reason")} hint={t("Optional, shown to the person")}>
           {(a) => <input {...a} name="reason" maxLength={200} autoComplete="off" autoFocus />}
         </Field>
       </Dialog>,
     );
+  };
 
-  const ban = (person: Person) =>
+  const ban = (people: Person[]) => {
+    const one = only(people);
+    const each = withEach(people);
     show(
-      <BanDialog name={person.nickname} onClose={close}
-        onBan={async (ban) => {
-          await call("POST", `/sessions/${person.session_id}/ban`, ban);
-          reload();
-        }} />,
+      <BanDialog title={one ? t("Ban {name}", { name: one.nickname }) : t("Ban these people")} onClose={close}
+        onBan={(ban) => each((path) => call("POST", `${path}/ban`, ban)).finally(reload)}>
+        {names(people)}
+      </BanDialog>,
     );
+  };
 
   // Dropping on a channel, or next to the tree for the top level.
   const dropProps = (channels: Place[], into: number | null) => ({
@@ -132,11 +161,10 @@ export function Server({ me }: { me: Me }) {
       e.preventDefault();
       e.stopPropagation();
       setTarget(null);
-      const session = Number(e.dataTransfer.getData(PERSON));
+      const sessions = e.dataTransfer.getData(PERSON).split(",").map(Number);
       const channel = Number(e.dataTransfer.getData(CHANNEL));
-      const users = status.data?.users ?? [];
-      const person = users.find((u) => u.session_id === session);
-      if (person && into !== null) movePerson(person, into);
+      const people = status.data?.users.filter((u) => sessions.includes(u.session_id)) ?? [];
+      if (people.length > 0 && into !== null) movePeople(people, into);
       const moved = channels.find((c) => c.id === channel);
       if (moved) moveChannel(channels, moved, into);
     },
@@ -158,6 +186,9 @@ export function Server({ me }: { me: Me }) {
       <Loaded from={status}>
         {(status) => {
           const channels = status.channels;
+          const chosen = status.users.filter((u) => ticked.ticked.has(u.session_id));
+          const heard = chosen.filter((u) => !u.silenced);
+          const silenced = chosen.filter((u) => u.silenced);
           const tree = (parent: number | null) =>
             channels.filter((c) => c.parent_id === parent);
           const branch = (channel: Place) => {
@@ -175,6 +206,10 @@ export function Server({ me }: { me: Me }) {
                   onDragStart={(e) => e.dataTransfer.setData(CHANNEL, String(channel.id))}
                   {...dropProps(channels, channel.id)}
                 >
+                  {mayModerate && (
+                    <TickBox of={ticked} ids={people.map((p) => p.session_id)}
+                      label={t("Select everybody in {name}", { name: channel.name })} />
+                  )}
                   <span className="name">
                     <ChannelIcon icon={channel.icon} />
                     {channel.name}
@@ -203,8 +238,16 @@ export function Server({ me }: { me: Me }) {
                         <div
                           className="node person"
                           draggable={may("move_users")}
-                          onDragStart={(e) => e.dataTransfer.setData(PERSON, String(person.session_id))}
+                          onDragStart={(e) => {
+                            // Whoever is ticked comes along with all others who are.
+                            const dragged = chosen.includes(person) ? chosen : [person];
+                            e.dataTransfer.setData(PERSON, dragged.map((p) => p.session_id).join());
+                          }}
                         >
+                          {mayModerate && (
+                            <TickBox of={ticked} ids={[person.session_id]}
+                              label={t("Select {name}", { name: person.nickname })} />
+                          )}
                           <span className="name">{person.nickname}</span>
                           <Badges user={person} />
                           {person.bot && <span className="tag">{t("bot")}</span>}
@@ -214,21 +257,19 @@ export function Server({ me }: { me: Me }) {
                           )}
                           {person.away && <span className="tag">{t("away")}</span>}
                           {person.fingerprint && <code className="tag">{person.fingerprint}</code>}
-                          {(may("move_users") || may("mute_users") || may("kick") || may("ban")) && <Menu
+                          {mayModerate && <Menu
                             label={t("Actions for {name}", { name: person.nickname })}>
                             {may("move_users") && (
-                              <button onClick={() => chooseChannel(channels, person)}>{t("Move…")}</button>
+                              <button onClick={() => chooseChannel(channels, [person])}>{t("Move…")}</button>
                             )}
                             {may("mute_users") && (
-                              <button disabled={busy}
-                                onClick={() => void act(() => call("PUT", `/sessions/${person.session_id}/mute`,
-                                  { muted: !person.silenced }))}>
+                              <button disabled={busy} onClick={() => mute([person], !person.silenced)}>
                                 {person.silenced ? t("Let speak again") : t("Mute")}
                               </button>
                             )}
-                            {may("kick") && <button onClick={() => kick(person)}>{t("Remove…")}</button>}
+                            {may("kick") && <button onClick={() => kick([person])}>{t("Remove…")}</button>}
                             {may("ban") && (
-                              <button className="danger" onClick={() => ban(person)}>{t("Ban…")}</button>
+                              <button className="danger" onClick={() => ban([person])}>{t("Ban…")}</button>
                             )}
                           </Menu>}
                         </div>
@@ -245,10 +286,25 @@ export function Server({ me }: { me: Me }) {
               {may("manage_server") && <ServerName status={status} onChanged={reload} />}
               <MaxUsers status={status} mayChange={may("manage_server")} onChanged={reload} />
               {may("manage_server") && <ScreenLimit />}
-              <ul className="tree" aria-label={t("Channels and people")}>{tree(null).map(branch)}</ul>
+              <div>
+                <ul className="tree" aria-label={t("Channels and people")}>{tree(null).map(branch)}</ul>
+                <TickedBar of={ticked} count={chosen.length}>
+                  {may("move_users") && (
+                    <button onClick={() => chooseChannel(channels, chosen)}>{t("Move…")}</button>
+                  )}
+                  {may("mute_users") && heard.length > 0 && (
+                    <button disabled={busy} onClick={() => mute(heard, true)}>{t("Mute")}</button>
+                  )}
+                  {may("mute_users") && silenced.length > 0 && (
+                    <button disabled={busy} onClick={() => mute(silenced, false)}>{t("Let speak again")}</button>
+                  )}
+                  {may("kick") && <button onClick={() => kick(chosen)}>{t("Remove…")}</button>}
+                  {may("ban") && <button className="danger" onClick={() => ban(chosen)}>{t("Ban…")}</button>}
+                </TickedBar>
+              </div>
               {may("manage_permissions") && (
                 <p className="drop" data-target={target === "top" || undefined} {...dropProps(channels, null)}>
-                  {t("Drag people onto a channel to move them, and channels onto channels to put them inside. Drop a channel here to put it on the top level.")}
+                  {t("Drag people onto a channel to move them, all who are ticked together, and channels onto channels to put them inside. Drop a channel here to put it on the top level.")}
                 </p>
               )}
               {may("manage_server") && <Announcement />}

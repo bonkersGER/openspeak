@@ -42,6 +42,7 @@ The order puts technical risk first. Each step should leave something usable.
    - buttons at the bottom that look alike, with texts or only symbols (done, 0.1.39)
    - managing the server from certain computers only, backups that ask for the password again (done, 0.1.42)
    - servers in the local network that clients find by themselves (done, 0.1.44)
+   - moving several people at once, and changing several accounts in the web interface (done, 0.1.44)
    - screen sharing with people in the same channel (done)
    - AFK detection: shown to others, moves to an AFK channel and back (done)
    - file transfer directly between clients, with the server as encrypted relay (done)

@@ -144,6 +144,32 @@ const de = {
   "Its permissions are lost, and others can then use the name. If it is banned, the ban ends as well.":
     "Seine Rechte gehen verloren, und andere können den Namen dann benutzen. Ist es gebannt, endet auch der Bann.",
   "Handed over to a new profile": "An ein neues Profil übergeben",
+  // Several at once
+  "Select {name}": "{name} auswählen",
+  "Select everybody in {name}": "Alle in {name} auswählen",
+  "Select all that are shown": "Alle angezeigten auswählen",
+  Selected: "Ausgewählt",
+  "Selected: {count}": "Ausgewählt: {count}",
+  "With everybody selected": "Mit allen Ausgewählten",
+  "Clear selection": "Auswahl aufheben",
+  "Not done for {names}: {reason}": "Nicht erledigt für {names}: {reason}",
+  "Groups of these accounts": "Gruppen dieser Konten",
+  "Leave as it is": "So lassen",
+  Add: "Hinzufügen",
+  "Screens of these people": "Bildschirme dieser Personen",
+  "What the screen of each of them may use, whatever their groups or the server allow.":
+    "So viel darf der Bildschirm von jeder dieser Personen nutzen, egal was ihre Gruppen oder der Server erlauben.",
+  "Ban these people": "Diese Personen sperren",
+  "Delete these accounts?": "Diese Konten löschen?",
+  "Their permissions are lost, and others can then use the names. If one of them is banned, the ban ends as well.":
+    "Ihre Rechte gehen verloren, und andere können die Namen dann benutzen. Ist eines davon gebannt, endet auch der Bann.",
+  "Disable these accounts?": "Diese Konten deaktivieren?",
+  "Enable these accounts?": "Diese Konten aktivieren?",
+  "Whoever of them is connected is disconnected, and nobody of them gets in until the account is enabled again.":
+    "Wer davon verbunden ist, wird getrennt, und niemand davon kommt herein, bis das Konto wieder aktiviert ist.",
+  "Afterwards they can log in again.": "Danach können sie sich wieder anmelden.",
+  "Move these people": "Diese Personen verschieben",
+  "Remove these people from the server?": "Diese Personen vom Server entfernen?",
   // Groups
   "New group": "Neue Gruppe",
   Members: "Mitglieder",
@@ -450,8 +476,8 @@ const de = {
   "Shown to everybody in the client.": "Wird allen im Client angezeigt.",
   "Server renamed": "Server umbenannt",
   "{count} of at most {max}": "{count} von höchstens {max} verbunden",
-  "Drag people onto a channel to move them, and channels onto channels to put them inside. Drop a channel here to put it on the top level.":
-    "Ziehe Leute auf einen Channel, um sie zu verschieben, und Channels auf Channels, um sie hineinzulegen. Lege einen Channel hier ab, um ihn auf die oberste Ebene zu holen.",
+  "Drag people onto a channel to move them, all who are ticked together, and channels onto channels to put them inside. Drop a channel here to put it on the top level.":
+    "Ziehe Leute auf einen Channel, um sie zu verschieben, alle angehakten zusammen, und Channels auf Channels, um sie hineinzulegen. Lege einen Channel hier ab, um ihn auf die oberste Ebene zu holen.",
   "Mute others": "Andere stummschalten",
   "Change server settings": "Servereinstellungen ändern",
   Muted: "Stummgeschaltet",

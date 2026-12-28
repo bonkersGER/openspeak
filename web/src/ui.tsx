@@ -1,7 +1,7 @@
 // Building blocks shared by the pages.
 
 import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
-import type { Status } from "./api";
+import { ApiError, type Status } from "./api";
 import { t } from "./i18n";
 
 export function Page(props: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -133,6 +133,82 @@ export function Dialog(props: {
 export function useDialog() {
   const [open, setOpen] = useState<ReactNode>(null);
   return { open, show: setOpen, close: () => setOpen(null) };
+}
+
+interface Somebody {
+  id: number;
+  name: string;
+}
+
+/// Who is ticked in a list, by id, to do something with all of them.
+export function useTicked() {
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const tick = (ids: number[], on: boolean) =>
+    setTicked((before) => {
+      const after = new Set(before);
+      for (const id of ids)
+        if (on) after.add(id);
+        else after.delete(id);
+      return after;
+    });
+  /// What this returns does something with each of them, one after the other, and goes on after those
+  /// the server refuses, whom the error names. They stay ticked, and trying again takes only them.
+  const forEach = <T extends Somebody>(people: T[]) => {
+    let left = people;
+    return async (action: (one: T) => Promise<unknown>) => {
+      const refused = new Map<string, string[]>();
+      for (const one of left) {
+        try {
+          await action(one);
+        } catch (e) {
+          // Nobody else would fare better, or nobody else is meant.
+          if (people.length === 1 || (e instanceof ApiError && ["unreachable", "not_authenticated"].includes(e.code)))
+            throw e;
+          const reason = (e as Error).message;
+          refused.set(reason, [...(refused.get(reason) ?? []), one.name]);
+          continue;
+        }
+        left = left.filter((other) => other !== one);
+        tick([one.id], false);
+      }
+      if (refused.size > 0)
+        throw new Error([...refused].map(([reason, names]) =>
+          t("Not done for {names}: {reason}", { names: names.join(", "), reason })).join(" "));
+    };
+  };
+  return { ticked, tick, clear: () => setTicked(new Set()), forEach };
+}
+export type Ticked = ReturnType<typeof useTicked>;
+
+/// Ticks everybody in `ids`; in between while only some of them are.
+export function TickBox(props: { of: Ticked; ids: number[]; label?: string }) {
+  const { ids } = props;
+  const count = ids.filter((id) => props.of.ticked.has(id)).length;
+  return (
+    <input type="checkbox" aria-label={props.label} title={props.label} disabled={ids.length === 0}
+      checked={count > 0 && count === ids.length}
+      ref={(box) => {
+        if (box) box.indeterminate = count > 0 && count < ids.length;
+      }}
+      onChange={(e) => props.of.tick(ids, e.target.checked)} />
+  );
+}
+
+/// What can be done with everybody who is ticked. Below the list, so that it does not move.
+export function TickedBar(props: { of: Ticked; count: number; children: ReactNode }) {
+  if (props.count === 0) return null;
+  return (
+    <div className="ticked" role="group" aria-label={t("With everybody selected")}>
+      <strong role="status">{t("Selected: {count}", { count: props.count })}</strong>
+      {props.children}
+      <button onClick={props.of.clear}>{t("Clear selection")}</button>
+    </div>
+  );
+}
+
+/// Whom a dialog is about, as some of them may be out of sight.
+export function Names({ of }: { of: Somebody[] }) {
+  return <p className="names">{of.map((one) => one.name).join(", ")}</p>;
 }
 
 export function NameField(props: { label?: string; value?: string }) {

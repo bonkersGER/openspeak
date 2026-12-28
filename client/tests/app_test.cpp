@@ -369,17 +369,20 @@ struct Window : MainWindow {
     /// Drops the person with this session onto an entry of the tree, as if dragged there.
     /// Tells whether the tree took it.
     bool drop(std::uint32_t session, const QString& text) {
-        auto* tree = get<QTreeWidget>("tree");
-        const auto at = QPointF{tree->visualItemRect(item(text)).center()};
         QMimeData data;
         data.setData(QString{ServerPage::kSessionMime}, QByteArray::number(session));
-        QDragEnterEvent enter{at, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier};
+        return drop(data, text);
+    }
+    bool drop(const QMimeData& dragged, const QString& text) {
+        auto* tree = get<QTreeWidget>("tree");
+        const auto at = QPointF{tree->visualItemRect(item(text)).center()};
+        QDragEnterEvent enter{at, Qt::MoveAction, &dragged, Qt::LeftButton, Qt::NoModifier};
         QCoreApplication::sendEvent(tree->viewport(), &enter);
-        QDragMoveEvent move{at, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier};
+        QDragMoveEvent move{at, Qt::MoveAction, &dragged, Qt::LeftButton, Qt::NoModifier};
         QCoreApplication::sendEvent(tree->viewport(), &move);
         if (!move.isAccepted())
             return false;
-        QDropEvent drop{at, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier};
+        QDropEvent drop{at, Qt::MoveAction, &dragged, Qt::LeftButton, Qt::NoModifier};
         QCoreApplication::sendEvent(tree->viewport(), &drop);
         return drop.isAccepted();
     }
@@ -5026,6 +5029,111 @@ private Q_SLOTS:
         QTest::qWait(200);
         QCOMPARE(chef.connection().state(), Connection::State::Online);
 
+        stopServer();
+        startServer();
+    }
+
+    void severalPeopleAreMovedAtOnce() {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto database = QStringLiteral("sqlite://") + folder.filePath(QStringLiteral("test.db"));
+        QVERIFY(addAdmin(database));
+        stopServer();
+        startServer(database);
+        Api api{.port = port_};
+        QVERIFY(api.login());
+        {
+            Window anna, ben, cleo, dora;
+            anna.login(port_, QStringLiteral("Anna"));
+            ben.login(port_, QStringLiteral("Ben"));
+            cleo.login(port_, QStringLiteral("Cleo"));
+            dora.login(port_, QStringLiteral("Dora"));
+            for (auto* w : {&anna, &ben, &cleo, &dora})
+                QTRY_VERIFY_WITH_TIMEOUT(w->connection().voiceReady(), 10000);
+            for (const auto* name : {"Ben", "Cleo", "Dora"})
+                QTRY_VERIFY(anna.item(QLatin1StringView{name}));
+            auto* tree = anna.get<QTreeWidget>("tree");
+            const auto click = [&](const char* name, Qt::KeyboardModifiers keys) {
+                const auto at = tree->visualItemRect(anna.item(QLatin1StringView{name})).center();
+                QTest::mouseClick(tree->viewport(), Qt::LeftButton, keys, at);
+            };
+            const auto selected = [&] {
+                QStringList names;
+                for (const auto* item : tree->selectedItems())
+                    names << item->text(0);
+                names.sort();
+                return names;
+            };
+            const auto dragged = [&] {
+                return std::unique_ptr<QMimeData>{tree->model()->mimeData(tree->selectionModel()->selectedIndexes())};
+            };
+            const auto two = QStringList{QStringLiteral("Ben"), QStringLiteral("Cleo")};
+            const auto lobby = QStringLiteral("Lobby"), talk = QStringLiteral("Talk");
+
+            // Only for those who may move people.
+            click("Ben", {});
+            click("Cleo", Qt::ControlModifier);
+            QCOMPARE(selected().size(), 1);
+            api("PUT", QStringLiteral("/rules"),
+                json("{'subject': {'kind': 'everyone'}, 'channel_id': null, 'permission': 'move_users', 'allow': true}"));
+            QTRY_COMPARE(tree->selectionMode(), QAbstractItemView::ExtendedSelection);
+            click("Ben", {});
+            click("Cleo", Qt::ControlModifier);
+            QCOMPARE(selected(), two);
+            // Every change makes a new list, with the same people selected.
+            const auto* before = anna.item(QStringLiteral("Ben"));
+            dora.connection().setMuted(true);
+            QTRY_VERIFY(anna.connection().server().users.at(dora.connection().self()->sessionId).muted);
+            QTRY_VERIFY(anna.item(QStringLiteral("Ben")) != before);
+            QCOMPARE(selected(), two);
+            for (const auto theme : kThemes) {
+                applyTheme(theme, QApplication::font());
+                QTest::qWait(30);
+                picture(anna, QStringLiteral("22-several-%1").arg(static_cast<int>(theme)));
+            }
+            applyTheme(Theme::System, QApplication::font());
+            QTest::qWait(30);
+
+            // Their menu is about all of them, that of somebody else is not.
+            const auto entry = QCoreApplication::translate("openspeak::app::ServerPage", "Move %n people to", nullptr, 2);
+            QCOMPARE(anna.menu(QStringLiteral("Ben")), QStringList{entry});
+            QVERIFY(!anna.menu(QStringLiteral("Dora")).contains(entry));
+            QMenu menu;
+            anna.findChild<ServerPage*>()->fillMenu(menu, anna.item(QStringLiteral("Cleo")));
+            for (auto* action : menu.actions().constFirst()->menu()->actions()) {
+                QVERIFY(action->text() != lobby);  // They are there already.
+                if (action->text() == talk)
+                    action->trigger();
+            }
+            QTRY_VERIFY(ben.channel() == 2 && cleo.channel() == 2);
+            QCOMPARE(dora.channel(), 1u);
+
+            // Dragged together, only those go who are not there yet.
+            QTRY_COMPARE(anna.tree().section(QStringLiteral(" | "), 1, 1), QStringLiteral("Talk: Ben, Cleo"));
+            QCOMPARE(selected(), two);
+            QVERIFY(!anna.drop(*dragged(), talk));
+            click("Dora", Qt::ControlModifier);
+            QCOMPARE(selected().size(), 3);
+            QVERIFY(anna.drop(*dragged(), talk));
+            QTRY_COMPARE(dora.channel(), 2u);
+            QTRY_COMPARE(anna.tree().section(QStringLiteral(" | "), 1, 1), QStringLiteral("Talk: Ben, Cleo, Dora"));
+            // A click selects a single one again, and with Shift all up to there.
+            click("Ben", {});
+            QCOMPARE(selected(), QStringList{QStringLiteral("Ben")});
+            click("Dora", Qt::ShiftModifier);
+            QCOMPARE(selected().size(), 3);
+            QVERIFY(anna.drop(*dragged(), lobby));
+            QTRY_VERIFY(ben.channel() == 1 && cleo.channel() == 1 && dora.channel() == 1);
+
+            // More than the server takes at once arrive one after the other, instead of ending the connection.
+            std::vector<User> many(210, *ben.connection().self());
+            many.push_back(*cleo.connection().self());
+            anna.connection().move(many, 2);
+            QTRY_COMPARE(ben.channel(), 2u);
+            QCOMPARE(cleo.channel(), 1u);
+            QTRY_COMPARE_WITH_TIMEOUT(cleo.channel(), 2u, 20000);
+            QCOMPARE(anna.connection().state(), Connection::State::Online);
+        }
         stopServer();
         startServer();
     }

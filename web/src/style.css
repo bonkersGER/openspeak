@@ -251,6 +251,15 @@ fieldset {
   gap: 1rem;
   max-width: 40rem;
 }
+.group-changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  max-height: 45vh;
+  padding: 4px; /* For the frame of the one with the focus. */
+  overflow-y: auto;
+}
 .check {
   display: flex;
   align-items: center;
@@ -327,6 +336,30 @@ tbody th {
   flex-wrap: wrap;
   gap: 0.35rem;
 }
+/* What can be done with everybody ticked; in sight however long the list is. */
+.ticked {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ticked strong {
+  margin-right: 0.6rem;
+}
+.names {
+  max-height: 8rem;
+  overflow-y: auto;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .facts {
   margin: 0;
   display: flex;
@@ -394,6 +427,13 @@ tbody th {
 }
 .node[draggable="true"] {
   cursor: grab;
+}
+.node > input {
+  margin: 0 0.5rem 0 0;
+}
+/* Nobody is in the channel. The box keeps its place, so that all names begin below each other. */
+.node > input:disabled {
+  visibility: hidden;
 }
 .node.channel .name {
   font-weight: 600;
