@@ -5081,11 +5081,13 @@ private Q_SLOTS:
             click("Ben", {});
             click("Cleo", Qt::ControlModifier);
             QCOMPARE(selected(), two);
-            // Every change makes a new list, with the same people selected.
-            const auto* before = anna.item(QStringLiteral("Ben"));
+            // Every change makes a new list, with the same people selected. The old entry is known by a mark, as
+            // a new one may get the same address.
+            constexpr int kMark = Qt::UserRole + 99;
+            anna.item(QStringLiteral("Ben"))->setData(0, kMark, true);
             dora.connection().setMuted(true);
             QTRY_VERIFY(anna.connection().server().users.at(dora.connection().self()->sessionId).muted);
-            QTRY_VERIFY(anna.item(QStringLiteral("Ben")) != before);
+            QTRY_VERIFY(!anna.item(QStringLiteral("Ben"))->data(0, kMark).isValid());
             QCOMPARE(selected(), two);
             for (const auto theme : kThemes) {
                 applyTheme(theme, QApplication::font());
