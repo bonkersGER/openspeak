@@ -26,6 +26,10 @@ verschickst.
       Fenster.
 - [ ] 1.3 Beim ersten Gespräch fragt Windows **nicht** nach der Firewall.
 - [ ] 1.4 *Einstellungen*: Unten links steht die richtige Version.
+- [ ] 1.5 Ein Server im selben Netz erscheint nach wenigen Sekunden unter „Im lokalen Netz gefunden“. Ein Klick
+      übernimmt die Adresse, und beim ersten Verbinden fragt OpenSpeak, ob man dem Server vertraut.
+- [ ] 1.6 Auf einem anderen Rechner „Nur für mich“ installieren und starten: Fragt Windows wegen der Firewall,
+      sobald OpenSpeak nach Servern sucht? Findet es sie auch, wenn man ablehnt?
 
 ## 2. Sprache mit echten Geräten
 

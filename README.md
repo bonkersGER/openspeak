@@ -131,7 +131,8 @@ the menu of programs, and replaces itself with new versions. It runs on Debian 1
 Mint 22, Fedora, Arch and others that are not older, with X11 and Wayland. If it says that it needs FUSE,
 install the package `fuse3`. With Wayland, keys in every program need GNOME 48, KDE Plasma or Hyprland.
 
-Then enter the address of a server, or click on its `openspeak://` link.
+Then choose a server that OpenSpeak has found in your local network, enter its address, or click on its
+`openspeak://` link.
 
 ### Join without installing anything
 
@@ -163,7 +164,7 @@ The server is a single program written in Rust, and keeps everything in one SQLi
 
 ```sh
 docker run -d --name openspeak --restart unless-stopped \
-    -p 9870:9870 -p 9871-9872:9871-9872/udp -p 9880-9979:9880-9979/udp \
+    -p 9870:9870 -p 9870-9872:9870-9872/udp -p 9880-9979:9880-9979/udp \
     -v openspeak:/data \
     ghcr.io/bonkersger/openspeak:<version> --advertise-ip <address clients reach this machine at>
 
@@ -201,6 +202,11 @@ history. It can be changed in the web interface, too; from then on only that one
 - Open TCP 9870 (signaling) and UDP 9871 (voice) in the firewall, and for files UDP 9872 (STUN
   and TURN) and UDP 9880-9979 (relay). `--file-port` and `--relay-ports` change them,
   `--relay-ports none` allows only direct transfers and `--no-files` turns files off.
+- Clients in the same network find the server by themselves if UDP 9870 is open as well; that port is always the
+  same, whatever `--listen` says. They ask with a broadcast, which does not get past routers, into other VLANs or
+  through a wireless network that separates its devices. The server answers only private addresses, with its name,
+  the key of its certificate and how many people are connected, also if it has a password. `--no-discovery` turns
+  that off. A server with `--tls-cert` or `--no-tls` never answers, as clients have to use its name.
 - Behind NAT or in a container, pass the public address with `--advertise-ip`.
 - In some setups Docker hides the addresses of clients: with Docker Desktop, without root rights,
   and for IPv6 clients of a container that only has IPv4. The log then shows the same address of

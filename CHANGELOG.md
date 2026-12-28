@@ -3,6 +3,17 @@
 Every version has a few lines here, in English, for everybody who uses OpenSpeak. The client
 shows the part about its new version under “What is new?”.
 
+## 0.1.44
+
+- **Servers in the local network:** Nobody has to type an address at a LAN party any more. As long as you are
+  not connected, OpenSpeak looks for servers in your network and shows them under “Found in the local network”,
+  with how many people are there. One click takes the address. The first connection still asks whether you trust
+  the server, as anybody in the network could claim to be one. The server needs this version, too, and UDP port
+  9870 open in its firewall. Networks behind a router or with separated devices do not let the search through.
+- **Server:** `--no-discovery` turns the answers off. A server with `--tls-cert` or `--no-tls` never answers.
+- **Docker:** To be found, the container needs UDP port 9870 as well: `compose.yaml` publishes it now, and with
+  `docker run` add `-p 9870:9870/udp`.
+
 ## 0.1.43
 
 OpenSpeak now runs on Linux as well. Old and new versions still work together, and on Windows little changes.

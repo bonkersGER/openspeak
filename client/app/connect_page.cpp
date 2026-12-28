@@ -9,13 +9,16 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
 
 #include "app/icons.hpp"
 #include "app/secrets.hpp"
+#include "app/server_finder.hpp"
 
 namespace openspeak::app {
 
@@ -100,6 +103,20 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
     serverLayout->addWidget(list_);
     serverLayout->addLayout(serverButtons);
 
+    // Servers nearby, so that nobody has to ask for the address at a LAN party.
+    foundList_ = new QListWidget;
+    foundList_->setObjectName("foundServers");
+    foundList_->setAccessibleName(tr("Servers in the local network"));
+    foundList_->setIconSize({16, 16});
+    foundList_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    foundBox_ = new QWidget;
+    foundBox_->setObjectName("foundBox");
+    auto* foundLayout = new QVBoxLayout{foundBox_};
+    foundLayout->setContentsMargins({});
+    foundLayout->addWidget(new QLabel{tr("Found in the local network")});
+    foundLayout->addWidget(foundList_);
+    foundBox_->hide();
+
     auto* column = new QWidget;
     column->setMaximumWidth(460);
     auto* layout = new QVBoxLayout{column};
@@ -107,16 +124,30 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
     layout->addStretch(1);
     layout->addWidget(title);
     layout->addWidget(serverBox_);
+    layout->addWidget(foundBox_);
     layout->addWidget(form_);
     layout->addWidget(error_);
     layout->addLayout(buttons);
     layout->addStretch(2);
 
-    auto* outer = new QHBoxLayout{this};
-    outer->setContentsMargins(24, 24, 24, 24);
-    outer->addStretch(1);
-    outer->addWidget(column, 100);
-    outer->addStretch(1);
+    auto* content = new QWidget;
+    auto* sides = new QHBoxLayout{content};
+    sides->setContentsMargins(24, 24, 24, 24);
+    sides->addStretch(1);
+    sides->addWidget(column, 100);
+    sides->addStretch(1);
+
+    // With servers of both kinds, a small window has no room for everything.
+    scroll_ = new QScrollArea;
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setFocusPolicy(Qt::NoFocus);
+    scroll_->setWidgetResizable(true);
+    scroll_->setWidget(content);
+    content->setAutoFillBackground(false);
+    scroll_->viewport()->setAutoFillBackground(false);
+    auto* outer = new QVBoxLayout{this};
+    outer->setContentsMargins({});
+    outer->addWidget(scroll_);
 
     connect(button_, &QPushButton::clicked, this, &ConnectPage::submit);
     for (auto* edit : {host_, nickname_, password_})
@@ -148,6 +179,13 @@ ConnectPage::ConnectPage(const Settings& settings, QWidget* parent)
         if (!connecting_)
             submit();
     });
+    connect(foundList_, &QListWidget::currentRowChanged, this, &ConnectPage::chooseFound);
+    // Also the one chosen already, after something else was typed.
+    connect(foundList_, &QListWidget::itemClicked, this, [this] { chooseFound(foundList_->currentRow()); });
+    connect(foundList_, &QListWidget::itemActivated, this, [this] {
+        if (!connecting_)
+            submit();
+    });
     connect(favorite_, &QPushButton::clicked, this, &ConnectPage::toggleFavorite);
     connect(remove_, &QPushButton::clicked, this, &ConnectPage::removeServer);
     setServers(settings.servers);
@@ -164,6 +202,25 @@ void ConnectPage::changeEvent(QEvent* event) {
             showError(error_->text());
     }
     QWidget::changeEvent(event);
+}
+
+void ConnectPage::showEvent(QShowEvent* event) {
+    if (finder_)
+        finder_->start();
+    QWidget::showEvent(event);
+}
+
+void ConnectPage::hideEvent(QHideEvent* event) {
+    if (finder_)
+        finder_->stop();
+    QWidget::hideEvent(event);
+}
+
+void ConnectPage::setFinder(ServerFinder* finder) {
+    finder_ = finder;
+    connect(finder_, &ServerFinder::changed, this, &ConnectPage::showFound);
+    if (isVisible())
+        finder_->start();
 }
 
 ServerAddress ConnectPage::server() const {
@@ -195,6 +252,8 @@ void ConnectPage::updateIcons() {
     const auto plain = icon(QStringLiteral("server"), palette().color(QPalette::PlaceholderText));
     for (int i = 0; i < list_->count(); ++i)
         list_->item(i)->setIcon(servers_[i].favorite ? star : plain);
+    for (int i = 0; i < foundList_->count(); ++i)
+        foundList_->item(i)->setIcon(plain);
     favorite_->setIcon(icon(QStringLiteral("star"), palette().color(QPalette::ButtonText)));
 }
 
@@ -232,7 +291,47 @@ void ConnectPage::forgetPasswordOfOthers() {
 void ConnectPage::choose(int row) {
     if (row < 0 || row >= servers_.size())
         return;
+    const QSignalBlocker quiet{foundList_};
+    foundList_->setCurrentRow(-1);
     setServer(servers_[row].address);
+}
+
+void ConnectPage::chooseFound(int row) {
+    if (!finder_ || row < 0 || row >= finder_->found().size())
+        return;
+    {
+        const QSignalBlocker quiet{list_};
+        list_->setCurrentRow(-1);
+    }
+    updateServerButtons();
+    setServer(finder_->found()[row].address);
+}
+
+void ConnectPage::showFound() {
+    const auto* item = foundList_->currentItem();
+    const auto chosen = item ? item->data(Qt::UserRole).toString() : QString{};
+    const QSignalBlocker quiet{foundList_};
+    foundList_->clear();
+    int current = -1;
+    for (const auto& server : finder_->found()) {
+        const auto& host = server.address.host;
+        const auto name = server.name.isEmpty() ? tr("Server") : server.name;
+        //: A server in the local network: name, address, and how many people are connected.
+        const auto text = tr("%1 (%2) · %3 online").arg(name, host, QString::number(server.people));
+        auto* entry = new QListWidgetItem{text, foundList_};
+        // The name comes from anybody in the network, and Qt would take tags in it for formatting.
+        entry->setToolTip(QStringLiteral("<p>%1</p>").arg(text.toHtmlEscaped()));
+        entry->setData(Qt::UserRole, host);
+        if (host == chosen)
+            current = foundList_->count() - 1;
+    }
+    foundList_->setCurrentRow(current);
+    updateIcons();
+    foundBox_->setVisible(foundList_->count() > 0);
+    // As high as it needs to be, up to three servers. The theme decides what is around them.
+    if (const int row = foundList_->sizeHintForRow(0); row > 0)
+        foundList_->setFixedHeight(row * std::min(foundList_->count(), 3) + foundList_->height() -
+                                   foundList_->contentsRect().height());
 }
 
 void ConnectPage::toggleFavorite() {
@@ -290,6 +389,7 @@ void ConnectPage::setConnecting(bool connecting) {
     connecting_ = connecting;
     form_->setEnabled(!connecting);
     serverBox_->setEnabled(!connecting);
+    foundBox_->setEnabled(!connecting);
     button_->setText(connecting ? tr("Cancel") : tr("Connect"));
     if (connecting)
         error_->hide();
@@ -301,6 +401,9 @@ void ConnectPage::showError(const QString& message) {
     error_->setPalette(palette);
     error_->setText(message);
     error_->setVisible(!message.isEmpty());
+    // Once it has its place.
+    if (!message.isEmpty())
+        QTimer::singleShot(0, this, [this] { scroll_->ensureWidgetVisible(error_); });
 }
 
 void ConnectPage::submit() {

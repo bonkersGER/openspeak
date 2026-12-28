@@ -34,6 +34,7 @@ pub fn start(clients: usize) -> Result<SocketAddr> {
                     trusted_proxies: vec![],
                     admin_from: vec![],
                     files: None,
+                    discovery: None,
                     metrics_token: Some(METRICS_TOKEN.into()),
                     icon_search: false,
                     tls: None,

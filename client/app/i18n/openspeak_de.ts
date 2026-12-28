@@ -450,6 +450,23 @@
         <translation>Server</translation>
     </message>
     <message>
+        <source>Servers in the local network</source>
+        <translation>Server im lokalen Netz</translation>
+    </message>
+    <message>
+        <source>Found in the local network</source>
+        <translation>Im lokalen Netz gefunden</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Server</translation>
+    </message>
+    <message>
+        <source>%1 (%2) · %3 online</source>
+        <extracomment>A server in the local network: name, address, and how many people are connected.</extracomment>
+        <translation>%1 (%2) · %3 online</translation>
+    </message>
+    <message>
         <source>Add to favorites</source>
         <translation>Zu Favoriten hinzufügen</translation>
     </message>

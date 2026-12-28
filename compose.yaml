@@ -61,6 +61,9 @@ services:
     restart: unless-stopped
     ports:
       - "9870:9870/tcp"
+      # Clients in the local network find the server by themselves through this one. Without this
+      # line they need the address or a link.
+      - "9870:9870/udp"
       - "9871:9871/udp"
       - "9872:9872/udp"
       - "9880-9979:9880-9979/udp"

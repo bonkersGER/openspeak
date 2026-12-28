@@ -3,6 +3,7 @@
 pub mod access;
 mod api;
 pub mod backups;
+pub mod discovery;
 mod guesses;
 mod hub;
 mod icon;
@@ -53,7 +54,7 @@ const ONLY_HTTPS: HeaderValue = HeaderValue::from_static("max-age=2592000");
 /// Starts the media plane on `socket` and returns the HTTP application. It has to be
 /// served with [`ConnectInfo`], as bans and login limits need the client's address.
 pub async fn app(
-    config: Config,
+    mut config: Config,
     socket: UdpSocket,
     advertised: SocketAddr,
 ) -> anyhow::Result<Router> {
@@ -61,7 +62,11 @@ pub async fn app(
     // Not with a certificate the server made, which has a fingerprint: browsers warn about it, and
     // after this nobody could tell them to go on.
     let hsts = config.hsts && config.tls.as_ref().is_some_and(|tls| tls.fingerprint().is_none());
+    let discovery = config.discovery.take();
     let server = Server::start(config, media).await?;
+    if let Some(discovery) = discovery {
+        tokio::spawn(discovery.run(Arc::downgrade(&server)));
+    }
 
     let sampled = Arc::downgrade(&server);
     let interval = server.history.interval;

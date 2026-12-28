@@ -123,6 +123,8 @@ pub struct Config {
     pub admin_from: Vec<Network>,
     /// Without it, files cannot be sent.
     pub files: Option<FileRelay>,
+    /// Without it, clients in the local network do not find the server by themselves.
+    pub discovery: Option<crate::discovery::Discovery>,
     /// Lets Prometheus read `/metrics` from elsewhere. Without it, only from this machine, and not
     /// at all if a proxy may be on it.
     pub metrics_token: Option<String>,

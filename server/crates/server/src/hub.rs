@@ -308,6 +308,13 @@ impl Hub {
         }
     }
 
+    /// What clients see that look for a server: its name and how many people are there.
+    pub fn name_and_people(&self) -> (String, usize) {
+        let state = self.lock();
+        let people = state.sessions.values().filter(|s| !s.user.bot).count();
+        (state.server_name(&self.server_name), people)
+    }
+
     /// The address everybody seems to come from, see [`shared`].
     pub fn one_address(&self) -> Option<IpAddr> {
         shared(self.lock().sessions.values().filter(|s| !s.user.bot).map(|s| s.ip))

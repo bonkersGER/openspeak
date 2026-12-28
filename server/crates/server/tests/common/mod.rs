@@ -63,6 +63,7 @@ pub async fn start_server_config(
             socket: files,
             ports: None,
         }),
+        discovery: None,
         metrics_token: None,
         icon_search: true,
         tls: None,

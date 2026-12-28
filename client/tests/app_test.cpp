@@ -55,6 +55,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QTranslator>
+#include <QUdpSocket>
 #include <QTreeWidget>
 #include <QMimeData>
 #include <QDropEvent>
@@ -98,6 +99,7 @@
 #include "app/remote_control.hpp"
 #include "app/screen_window.hpp"
 #include "app/secrets.hpp"
+#include "app/server_finder.hpp"
 #include "app/server_page.hpp"
 #include "app/profile_store.hpp"
 #include "app/settings_dialog.hpp"
@@ -771,6 +773,181 @@ private Q_SLOTS:
         // A password typed after the address belongs to it.
         password->setText(QStringLiteral("neu"));
         QCOMPARE(page->password(), QStringLiteral("neu"));
+    }
+
+    void serversNearbyAreFound() {
+        // Answers questions as servers do, here also as somebody who pretends to be one.
+        struct Answer {
+            QUdpSocket* from;
+            QJsonObject said;
+        };
+        QUdpSocket ear, other;
+        QVERIFY(ear.bind(QHostAddress{QStringLiteral("127.0.0.1")}, 0));
+        QVERIFY(other.bind(QHostAddress{QStringLiteral("127.0.0.2")}, 0));
+        QList<Answer> answers;
+        int questions = 0;
+        connect(&ear, &QUdpSocket::readyRead, &ear, [&] {
+            while (ear.hasPendingDatagrams()) {
+                QHostAddress from;
+                quint16 port = 0;
+                QByteArray question{4096, '\0'};
+                question.truncate(std::max<qint64>(0, ear.readDatagram(question.data(), question.size(), &from, &port)));
+                const auto asked = QJsonDocument::fromJson(question).object();
+                if (question.size() != 512 || asked["openspeak"].toString() != QStringLiteral("find"))
+                    qFatal("no question: %s", question.constData());
+                ++questions;
+                for (auto [socket, said] : answers) {
+                    if (!said.contains(u"id"))
+                        said["id"] = asked["id"];
+                    socket->writeDatagram(QJsonDocument{said}.toJson(QJsonDocument::Compact), from, port);
+                }
+            }
+        });
+        const auto here = [](const QString& name, int port, int people, const char* key) {
+            return QJsonObject{{"openspeak", "here"}, {"name", name}, {"port", port}, {"people", people}, {"key", key}};
+        };
+        auto late = here(QStringLiteral("Late"), 9870, 0, "k");
+        late["id"] = QStringLiteral("of another question");
+        answers = {
+            {&ear, here(QStringLiteral("LAN-Party"), 4711, 3, "k1")},
+            // The same server from another network of this computer shows once.
+            {&ear, here(QStringLiteral("LAN-Party"), 4712, 3, "k1")},
+            // From another computer it does not hide the first one, whatever it says.
+            {&other, here(QStringLiteral("lan-party\u202E\n%3 x"), 9870, -5, "k1")},
+            {&other, late},
+            {&other, here(QStringLiteral("Nowhere"), 0, 1, "k")},
+            {&other, here(QStringLiteral("Nowhere"), 70000, 1, "k")},
+        };
+
+        Window w;
+        auto* page = w.findChild<ConnectPage*>();
+        auto* box = w.get<QWidget>("foundBox");
+        auto* list = w.get<QListWidget>("foundServers");
+        QVERIFY(!box->isVisible());
+        page->setServers({{QStringLiteral("Zuhause"), {QStringLiteral("voice.example.org"), true, {}}, true},
+                          {{}, {QStringLiteral("192.168.1.10"), true, {}}, false}});
+        w.get<QListWidget>("servers")->setCurrentRow(0);
+        w.get<QLineEdit>("password")->setText(QStringLiteral("geheim"));
+        auto* finder = new ServerFinder{page};
+        using namespace std::chrono_literals;
+        finder->askOnly(QHostAddress{QStringLiteral("127.0.0.1")}, ear.localPort(), 50ms, 1000ms);
+        page->setFinder(finder);
+
+        const auto shown = [list] {
+            QStringList texts;
+            for (int i = 0; i < list->count(); ++i)
+                texts << list->item(i)->text();
+            return texts;
+        };
+        const QStringList both{QStringLiteral("LAN-Party (127.0.0.1:4711) · 3 online"),
+                               QStringLiteral("lan-party %3 x (127.0.0.2) · 0 online")};
+        QTRY_COMPARE(shown(), both);
+        QVERIFY(box->isVisible());
+        const int before = questions;
+        QTRY_VERIFY(questions > before + 3);
+        QCOMPARE(shown(), both);
+        QVERIFY(!list->verticalScrollBar()->isVisible());
+        picture(w, QStringLiteral("connect-found"));
+
+        // Looking has changed nothing that was entered. Choosing one takes its address, but neither
+        // the password meant for another nor the key it claims to have, so that we are asked for it.
+        QCOMPARE(page->server().host, QStringLiteral("voice.example.org"));
+        QCOMPARE(page->password(), QStringLiteral("geheim"));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QCOMPARE(page->server().host, QStringLiteral("127.0.0.1:4711"));
+        QVERIFY(page->server().encrypted);
+        QVERIFY(page->server().fingerprint.isEmpty());
+        QVERIFY(page->password().isEmpty());
+        QCOMPARE(w.get<QListWidget>("servers")->currentRow(), -1);
+        // It stays chosen while the list changes.
+        answers[0].said["people"] = 4;
+        answers.prepend({&other, here(QStringLiteral("<img src=x>"), 5000, 1, "k3")});
+        QTRY_COMPARE(shown().value(1), QStringLiteral("LAN-Party (127.0.0.1:4711) · 4 online"));
+        QCOMPARE(list->count(), 3);
+        QCOMPARE(list->currentRow(), 1);
+        // A name is never taken for formatting, which could load pictures from elsewhere.
+        QCOMPARE(list->item(0)->text(), QStringLiteral("<img src=x> (127.0.0.2:5000) · 1 online"));
+        QVERIFY(!list->item(0)->toolTip().contains(QStringLiteral("<img")));
+        // Also in the smallest window, nothing is squeezed.
+        w.resize(w.minimumSize());
+        QTest::qWait(50);
+        for (const char* name : {"host", "nickname", "password"})
+            QCOMPARE(w.get<QLineEdit>(name)->height(), w.get<QLineEdit>(name)->sizeHint().height());
+        picture(w, QStringLiteral("connect-found-small"));
+        // What went wrong comes into view.
+        w.get<QLineEdit>("nickname")->clear();
+        w.get<QPushButton>("connect")->click();
+        const auto* error = w.get<QLabel>("error");
+        QTRY_COMPARE(error->visibleRegion().boundingRect(), error->rect());
+        w.resize(460, 620);
+        w.get<QListWidget>("servers")->setCurrentRow(1);
+        QCOMPARE(list->currentRow(), -1);
+        QCOMPARE(page->server().host, QStringLiteral("192.168.1.10"));
+        list->setCurrentRow(1);
+
+        // Somebody who answers for a thousand servers does not fill the window.
+        answers.clear();
+        for (int i = 0; i < 30; ++i)
+            answers.append({&other, here(QStringLiteral("Server %1").arg(i), 6000 + i, 0, "k")});
+        QTRY_COMPARE(list->count(), ServerFinder::kMost);
+        QVERIFY(list->verticalScrollBar()->isVisible());
+        QVERIFY(list->viewport()->height() <= 3 * list->sizeHintForRow(0) + 1);
+        picture(w, QStringLiteral("connect-found-many"));
+
+        // Who is silent goes, the address in the field stays.
+        answers.clear();
+        QTRY_VERIFY(!box->isVisible());
+        QCOMPARE(list->count(), 0);
+        QCOMPARE(page->server().host, QStringLiteral("127.0.0.1:4711"));
+
+        // Nobody is asked while the page does not show.
+        w.hide();
+        QTest::qWait(100);
+        const int quiet = questions;
+        QTest::qWait(200);
+        QCOMPARE(questions, quiet);
+        w.show();
+        QTRY_VERIFY(questions > quiet);
+    }
+
+    void everyNetworkIsAsked() {
+        const auto cards = QNetworkInterface::allInterfaces();
+        QStringList own;
+        for (const auto& card : cards)
+            for (const auto& entry : card.addressEntries())
+                if (card.flags().testFlags(QNetworkInterface::IsUp | QNetworkInterface::IsRunning |
+                                           QNetworkInterface::CanBroadcast) &&
+                    !entry.ip().isLoopback() && entry.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+                    entry.prefixLength() <= 30)
+                    own << entry.ip().toString();
+        if (own.isEmpty())
+            QSKIP("this computer is in no network");
+        // On a port of its own, where no real server listens.
+        QUdpSocket ear;
+        QVERIFY(ear.bind(QHostAddress{QHostAddress::AnyIPv4}, 0));
+        QStringList askers;
+        connect(&ear, &QUdpSocket::readyRead, &ear, [&] {
+            while (ear.hasPendingDatagrams()) {
+                QHostAddress from;
+                quint16 port = 0;
+                QByteArray question{4096, '\0'};
+                question.truncate(std::max<qint64>(0, ear.readDatagram(question.data(), question.size(), &from, &port)));
+                if (!askers.contains(from.toString()))
+                    askers << from.toString();
+                const QJsonObject said{{"openspeak", "here"}, {"id", QJsonDocument::fromJson(question)["id"]},
+                                       {"name", "Here"}, {"port", 9870}, {"people", 1}, {"key", "k"}};
+                ear.writeDatagram(QJsonDocument{said}.toJson(QJsonDocument::Compact), from, port);
+            }
+        });
+        using namespace std::chrono_literals;
+        ServerFinder finder;
+        finder.askOnly({}, ear.localPort(), 100ms, 5000ms);
+        finder.start();
+        QTRY_COMPARE(askers.size(), own.size());
+        QTRY_COMPARE(finder.found().size(), 1);
+        QTest::qWait(300);
+        QCOMPARE(finder.found().size(), 1);
+        QVERIFY2(own.contains(finder.found().first().address.host), qPrintable(finder.found().first().address.host));
     }
 
     void serversRememberTheLogin() {

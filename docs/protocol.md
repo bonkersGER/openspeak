@@ -42,6 +42,30 @@ browser sends, with status 403. Other clients should leave that header out.
 The server sends WebSocket pings every 15 seconds and drops clients that are silent for 40.
 Losing the media connection ends the session as well.
 
+## Finding servers
+
+Clients can ask the local network for servers. This does not use the WebSocket and has no version; both sides
+ignore fields they do not know. A client sends a JSON object as a UDP datagram to port 9870 of the broadcast
+address of each of its networks:
+
+```json
+{"openspeak": "find", "id": "5f0c…", "padding": "xxx…"}
+```
+
+`id` is random and has at most 64 bytes. `padding` makes the datagram at least 512 bytes long: servers ignore
+shorter ones, and never answer with more than they got, so that nobody can use them to flood somebody else.
+Every server sends its answer to where the question came from, if that is a private address:
+
+```json
+{"openspeak": "here", "id": "5f0c…", "name": "LAN party", "port": 9870, "key": "…", "people": 3}
+```
+
+The address of the server is where the answer comes from, together with `port`. `key` is the key of its
+certificate as in links, and `people` tells how many are connected, without bots. Anybody in the network can
+answer whatever they like. So clients must not trust `key`, but ask the user as for an address typed in; ours
+only uses it to show a server on the same computer once. Servers that do not use a certificate of their own
+do not answer: clients could not check the certificate of an authority by the address.
+
 ## Client to server
 
 | Type | Data | Meaning |

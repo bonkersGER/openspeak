@@ -30,6 +30,7 @@ add_library(openspeak_ui STATIC
     app/sound_capture.hpp
     app/screen_window.cpp app/screen_window.hpp
     app/secrets.hpp
+    app/server_finder.cpp app/server_finder.hpp
     app/server_page.cpp app/server_page.hpp
     app/settings.cpp app/settings.hpp
     app/settings_dialog.cpp app/settings_dialog.hpp

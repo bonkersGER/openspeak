@@ -7,6 +7,7 @@ use anyhow::{Context, ensure};
 use clap::{Parser, Subcommand};
 use openspeak_server::access::Access;
 use openspeak_server::backups::{self, Daily};
+use openspeak_server::discovery::{self, Discovery};
 use openspeak_server::network::Network;
 use openspeak_server::store::{self, Actor, Change, Store};
 use openspeak_server::tls::{Acceptor, Identity, Tls, close_silent};
@@ -118,6 +119,11 @@ struct Args {
     /// IP address as --listen
     #[arg(long, env = "OPENSPEAK_FILE_PORT", default_value_t = 9872)]
     file_port: u16,
+    /// Does not answer clients in the local network that look for servers, on UDP port 9870. People
+    /// then need the address or a link. A server with --tls-cert or --no-tls never answers, as
+    /// clients reach it by its name and not by its address
+    #[arg(long, env = "OPENSPEAK_NO_DISCOVERY")]
+    no_discovery: bool,
     /// Turns sending files off
     #[arg(long, env = "OPENSPEAK_NO_FILES")]
     no_files: bool,
@@ -536,6 +542,26 @@ async fn main() -> anyhow::Result<()> {
         let advertised = SocketAddr::new(advertised_ip, socket.local_addr()?.port());
         Some(FileRelay { socket, advertised, ports: args.relay_ports.0 })
     };
+    let own_certificate = tls.as_ref().is_some_and(|tls| tls.fingerprint().is_some());
+    let discovery = if args.no_discovery || !own_certificate {
+        None
+    } else {
+        Discovery::bind(args.listen).await.unwrap_or_else(|e| {
+            warn!(
+                "clients in the local network do not find this server by themselves: cannot open \
+                 UDP port {}: {e}",
+                discovery::PORT
+            );
+            None
+        })
+    };
+    if discovery.is_some() {
+        info!(
+            "clients in the local network find this server on UDP port {}; --no-discovery turns \
+             that off",
+            discovery::PORT
+        );
+    }
     let config = Config {
         name: args.name,
         channels: args.channels,
@@ -549,6 +575,7 @@ async fn main() -> anyhow::Result<()> {
         trusted_proxies: trusted_proxies.clone(),
         admin_from,
         files,
+        discovery,
         metrics_token,
         icon_search: !args.no_icon_search,
         // Also turns NaN into 0.1, which from_secs_f64 would not take.

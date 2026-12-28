@@ -9,8 +9,11 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QScrollArea;
 
 namespace openspeak::app {
+
+class ServerFinder;
 
 /// The form shown while there is no connection.
 class ConnectPage : public QWidget {
@@ -32,6 +35,8 @@ public:
     /// Favorites first, then those used last.
     void setServers(const QList<SavedServer>& servers);
     const QList<SavedServer>& servers() const { return servers_; }
+    /// Offers what it finds in the local network, and lets it search only while this page shows.
+    void setFinder(ServerFinder* finder);
 
 Q_SIGNALS:
     void connectRequested();
@@ -42,12 +47,16 @@ Q_SIGNALS:
 
 protected:
     void changeEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void submit();
     void updateHints();
     /// Puts the address of the chosen server into the fields.
     void choose(int row);
+    void chooseFound(int row);
+    void showFound();
     /// Nickname and password as used there the last time, if the server in the fields is known.
     void fillIn();
     /// Empties the password if it was entered for another server than the one now chosen.
@@ -64,6 +73,7 @@ private:
     QCheckBox* remember_;
     /// The server the password was entered for.
     ServerAddress passwordFor_;
+    QScrollArea* scroll_;
     QLabel* error_;
     QPushButton* button_;
     QWidget* form_;
@@ -72,6 +82,9 @@ private:
     QPushButton* remove_;
     QWidget* serverBox_;
     QList<SavedServer> servers_;
+    ServerFinder* finder_ = nullptr;
+    QListWidget* foundList_;
+    QWidget* foundBox_;
     /// Of the address in the field, as the chosen server or a link has it.
     bool encrypted_ = true;
     QString fingerprint_;

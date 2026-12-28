@@ -26,5 +26,5 @@ WORKDIR /data
 VOLUME /data
 ENV OPENSPEAK_LISTEN=0.0.0.0:9870 \
     OPENSPEAK_DATABASE_URL=sqlite:///data/openspeak.db
-EXPOSE 9870/tcp 9871/udp 9872/udp 9880-9979/udp
+EXPOSE 9870/tcp 9870/udp 9871/udp 9872/udp 9880-9979/udp
 ENTRYPOINT ["openspeak-server"]

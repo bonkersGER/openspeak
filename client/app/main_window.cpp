@@ -28,6 +28,7 @@
 #include "app/profile_store.hpp"
 #include "app/screen_window.hpp"
 #include "app/secrets.hpp"
+#include "app/server_finder.hpp"
 #include "app/share_dialog.hpp"
 #include "core/key_watcher.hpp"
 
@@ -80,6 +81,9 @@ MainWindow::MainWindow(bool useDevices, QWidget* parent)
       updateNotes_{new QPushButton{tr("What is new?")}},
       updateLater_{new QPushButton},
       updateSkip_{new QPushButton{tr("Skip this version")}} {
+    // Tests must not depend on what else is in their network.
+    if (useDevices)
+        connectPage_->setFinder(new ServerFinder{connectPage_});
     pages_->addWidget(connectPage_);
     pages_->addWidget(serverPage_);
 
