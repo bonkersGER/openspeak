@@ -55,6 +55,17 @@ std::string read(const fs::path& file) {
     return {std::istreambuf_iterator<char>{in}, {}};
 }
 
+/// Whether Windows knows that the file came from somebody else. Other systems have no such note.
+bool marked(const fs::path& file) {
+#ifdef _WIN32
+    auto note = file;
+    note += L":Zone.Identifier";
+    return read(note) == "[ZoneTransfer]\r\nZoneId=3\r\n";
+#else
+    return fs::exists(file);
+#endif
+}
+
 std::string pattern(std::size_t size, int seed) {
     std::string text(size, '\0');
     for (std::size_t i = 0; i < size; ++i)
@@ -168,8 +179,12 @@ TEST_CASE("a folder arrives with everything in it, as it was") {
     CHECK(result->first == "");
     CHECK(result->second == "");
     CHECK(pair.received() == size);
-    for (const auto& item : items)
-        CHECK(read(target / fs::path{std::u8string{item.path.begin(), item.path.end()}}) == read(item.file));
+    for (const auto& item : items) {
+        const auto arrived = target / fs::path{std::u8string{item.path.begin(), item.path.end()}};
+        CHECK(read(arrived) == read(item.file));
+        // Every single one, also in folders below and without content.
+        CHECK(marked(arrived));
+    }
     CHECK(fs::is_regular_file(target / "leer.txt"));
 }
 
@@ -205,6 +220,11 @@ TEST_CASE("a lone file arrives where the receiver wants it") {
     CHECK(result->first == "");
     CHECK(result->second == "");
     CHECK(read(to.path / "da.bin") == read(from.path / "daten.bin"));
+    CHECK(marked(to.path / "da.bin"));
+    // Under its final name as well, also in place of a file that was there before.
+    write(to.path / "daten.bin", "old");
+    fs::rename(to.path / "da.bin", to.path / "daten.bin");
+    CHECK(marked(to.path / "daten.bin"));
 }
 
 TEST_CASE("paths may be longer than Windows usually takes") {
